@@ -6,7 +6,9 @@ Which machine answers what, and what happens when two answers differ, is decided
 
 | Address | For |
 |---|---|
-| `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up |
+| `/feed/private/till` | The key tokens are signed with today |
+| `/feed/private/tokens` | Signs five [tokens](../../../packages/private-question/tokens/README.md) blind |
+| `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up. Costs one token |
 | `/feed/private/read` | What has come in for that key since the last read |
 | `/feed/private/stop` | Stops the question and forgets it |
 | `/feed/private/machine/join` | A machine says it is here, and gets a pass |
@@ -40,7 +42,7 @@ It prints the machine's key and joins, or tries again every 10 seconds until it 
 
 ## Still to do
 
-- Anonymous tokens (#132). Until then only the limit by address stops one visitor from filling the line.
+- Paying for the tokens (#132). Until then only the limit by address on getting them stops one visitor from filling the line.
 - The way in through independent forwarders, so this server doesn't see the asker's address. It sees one today, as it does for every request.
 - Reading the approved machines from Solana (#113), and the test for a machine that was wrong (#108).
 

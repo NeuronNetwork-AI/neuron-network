@@ -2,12 +2,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import { found } from "../../../tests/shared/found.ts";
-import { askPrivately } from "../ask/index.ts";
+import { askPrivately, Purse } from "../ask/index.ts";
 import type { Step } from "../ask/index.ts";
-import { textBytes, toBase64 } from "../bytes.ts";
+import { fromBase64, textBytes, toBase64 } from "../bytes.ts";
 import { AnswerStream, openQuestion, signAnswer } from "../index.ts";
 import { fingerprintsOf } from "../receipt/index.ts";
 import type { Entry } from "../registry/index.ts";
+import { Till } from "../tokens/index.ts";
 import { closing } from "./a-pair.ts";
 import { aQuestion, makeMachines } from "./a-question.ts";
 import type { Machine } from "./a-question.ts";
@@ -81,14 +82,19 @@ export class Desk {
 
 const listed = ({ key }: Machine, at: number): Entry => ({ ...entryFor(found(GROUP[at])), key, measurement: "", provider: 1, dataCenter: 1, hasEnded: false });
 
-export async function askAt(t: TestContext, plays: readonly Play[], signal = new AbortController().signal) {
+export async function askAt(t: TestContext, plays: readonly Play[], { signal = new AbortController().signal, refusedAsks = [] as Reply[] } = {}) {
   const machines = await makeMachines(8);
-  const posts: { name: string; body: Record<string, unknown> }[] = [];
+  const till = await Till.open(ANSWERED_AT);
+  const posts: { name: string; body: Record<string, unknown>; token: string | undefined }[] = [];
   let replies: Reply[] = [];
   let asked = 0;
   const answerTo = async (name: string, body: Record<string, unknown>): Promise<Reply> => {
+    if (name === "till") return { body: { key: toBase64(till.key) } };
+    if (name === "tokens") return { body: { response: toBase64(await till.sign(fromBase64(String(body["request"])))) } };
     if (name === "stop") return { body: { stopped: true } };
     if (name === "read") return found(replies.shift());
+    const refused = refusedAsks.shift();
+    if (refused) return refused;
     replies = await found(plays[asked++])(new Desk(machines, body["locked"]));
     return { body: { kept: true } };
   };
@@ -96,14 +102,15 @@ export async function askAt(t: TestContext, plays: readonly Play[], signal = new
     let text = "";
     for await (const chunk of req) text += chunk;
     const [name, body] = [(req.url ?? "").replace("/feed/private/", ""), JSON.parse(text)];
-    posts.push({ name, body });
+    posts.push({ name, body, token: req.headers.authorization });
     const reply = await answerTo(name, body);
     res.writeHead(reply.status ?? 200).end(JSON.stringify(reply.body));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => void server.close());
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { posts, steps: askPrivately({ site, question: aQuestion(), approved: machines.map(listed), signal }) };
+  const purse = new Purse(site);
+  return { posts, till, purse, steps: askPrivately({ site, purse, question: aQuestion(), approved: machines.map(listed), signal }) };
 }
 
 export async function all(steps: AsyncIterable<Step>): Promise<Step[]> {

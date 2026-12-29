@@ -6540,6 +6540,288 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feed/private/till": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The key this site signs tokens with today */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * Format: byte
+                             * @description A ristretto255 key, for tokens of type 5 in the Privacy Pass standards
+                             */
+                            key: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "closed";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/feed/private/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signs five tokens that were blinded on the asker's device. One pays for one question, and the site can't tell which device got it */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** Format: byte */
+                        request: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** Format: byte */
+                            response: string;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "closed";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feed/private/ask": {
         parameters: {
             query?: never;
@@ -6549,7 +6831,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Leaves a question that was locked on the asker's device, for two of the machines it names to answer */
+        /** Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Needs a token: Authorization: PrivateToken token="..." */
         post: {
             parameters: {
                 query?: never;
@@ -6608,6 +6890,25 @@ export interface paths {
                              * @enum {string}
                              */
                             error: "body" | "group";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "token";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

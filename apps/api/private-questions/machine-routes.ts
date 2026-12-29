@@ -20,6 +20,6 @@ export function machineRoutes(door: Door): Feature {
       bodyLimit: LONGEST_TURN,
       onRequest: door.isOpen,
       errorHandler: door.refuse,
-    }, async ({ body, raw }) => ({ orders: await door.withKey(raw, () => door.room.exchange(body)) }));
+    }, async ({ body, raw }) => ({ orders: await door.withSecret(raw, () => door.room.exchange(body)) }));
   };
 }

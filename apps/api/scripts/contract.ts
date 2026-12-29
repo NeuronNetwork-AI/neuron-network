@@ -28,7 +28,7 @@ const EVERYTHING_OPEN: WebParts = {
   },
   story: { files: { asks: null, story: null, pages: null }, asks: { prepare: unused, submit: unused }, feed: { follow: unused, keepOpen: () => {} }, hello: unused },
   profile: { file: null, site: "", profiles: { prepare: unused, submit: unused, get: unused, page: unused, card: unused } },
-  privateQuestions: { room: null },
+  privateQuestions: { desk: null },
   walletGate: { holders: { prepare: unused, signIn: unused } },
 };
 

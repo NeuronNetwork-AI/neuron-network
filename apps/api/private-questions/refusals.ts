@@ -3,6 +3,7 @@ export const REFUSALS = {
   rate: { status: 429, message: "Too many requests; try again in a few seconds" },
   size: { status: 413, message: "That is longer than this address takes." },
   body: { status: 400, message: "That isn't what this address takes." },
+  token: { status: 401, message: "That token was used, or is too old. Get new ones." },
   box: { status: 404, message: "Nothing is kept here for that question. Ask it again." },
   group: { status: 400, message: "That question is locked for a machine this site doesn't know. Reload the page and ask again." },
   asked: { status: 409, message: "That question is already being answered." },

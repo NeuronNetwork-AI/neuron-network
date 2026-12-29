@@ -5,7 +5,7 @@ const MOST_TRIES = 5;
 const FIRST_WAIT_MS = 500;
 const BUSY = 500;
 
-export type Posting = { readonly url: string; readonly body: object; readonly signal: AbortSignal };
+export type Posting = { readonly url: string; readonly body: object; readonly signal: AbortSignal; readonly token?: string };
 
 export class Refused extends Error {
   readonly code: string;
@@ -29,10 +29,10 @@ function refusalIn({ status, text }: Answer): Refused {
   }
 }
 
-async function send({ url, body, signal }: Posting): Promise<Answer> {
+async function send({ url, body, signal, token }: Posting): Promise<Answer> {
   const answer = await fetch(url, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(token && { authorization: `PrivateToken token="${token}"` }) },
     body: JSON.stringify(body),
     signal: AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]),
     credentials: "omit",
@@ -46,8 +46,9 @@ export async function post(posting: Posting, tries = 1): Promise<unknown> {
   const answer = await send(posting).catch(() => null);
   signal.throwIfAborted();
   if (answer && isGood(answer)) return JSON.parse(answer.text);
-  if (answer && answer.status < BUSY) throw refusalIn(answer);
-  if (tries >= MOST_TRIES) throw new Error(`${new URL(url).host} answered ${answer?.status ?? "nothing"} ${tries} times in a row`);
+  const isLastTry = tries >= MOST_TRIES;
+  if (answer && (isLastTry || answer.status < BUSY)) throw refusalIn(answer);
+  if (isLastTry) throw new Error(`${new URL(url).host} can't be reached.`);
   await rest(FIRST_WAIT_MS * 2 ** tries * (1 + Math.random()), signal);
   signal.throwIfAborted();
   return post(posting, tries + 1);

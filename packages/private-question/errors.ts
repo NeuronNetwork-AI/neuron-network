@@ -12,7 +12,8 @@ export type Refusal =
   | "too-few-services"
   | "services-disagree"
   | "bundle-full"
-  | "not-a-receipt";
+  | "not-a-receipt"
+  | "not-tokens";
 
 const MEANING: Record<Refusal, string> = {
   "too-few-machines": "Not enough approved machines hold this model for a private question.",
@@ -29,6 +30,7 @@ const MEANING: Record<Refusal, string> = {
   "services-disagree": "The services that read Solana for you don't show the same approved machines. Nothing was sent.",
   "bundle-full": "This bundle can't hold that many receipts.",
   "not-a-receipt": "This file isn't a receipt, or it was damaged.",
+  "not-tokens": "These aren't tokens this site gives out.",
 };
 
 export class PrivateQuestionError extends Error {

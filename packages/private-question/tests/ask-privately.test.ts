@@ -25,13 +25,13 @@ test("an answer from two machines is shown, checked, and handed over with what p
   assert.equal(last.step, "answered");
   assert.equal(new TextDecoder().decode(last.answer.words), "Yes.");
   assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
-  assert.deepEqual(posts.map(({ name }) => name), ["ask", "read", "read", "stop"]);
+  assert.deepEqual(posts.map(({ name }) => name), ["till", "tokens", "ask", "read", "read", "stop"]);
 });
 
 test("the site gets a key nobody can guess and the locked question, and nothing about the words", async (t) => {
   const { steps, posts } = await askAt(t, [twoAnswer]);
   await all(steps);
-  const [ask, read, stop] = posts.map(({ body }) => body);
+  const [, , ask, read, stop] = posts.map(({ body }) => body);
 
   assert.match(String(ask?.["key"]), /^[A-Za-z0-9_-]{43}$/);
   assert.deepEqual([Object.keys(ask ?? {}), Object.keys(Object(ask?.["locked"]))], [["key", "locked"], ["suite", "openings", "fingerprint", "body"]]);
@@ -107,7 +107,8 @@ test("when the site forgot the question, the same locked question is left there 
 
   assert.deepEqual([taken[0], taken.at(-1)?.step], [STARTS_OVER, "answered"]);
   assert.equal(asks.length, 2);
-  assert.deepEqual(asks[0], asks[1]);
+  assert.deepEqual(asks[0]?.body, asks[1]?.body);
+  assert.notEqual(asks[0]?.token, asks[1]?.token);
 });
 
 test("a site that keeps forgetting is asked three times and no more", async (t) => {
@@ -122,7 +123,7 @@ test("a site that refuses for another reason isn't asked again", async (t) => {
   const { steps, posts } = await askAt(t, [async () => [refusal(429, "rate")], twoAnswer]);
 
   await assert.rejects(all(steps), { code: "rate", message: "It said rate." });
-  assert.deepEqual(posts.map(({ name }) => name), ["ask", "read", "stop"]);
+  assert.deepEqual(posts.map(({ name }) => name), ["till", "tokens", "ask", "read", "stop"]);
 });
 
 test("no answer is told with the reason", async (t) => {
@@ -158,7 +159,7 @@ test("a changed piece, or a machine nobody asked, ends it with an error and the 
 test("whoever stops asking, or leaves in the middle, has the question dropped at the site", async (t) => {
   const says: Play = async (desk) => [reading(await twoSay(desk, [0, 1], "Yes."))];
   const leaving = new AbortController();
-  const stopped = await askAt(t, [says], leaving.signal);
+  const stopped = await askAt(t, [says], { signal: leaving.signal });
   const left = await askAt(t, [says]);
 
   await assert.rejects(async () => {
@@ -166,4 +167,43 @@ test("whoever stops asking, or leaves in the middle, has the question dropped at
   }, { name: "AbortError" });
   for await (const _ of left.steps) break;
   assert.deepEqual([stopped.posts.at(-1)?.name, left.posts.at(-1)?.name], ["stop", "stop"]);
+});
+
+test("each question is paid with one genuine token, and only the asking carries it", async (t) => {
+  const { steps, posts, till } = await askAt(t, [twoAnswer]);
+  await all(steps);
+  const [paid, ...others] = posts.flatMap(({ name, token }) => (token === undefined ? [] : [[name, token] as const]));
+  const written = /^PrivateToken token="(.*)"$/.exec(found(paid)[1])?.[1] ?? "";
+
+  assert.deepEqual([found(paid)[0], others], ["ask", []]);
+  assert.equal(await till.takes(new Uint8Array(Buffer.from(written, "base64url"))), true);
+});
+
+test("when the site doesn't take a token any more, new ones are fetched once", async (t) => {
+  const old = refusal(401, "token");
+  const once = await askAt(t, [twoAnswer], { refusedAsks: [old] });
+  const always = await askAt(t, [twoAnswer], { refusedAsks: [old, old] });
+
+  assert.equal((await all(once.steps)).at(-1)?.step, "answered");
+  assert.deepEqual(once.posts.map(({ name }) => name), ["till", "tokens", "ask", "till", "tokens", "ask", "read", "stop"]);
+  await assert.rejects(all(always.steps), { code: "token" });
+});
+
+test("a question refused for another reason isn't asked again", async (t) => {
+  const { steps, posts } = await askAt(t, [twoAnswer], { refusedAsks: [refusal(400, "group")] });
+
+  await assert.rejects(all(steps), { code: "group", message: "It said group." });
+  assert.equal(posts.filter(({ name }) => name === "ask").length, 1);
+});
+
+test("new tokens are fetched only when all five are used", async (t) => {
+  const { steps, posts, purse } = await askAt(t, [twoAnswer]);
+  const fetched = () => posts.filter(({ name }) => name === "tokens").length;
+  const { signal } = new AbortController();
+  await all(steps);
+  for (let used = 1; used < 5; used += 1) await purse.take(signal);
+
+  assert.equal(fetched(), 1);
+  await purse.take(signal);
+  assert.equal(fetched(), 2);
 });

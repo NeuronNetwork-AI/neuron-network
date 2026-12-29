@@ -40,6 +40,19 @@ test("a turn the server failed on is sent again, word for word", async (t) => {
   assert.deepEqual(asked, Array(2).fill(`/feed/private/machine/turn ${JSON.stringify(TURN)}`));
 });
 
+test("a server that stays too busy is asked five times, and then says so itself", async (t) => {
+  const { asked, server } = await answering(t, [{ status: 503, body: { error: "full", message: "Too many are waiting." } }]);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const turning = assert.rejects(server.turn(TURN), { code: "full", message: "Too many are waiting." });
+  while (asked.length < 5) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(20_000);
+  }
+  await turning;
+
+  assert.equal(asked.length, 5);
+});
+
 test("a refusal is not tried again, and keeps its code", async (t) => {
   const { asked, server } = await answering(t, [{ status: 401, body: { error: "pass", message: "Join again." } }]);
 

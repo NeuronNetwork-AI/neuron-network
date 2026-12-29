@@ -3,33 +3,47 @@ import type { IncomingMessage } from "node:http";
 import { isTooLong, isUnreadable } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
+import { PrivateQuestionError } from "../../../packages/private-question/tokens/index.ts";
+import type { Till } from "../../../packages/private-question/tokens/index.ts";
+import type { PrivateDesk } from "./open.ts";
 import type { PrivateRoom } from "./private-room.ts";
 import { PrivateRefusal } from "./refusals.ts";
+import { tokenIn } from "./tokens.ts";
 
-const WRONG_KEY_CALLS = 5;
+const WRONG_SECRET_CALLS = 5;
 
 function refusalFor(error: unknown): PrivateRefusal {
   if (error instanceof PrivateRefusal) return error;
   if (isTooLong(error)) return new PrivateRefusal("size");
-  if (isUnreadable(error)) return new PrivateRefusal("body");
+  if (isUnreadable(error) || error instanceof PrivateQuestionError) return new PrivateRefusal("body");
   throw error;
 }
 
 export class Door {
   readonly #allowed: Allowed;
-  readonly #room: PrivateRoom | null;
+  readonly #desk: PrivateDesk | null;
 
-  constructor({ allowed, room }: { allowed: Allowed; room: PrivateRoom | null }) {
+  constructor({ allowed, desk }: { allowed: Allowed; desk: PrivateDesk | null }) {
     this.#allowed = allowed;
-    this.#room = room;
+    this.#desk = desk;
   }
 
   get room(): PrivateRoom {
-    if (this.#room === null) throw new PrivateRefusal("closed");
-    return this.#room;
+    return this.#open.room;
   }
 
-  readonly isOpen = async (): Promise<void> => void this.room;
+  get till(): Till {
+    return this.#open.till;
+  }
+
+  readonly isOpen = async (): Promise<void> => void this.#open;
+
+  readonly takesToken = async ({ raw }: FastifyRequest): Promise<void> => {
+    const { till } = this;
+    await this.withSecret(raw, async () => {
+      if (!(await till.takes(tokenIn(raw.headers.authorization)))) throw new PrivateRefusal("token");
+    });
+  };
 
   costs(calls: number): (request: FastifyRequest) => Promise<void> {
     return async ({ raw }) => {
@@ -38,11 +52,11 @@ export class Door {
     };
   }
 
-  async withKey<Answer>(from: IncomingMessage, answer: () => Promise<Answer>): Promise<Answer> {
+  async withSecret<Answer>(from: IncomingMessage, answer: () => Promise<Answer>): Promise<Answer> {
     try {
       return await answer();
     } catch (error) {
-      if (error instanceof PrivateRefusal) this.#spend(from, WRONG_KEY_CALLS);
+      if (error instanceof PrivateRefusal) this.#spend(from, WRONG_SECRET_CALLS);
       throw error;
     }
   }
@@ -51,6 +65,11 @@ export class Door {
     const { status, code, message } = refusalFor(error);
     return reply.code(status).send({ error: code, message });
   };
+
+  get #open(): PrivateDesk {
+    if (this.#desk === null) throw new PrivateRefusal("closed");
+    return this.#desk;
+  }
 
   #spend(from: IncomingMessage, calls: number): void {
     if (!this.#allowed(clientOf(from), calls)) throw new PrivateRefusal("rate");

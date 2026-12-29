@@ -6,11 +6,11 @@ const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
 const HOUR = 3_600;
 
-test("asking again with the same key is the same question, and with another key it is refused", async (t) => {
+test("a question that is already here can't be asked under another key, nor a key be used for another question", async (t) => {
   const { room } = new ARoom(t);
   room.ask(KEY, QUESTION);
-  room.ask(KEY, QUESTION);
 
+  assert.deepEqual([room.holds(KEY, QUESTION.fingerprint), room.holds(KEY, "another"), room.holds(askersKey("x"), QUESTION.fingerprint)], [true, false, false]);
   assert.throws(() => room.ask(askersKey("x"), QUESTION), { code: "asked" });
   assert.throws(() => room.ask(KEY, aLockedQuestion("z")), { code: "asked" });
   await assert.rejects(room.read(askersKey("x"), 0), { code: "box" });

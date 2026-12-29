@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { askPrivately } from "../../../../packages/private-question/ask/index.ts";
+import { askPrivately, Purse } from "../../../../packages/private-question/ask/index.ts";
 import type { Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
@@ -12,6 +12,7 @@ import { MachineProgram } from "../../../../packages/private-question/machine-li
 import type { News } from "../../../../packages/private-question/machine-link/program.ts";
 import { Server } from "../../../../packages/private-question/machine-link/server.ts";
 import type { Turn } from "../../../../packages/private-question/machine-link/server.ts";
+import { Till } from "../../../../packages/private-question/tokens/index.ts";
 import { checkShown } from "../../../../packages/private-question/receipt/index.ts";
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
@@ -45,7 +46,7 @@ async function aRunningSite(t: TestContext) {
   const leaving = new AbortController();
   const room = new PrivateRoom({ listed: approved.map(({ machine }) => machine), site: SITE, mostBytes: 1e7, onWrong: () => undefined });
   const tells: News[] = [];
-  const { url, logged } = await aSite(t, { room, allowed: () => true });
+  const { url, logged } = await aSite(t, { desk: { room, till: await Till.open(Date.now()) }, allowed: () => true });
   const links = programs.map((program) => {
     const server = new Server(url, leaving.signal);
     const turn = (told: Turn) => (tells.push(...told.tells), server.turn(told));
@@ -56,9 +57,10 @@ async function aRunningSite(t: TestContext) {
     leaving.abort();
     await Promise.all([...links, ...programs.map((program) => program.leave())]);
   });
+  const purse = new Purse(url);
   const ask = async (question: PrivateQuestion): Promise<Step[]> => {
     const steps: Step[] = [];
-    for await (const step of askPrivately({ site: url, question, approved, signal: leaving.signal })) steps.push(step);
+    for await (const step of askPrivately({ site: url, purse, question, approved, signal: leaving.signal })) steps.push(step);
     return steps;
   };
   return { ask, model, tells, logged };

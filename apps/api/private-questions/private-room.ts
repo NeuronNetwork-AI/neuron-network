@@ -36,11 +36,14 @@ export class PrivateRoom {
     return this.#machines.count;
   }
 
+  holds(key: string, question: string): boolean {
+    return this.#boxes.withKey(key)?.question === question;
+  }
+
   ask(key: string, locked: LockedQuestion): void {
     const question = locked.fingerprint;
-    const [kept, known] = [this.#boxes.withKey(key), this.#boxes.about(question)];
-    if (kept !== undefined && kept === known) return;
-    if (kept !== undefined || known !== undefined) throw new PrivateRefusal("asked");
+    const isTaken = this.#boxes.withKey(key) !== undefined || this.#boxes.about(question) !== undefined;
+    if (isTaken) throw new PrivateRefusal("asked");
     this.#boxes.makeRoom();
     if (this.#boxes.isFull) throw new PrivateRefusal("full");
     const group = locked.openings.map(({ machine }) => machine);

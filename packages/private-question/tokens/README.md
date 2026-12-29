@@ -1,0 +1,36 @@
+# Tokens
+
+What pays for a private question without saying who asked ([#132](https://github.com/NeuronNetwork-AI/neuron-network/issues/132)). **They can't be bought yet, and private questions are off.** Until they can, a site gives them out for nothing, five at a time, to as many as its limit by address allows.
+
+1. The device makes five numbers up, blinds them, and sends them to `/feed/private/tokens`.
+2. The site signs them with one key for everyone, and proves it used that key.
+3. The device takes the blinding off. What is left is five tokens the site has never seen.
+4. Each question carries one. The site can tell that it signed the token, and not when or for whom.
+
+## What can be counted on
+
+- **A token can't be matched to who got it.** That holds even for somebody who keeps everything the site ever saw. It takes one thing for granted: that everybody was shown the same key. See below.
+- **A token is good once.** The same question sent again after a lost answer costs nothing more. A question the site had no room for doesn't use the token up.
+- **Everybody gets five,** so nobody stands out by how many they take.
+- **Nothing is written down.** The key and the numbers of spent tokens are in memory only. A key signs for a day, or for 500,000 tokens if that comes sooner, and its tokens are good until the next key is replaced too. After a restart, a device gets new ones by itself.
+
+## What can't be, yet
+
+- **That everybody is shown the same key.** A dishonest site could show one person a key of their own, and then know their tokens. The key has to be read from Solana, as the ticket has it (#113), before tokens protect anybody from the site itself.
+- **The time.** Somebody who gets tokens and asks a second later can be guessed at. A page should call `purse.fill()` when it opens, and not when the person asks.
+- **The address.** The site still sees where a question comes from, until there are forwarders (#107).
+
+## What it is made of
+
+[Privacy Pass](https://www.rfc-editor.org/rfc/rfc9578), with tokens of type 5: a VOPRF over ristretto255 with SHA-512, signed in batches with one proof ([draft-ietf-privacypass-batched-tokens-09](https://datatracker.ietf.org/doc/draft-ietf-privacypass-batched-tokens/)). Requests, answers and tokens are the draft's bytes, in base64. `tests/token-examples.json` holds five of the draft's own worked examples, and the code agrees with them.
+
+- **Why this kind.** Only the site checks tokens, so the kind anyone can check isn't needed, and it is much slower to sign. The ticket says the same.
+- **Why the batch draft.** One request and one proof for five tokens. The draft isn't a finished standard, so compare it again before anything real depends on it.
+- **The curve maths** is `@noble/curves` 2.5.2, which has this built in. The rest of the repo uses version 1, so it is installed beside it as `noble-curves-2`.
+- **The challenge** in every token is the same fixed one, so it can't be used to tell people apart.
+
+On an Apple laptop the device needs 11 ms for five tokens, the site 6 ms to sign five and 2 ms to check one.
+
+## Still to do (#132)
+
+Buying with SOL, USDC and NEURON through Helius's rings, prices by size, refunds, and paying the machines. Each of those needs a decision, or something of Helius's that isn't on the main network yet.
