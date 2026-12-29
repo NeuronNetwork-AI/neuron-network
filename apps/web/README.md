@@ -95,6 +95,21 @@ A style writes `var(--space-4)` or `@media (--phone)`, never `16px` or a width. 
 
 Its moving drawings (the backdrop, the neuron and the zoom) run outside React, in `src/home/`. React hands each one its canvas and stops it when the page closes. They get the clock, frames, randomness and downloads from `environment.ts`, so the tests can step them by hand. The neuron's points are downloaded once and shared by the neuron and the zoom.
 
+## Private questions
+
+`/private/` says that private questions are rolling out, and has nothing to type in. No page links to it, and search engines are told to leave it out. Everything it needs to ask one is there ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)), for a trial with made-up questions:
+
+1. Start a server with [`PRIVATE_QUESTIONS`](../api/private-questions/README.md#open-it) and at least two machines.
+2. Open the page with the same list of machines: `VITE_PRIVATE_TRIAL="$(cat machines.jsonl)" npm run dev`
+
+- **Never build the site people use with a trial's list.** The machines of a trial aren't sealed, so whoever runs them can read the questions. The page says so.
+- The question is locked on the reader's device. Nothing is written to it: closing the tab, or "Forget it now", forgets the conversation.
+- An answer shows as it is written, and is called checked only after both machines signed it. If they don't, it is taken off the page.
+- The code that locks a question is about 150 KB, and loads with the first question.
+- The libraries it needs are in this folder's `package.json` too, with the same versions as in the root's. `vite.config.ts` and `tsconfig.json` point to them, because the site is built without the root's.
+
+Still to do: the approved machines from Solana instead of a list, two forwarders, so the site doesn't see who asks, and keeping a conversation, locked, when the reader wants to.
+
 ## Not yet
 
 - Every page has moved, but `apps/site` still supplies the pictures and data, and keeps its old pages as the way back. They can go once this folder has run on neuronnetwork.dev without trouble. Until then, a change made there also has to be made here.

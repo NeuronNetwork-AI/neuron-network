@@ -1,6 +1,6 @@
 # Private questions
 
-Passes locked questions to sealed machines and their locked answers back, and can read neither ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **It is off, and no page uses it.** It opens only when `PRIVATE_QUESTIONS` names a [folder](#open-it) that lists the machines, and no real person's question may go through it before the conditions in [the lock's README](../../../packages/private-question/README.md#what-was-decided-2026-12-29) are met.
+Passes locked questions to sealed machines and their locked answers back, and can read neither ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **It is off, and [its page](../../web/README.md#private-questions) is closed.** It opens only when `PRIVATE_QUESTIONS` names a [folder](#open-it) that lists the machines, and no real person's question may go through it before the conditions in [the lock's README](../../../packages/private-question/README.md#what-was-decided-2026-12-29) are met.
 
 Which machine answers what, and what happens when two answers differ, is decided by the [relay](../../../packages/private-question/pair/README.md). This folder carries its orders out. The asker's side is in [ask/](../../../packages/private-question/ask/README.md).
 
@@ -61,7 +61,7 @@ It prints its line for `machines.jsonl` and joins, or tries again every 10 secon
 ## Still to do
 
 - Paying for the tokens (#132). Until then only the limit by address on getting them stops one visitor from filling the line.
-- Choosing two independent forwarders. The way in for them is here, but until a page uses it, this server sees the asker's address as it does for every request.
+- Choosing two independent forwarders. The way in for them is here, but until the page uses it, this server sees the asker's address as it does for every request.
 - Reading the approved machines from Solana (#113), and writing the marks there (#108).
 
 ## Must not

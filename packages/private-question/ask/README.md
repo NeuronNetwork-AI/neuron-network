@@ -1,6 +1,6 @@
 # Asking
 
-What runs on the asker's device: it locks the question, leaves it at the site, puts the two answers together as they come in, and checks who signed ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **No page uses it yet.**
+What runs on the asker's device: it locks the question, leaves it at the site, puts the two answers together as they come in, and checks who signed ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). The page is [`/private/`](../../../apps/web/README.md#private-questions), **closed until machines are listed.**
 
 ```ts
 for await (const step of askPrivately({ way, purse, question, approved, signal })) {

@@ -23,11 +23,13 @@ export const isRefusedAs = (error: unknown, code: string): boolean => error inst
 
 export const paidWith = (token: string | undefined): string => (token === undefined ? "" : `PrivateToken token="${token}"`);
 
+const untilTooLate = (signal: AbortSignal): AbortSignal => ("any" in AbortSignal ? AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]) : signal);
+
 export const quietly = (signal: AbortSignal) => ({
   method: "POST",
   credentials: "omit" as const,
   referrerPolicy: "no-referrer" as const,
-  signal: AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]),
+  signal: untilTooLate(signal),
 });
 
 const isGood = ({ status }: Answer): boolean => status >= 200 && status < 300;

@@ -16,9 +16,12 @@ const tooNewForOlderPhones = [
   { object: "Map", property: "groupBy", message: "iOS 16 doesn't have it." },
 ];
 
+const usedByPrivateQuestions = ["@panva/hpke-noble", "hpke", "noble-curves-2", "zod"];
+
 export default defineConfig({
   root: SOURCE,
   publicDir: OLD_SITE,
+  resolve: { dedupe: usedByPrivateQuestions },
   plugins: [
     react(),
     servePages(),

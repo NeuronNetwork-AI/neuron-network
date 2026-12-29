@@ -16,6 +16,13 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "skipLibCheck": true,
+    "paths": {
+      "@panva/hpke-noble": ["./node_modules/@panva/hpke-noble"],
+      "hpke": ["./node_modules/hpke"],
+      "noble-curves-2/*": ["./node_modules/noble-curves-2/*"],
+      "zod": ["./node_modules/zod"],
+      "zod/*": ["./node_modules/zod/*"]
+    },
     "noEmit": true
   },
   "include": ["src", "build", "rules", "vite.config.ts"]
