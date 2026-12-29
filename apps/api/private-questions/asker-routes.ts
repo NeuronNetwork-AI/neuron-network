@@ -2,20 +2,20 @@ import { typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import type { Door } from "./door.ts";
 import { AskAnswers, AskPosted, LockAgainAnswers, ReadAnswers, ReadPosted, StopAnswers, StopPosted } from "./schemas.ts";
-import { spendOn, tokenIn } from "./tokens.ts";
+import { payFor, tokensIn } from "./tokens.ts";
 
 const LONGEST_QUESTION = 1_500_000;
 
 export function askerRoutes(door: Door): Feature {
   return async (app) => {
     typed(app).post("/feed/private/ask", {
-      schema: { summary: "Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Needs a token: Authorization: PrivateToken token=\"...\"", body: AskPosted, response: AskAnswers },
+      schema: { summary: "Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Costs 1, 2, 3 or 5 tokens by its size: Authorization: PrivateToken token=\"...\", PrivateToken token=\"...\"", body: AskPosted, response: AskAnswers },
       bodyLimit: LONGEST_QUESTION,
-      onRequest: door.takesToken,
+      onRequest: door.takesTokens,
       errorHandler: door.refuse,
     }, async ({ body: { key, locked }, raw }) => {
       const { room, till } = door;
-      if (!room.holds(key, locked.fingerprint)) spendOn(till, tokenIn(raw.headers.authorization), () => room.ask(key, locked));
+      if (!room.holds(key, locked.fingerprint)) payFor(locked, { till, tokens: tokensIn(raw.headers.authorization) }, () => room.ask(key, locked));
       return { kept: true as const };
     });
 

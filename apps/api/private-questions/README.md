@@ -10,8 +10,8 @@ Which machine answers what, and what happens when two answers differ, is decided
 | `/feed/private/forwarded` | An ask, new locks, a read or a stop, locked, from a forwarder. The answer goes back locked |
 | `/feed/private/till` | The key tokens are signed with today |
 | `/feed/private/tokens` | Signs five [tokens](../../../packages/private-question/tokens/README.md) blind |
-| `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up. Costs one token |
-| `/feed/private/lock-again` | The same waiting question under new locks, in the place it had. Only while no machine has begun, and without a token |
+| `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up. Costs 1, 2, 3 or 5 tokens, [by its size](../../../packages/private-question/tokens/README.md) |
+| `/feed/private/lock-again` | The same waiting question under new locks, in the place it had. Only while no machine has begun, at the size it had, and without a token |
 | `/feed/private/read` | What has come in for that key since the last read |
 | `/feed/private/stop` | Stops the question and forgets it |
 | `/feed/private/machine/join` | A machine says it is here, and gets a pass |
@@ -34,7 +34,7 @@ Which machine answers what, and what happens when two answers differ, is decided
 - **A question has a new name each time it is asked.** So what a machine still sends for a stopped answer isn't taken for the next one, even when the same locked question comes back.
 - **Every machine is tested with [questions whose answers are known](../../../packages/private-question/known/README.md).** One before its first question each time it joins, and one at a random moment 10 to 110 minutes after the last. After its answer differed from its partner's, or after it failed, it needs three right ones in a row. A test looks like any other question: it is locked for a group and signed for a pair. A machine that fails is out for an hour.
 - **A test takes a machine about 10 seconds,** because pieces leave at their usual pace. Making one takes this server 26 ms of one processor core, so 1,000 machines tested each hour use less than 1% of it. They are made one at a time, so many machines joining at once don't hold up the rest of the site for long.
-- **Everybody who comes through one forwarder has one address here.** So asking costs a token and none of the calls an address is allowed. Getting tokens is what the address limits.
+- **Everybody who comes through one forwarder has one address here.** So asking costs tokens and none of the calls an address is allowed. Getting tokens is what the address limits.
 - **Nothing an asker does uses up the calls the rest of the site shares.** Getting tokens, checking them and opening forwarded requests have limits of their own. Each address gets five tokens twice in 10 seconds, and everybody together a hundred times. In 10 seconds 1,500 locks and tokens are checked, half of them at most for one address, and that takes about a third of the processor. Past that private questions slow down, and the rest of the site doesn't. One question being read takes one check a second, so that is about 150 people reading at once.
 - **A wrong key costs nothing.** It is 32 random bytes, so nobody guesses one, and looking it up is as cheap as refusing. A price on it would let one visitor use up what a whole address is allowed.
 

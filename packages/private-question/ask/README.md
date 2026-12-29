@@ -30,7 +30,7 @@ talk.end(); // forgets everything
 - **A question without a proven answer isn't part of the conversation.** Neither is one that was stopped.
 - **Only the device has it.** It is kept in memory until `end`, or until the page closes, unless the person [keeps it](../keep/README.md). `said` starts a conversation from one that was kept.
 - One question at a time. The next one is refused until the answer to the last is in, or was stopped.
-- A longer conversation shows as a larger question: 16 KB, 64 KB, 256 KB or 1 MB. Past that the device leaves out the oldest turns itself.
+- A longer conversation shows as a larger question: 16 KB, 64 KB, 256 KB or 1 MB. It [costs more tokens](../tokens/README.md) too. Past that the device leaves out the oldest turns itself.
 
 ## Coming back for an answer
 

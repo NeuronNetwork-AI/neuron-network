@@ -25,8 +25,8 @@ function pickOne(forwarders: readonly string[]): string {
 
 const saidInTheOpen = (status: number): Answer => ({ status, text: status === OLD_KEY_STATUS ? SITE_CHANGED_ITS_KEY : "" });
 
-async function sendLocked(forwarder: string, wayIn: WayIn, { name, body, signal, token }: Errand): Promise<Answer> {
-  const request = writeRequest({ path: `${PRIVATE}${name}`, authorization: paidWith(token), body: JSON.stringify(body) });
+async function sendLocked(forwarder: string, wayIn: WayIn, { name, body, signal, tokens }: Errand): Promise<Answer> {
+  const request = writeRequest({ path: `${PRIVATE}${name}`, authorization: paidWith(tokens), body: JSON.stringify(body) });
   const { sealed, openAnswer } = await sealRequest(suite, wayIn, request);
   const answer = await fetch(forwarder, { ...quietly(signal), headers: { "content-type": "message/ohttp-req" }, body: sealed });
   if (!answer.ok) return saidInTheOpen(answer.status);

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { found } from "../../../tests/shared/found.ts";
 import { checkShown } from "../receipt/index.ts";
-import { refusedAs } from "./a-question.ts";
+import { aQuestion, refusedAs } from "./a-question.ts";
 import { all, askAt, reading, refusal, twoSay } from "./a-scripted-site.ts";
 import type { Desk, Play } from "./a-scripted-site.ts";
 
@@ -208,6 +208,17 @@ test("each question is paid with one genuine token, and only the asking carries 
   assert.equal(await till.takes(new Uint8Array(Buffer.from(written, "base64url"))), true);
 });
 
+test("a longer question is paid with more tokens, all different and all genuine", async (t) => {
+  const question = aQuestion({ conversation: { kind: "text", turns: [{ from: "user", text: "a".repeat(300_000) }] } });
+  const { steps, posts, till } = await askAt(t, [twoAnswer], { question });
+  await all(steps);
+  const paid = found(posts.find(({ name }) => name === "ask")).token ?? "";
+  const written = paid.split(", ").map((one) => /^PrivateToken token="(.*)"$/.exec(one)?.[1] ?? "");
+
+  assert.equal(new Set(written).size, 5);
+  for (const token of written) assert.equal(await till.takes(new Uint8Array(Buffer.from(token, "base64url"))), true);
+});
+
 test("when the site doesn't take a token any more, new ones are fetched once", async (t) => {
   const old = refusal(401, "token");
   const once = await askAt(t, [twoAnswer], { refusedAsks: [old] });
@@ -225,14 +236,23 @@ test("a question refused for another reason isn't asked again", async (t) => {
   assert.equal(posts.filter(({ name }) => name === "ask").length, 1);
 });
 
+test("a device with too few tokens left for a long question gets more, and keeps what it doesn't use", async (t) => {
+  const { posts, purse } = await askAt(t, []);
+  const { signal } = new AbortController();
+  const taken = [...(await purse.take(2, signal)), ...(await purse.take(5, signal)), ...(await purse.take(3, signal))];
+
+  assert.equal(new Set(taken.map(String)).size, 10);
+  assert.equal(posts.filter(({ name }) => name === "tokens").length, 2);
+});
+
 test("new tokens are fetched only when all five are used", async (t) => {
   const { steps, posts, purse } = await askAt(t, [twoAnswer]);
   const fetched = () => posts.filter(({ name }) => name === "tokens").length;
   const { signal } = new AbortController();
   await all(steps);
-  for (let used = 1; used < 5; used += 1) await purse.take(signal);
+  for (let used = 1; used < 5; used += 1) await purse.take(1, signal);
 
   assert.equal(fetched(), 1);
-  await purse.take(signal);
+  await purse.take(1, signal);
   assert.equal(fetched(), 2);
 });

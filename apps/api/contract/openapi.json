@@ -12276,7 +12276,7 @@
     },
     "/feed/private/ask": {
       "post": {
-        "summary": "Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Needs a token: Authorization: PrivateToken token=\"...\"",
+        "summary": "Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Costs 1, 2, 3 or 5 tokens by its size: Authorization: PrivateToken token=\"...\", PrivateToken token=\"...\"",
         "requestBody": {
           "required": true,
           "content": {
@@ -12429,6 +12429,38 @@
                       "type": "string",
                       "enum": [
                         "token"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "price"
                       ],
                       "description": "What went wrong, for the page"
                     },
@@ -12768,6 +12800,38 @@
                       "enum": [
                         "body",
                         "group"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "price"
                       ],
                       "description": "What went wrong, for the page"
                     },

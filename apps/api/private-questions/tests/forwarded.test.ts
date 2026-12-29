@@ -58,8 +58,8 @@ test("only what is about one question can be forwarded, because tokens are count
 
 test("the token goes along with the question", async (t) => {
   const { forwarders, url } = await forwarded(t);
-  const token = Buffer.from(await new Purse(straightTo(url), trustingTheSite).take(signal)).toString("base64url");
-  const ask = (paid: string) => forwarders.forOneQuestion()({ name: "ask", body: {}, signal, token: paid });
+  const [token = ""] = (await new Purse(straightTo(url), trustingTheSite).take(1, signal)).map((one) => Buffer.from(one).toString("base64url"));
+  const ask = (paid: string) => forwarders.forOneQuestion()({ name: "ask", body: {}, signal, tokens: [paid] });
 
   await assert.rejects(ask(token), { code: "body" });
   await assert.rejects(ask("A".repeat(216)), { code: "token" });
