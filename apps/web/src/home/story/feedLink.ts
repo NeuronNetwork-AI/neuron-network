@@ -22,57 +22,52 @@ function feedUrl(address: string, lastId: string): string {
   return `${address}/feed${query}`;
 }
 
-function refuse(listener: FeedListener, source: FeedSource | null): void {
-  source?.close();
-  listener.silent();
-}
-
-function waitForAnAnswer(listener: FeedListener, source: () => FeedSource | null) {
-  return setTimeout(() => {
-    const open = source();
-    if (open) refuse(listener, open);
-  }, GIVE_UP_MS);
-}
-
-function retrying(connect: () => void) {
+function attempts(connect: () => void, giveUp: () => void) {
   let tries = 0;
-  let again: ReturnType<typeof setTimeout> | undefined;
+  let hasHeard = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const after = (ms: number, run: () => void) => {
+    clearTimeout(timer);
+    timer = setTimeout(run, ms);
+  };
   return {
-    later: () => {
-      again = setTimeout(connect, Math.min(SLOWEST_RETRY_MS, RETRY_MS * 2 ** tries++));
+    hasHeard: () => hasHeard,
+    waitForAnAnswer: () => !hasHeard && after(GIVE_UP_MS, giveUp),
+    again: () => after(Math.min(SLOWEST_RETRY_MS, RETRY_MS * 2 ** tries++), connect),
+    heard: () => {
+      if (!hasHeard) clearTimeout(timer);
+      hasHeard = true;
+      tries = 0;
     },
-    startOver: () => (tries = 0),
-    stop: () => clearTimeout(again),
+    stop: () => clearTimeout(timer),
   };
 }
 
 export function followFeed({ address, open, listener }: Link): () => void {
   let source: FeedSource | null = null;
   let lastId = "";
-  let hasConnected = false;
-  const giveUp = waitForAnAnswer(listener, () => source);
-  const retry = retrying(() => connect());
-  const connect = () =>
-    (source = open(feedUrl(address, lastId), { message, error, open: listener.opened }));
+  const giveUpForNow = () => {
+    source?.close();
+    listener.silent();
+    attempt.again();
+  };
+  const connect = () => {
+    source = open(feedUrl(address, lastId), { message, error, open: listener.opened });
+    if (source) attempt.waitForAnAnswer();
+  };
+  const attempt = attempts(connect, giveUpForNow);
   const message = (data: string, id: string) => {
     if (id) lastId = id;
-    if (!listener.message(data)) return;
-    retry.startOver();
-    hasConnected = true;
-    clearTimeout(giveUp);
+    if (listener.message(data)) attempt.heard();
   };
   const error = () => {
-    if (!hasConnected) {
-      clearTimeout(giveUp);
-      return refuse(listener, source);
-    }
+    if (!attempt.hasHeard()) return giveUpForNow();
     listener.lost();
-    if (source?.isClosed()) retry.later();
+    if (source?.isClosed()) attempt.again();
   };
   connect();
   return () => {
-    clearTimeout(giveUp);
-    retry.stop();
+    attempt.stop();
     source?.close();
   };
 }
