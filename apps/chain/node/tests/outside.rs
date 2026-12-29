@@ -3,6 +3,7 @@
 //! block holds it. A machine that stops in the middle of a request, one that is late, and one
 //! built to change a word. Uses stories260K (packages/model/scripts/fetch.sh); skipped without the weights.
 
+mod card_reporting;
 mod common;
 
 use {
@@ -24,6 +25,7 @@ use {
         EngineError, Options, Pick, Reread, Stats, Text, Wrong,
     },
     neuron_node::{
+        card_reports::{route, Found},
         config::{
             GenesisConfig, GenesisLane, GenesisModel, LaneConfig, OutsideConfig, UpgradesConfig,
         },
@@ -3606,4 +3608,66 @@ async fn another_wallets_machine_reads_what_the_writers_other_machine_may_not() 
     net.answered(4).await;
     pace.send(Pace::Finish).unwrap();
     ended.await.unwrap().unwrap();
+}
+
+async fn says_it_has(net: &Net, machine: &Keypair, name: &str) {
+    let row = card_reporting::row(card_reporting::card(name, "1.0"), Found::Passed);
+    let report = card_reporting::report(vec![row]);
+    let (body, signature) = Signed::new(&net.genesis, report).sign(route::CARDS, machine);
+    let key = machine.pubkey();
+    let (status, _) = post(&net.url, route::PATH, &key, body, &signature).await;
+    assert_eq!(status, 200);
+}
+
+async fn who_reads_nvidias_answers(name: &str, is_apple_proven: bool) -> (usize, usize) {
+    let (writer, nvidia, apple) = (keypair(140), keypair(141), keypair(142));
+    let written = match is_apple_proven {
+        true => TRIAL_ANSWERS,
+        false => TRIAL_ANSWERS - 1,
+    };
+    let records =
+        json!({ apple.pubkey().to_string(): { "written": written, "late": 0, "wrong": 0 } });
+    let had_records = |dir: &PathBuf, _: &mut GenesisConfig| {
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        std::fs::write(dir.join("data").join(STANDING_FILE), records.to_string()).unwrap();
+    };
+    let machines = Some(outside(&[&writer, &nvidia, &apple]));
+    let net = Net::open_edited(name, machines, true, slow_to_give_up(), had_records).await;
+    let Some(mut net) = net else {
+        return if is_apple_proven { (0, 4) } else { (4, 0) };
+    };
+    says_it_has(&net, &writer, "NVIDIA GeForce RTX 3060").await;
+    says_it_has(&net, &nvidia, "NVIDIA GeForce RTX 4090").await;
+    says_it_has(&net, &apple, "Apple M5").await;
+    let honest = Honest::new(&net);
+    let can_read_the_model = || Take {
+        models: vec![lane_model().to_string()],
+        ..can_read(8)
+    };
+    read_for(&net, &nvidia, &honest, can_read_the_model()).await;
+    read_for(&net, &apple, &honest, can_read_the_model()).await;
+
+    net.ask_at(0..4, Some(1));
+    let (pace, ended) = start(net.writer("writer-a", &writer, "processor").await);
+    until_all_are_with_checkers(&net, 4).await;
+    let (by_nvidia, _) = read_for(&net, &nvidia, &honest, can_read_the_model()).await;
+    let (by_apple, _) = read_for(&net, &apple, &honest, can_read_the_model()).await;
+
+    net.answered(4).await;
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+    (by_nvidia, by_apple)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_is_left_to_a_proven_machine_with_another_make_of_card() {
+    assert_eq!(
+        who_reads_nvidias_answers("makes-proven", true).await,
+        (0, 4)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_without_a_record_gets_no_first_pick_by_saying_it_has_another_make() {
+    assert_eq!(who_reads_nvidias_answers("makes-new", false).await, (4, 0));
 }

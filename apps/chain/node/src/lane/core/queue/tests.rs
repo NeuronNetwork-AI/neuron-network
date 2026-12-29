@@ -721,6 +721,8 @@ fn lend_to(queue: &mut Queue, key: &Pubkey, now: Instant) -> Vec<Check> {
     let reader = Reader {
         key,
         shares_owner: &|writer| writer == key,
+        leaves_to_another: &|_, _| false,
+        last_call: WAIT / 2,
     };
     queue.hand_checks(&reader, 99, now, &|_| JOB)
 }
@@ -745,6 +747,38 @@ fn an_offered_answer_is_handed_to_a_machine_that_did_not_write_it_and_never_to_i
         checks_for(&mut queue, &operator(3), now).is_empty(),
         "handed out once"
     );
+}
+
+#[test]
+fn a_machine_leaves_an_answer_to_another_make_until_half_the_wait_is_over() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered(&mut queue, 1, now);
+    let mut given_at = |key: u8, after: Duration| {
+        let reader = Reader {
+            key: &operator(key),
+            shares_owner: &|_| false,
+            leaves_to_another: &|writer, _| *writer == operator(1) && key == 2,
+            last_call: WAIT / 2,
+        };
+        let checks = queue.hand_checks(&reader, 99, now + after, &|_| JOB);
+        let given = checks.iter().map(|c| (c.conversation, c.request_slot));
+        given.collect::<Vec<_>>()
+    };
+    let just_before_half = WAIT / 2 - Duration::from_millis(1);
+    assert_eq!(given_at(2, just_before_half), []);
+    assert_eq!(given_at(2, WAIT / 2), [request]);
+
+    let mut queue = Queue::default();
+    let request = offered(&mut queue, 1, now);
+    let reader = Reader {
+        key: &operator(3),
+        shares_owner: &|_| false,
+        leaves_to_another: &|_, _| false,
+        last_call: WAIT / 2,
+    };
+    let checks = queue.hand_checks(&reader, 99, now, &|_| JOB);
+    assert_eq!((checks[0].conversation, checks[0].request_slot), request);
 }
 
 #[test]

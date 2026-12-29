@@ -122,12 +122,22 @@ impl Entry {
         }
     }
 
-    pub fn offered_to(&self, reader: &Reader) -> bool {
-        let Status::Offered { by, .. } = &self.status else {
+    pub fn offered_to(&self, reader: &Reader, now: Instant) -> bool {
+        let Status::Offered {
+            by, until, state, ..
+        } = &self.status
+        else {
             return false;
         };
-        let is_its_owners = matches!(by, By::Machine(writer) if (reader.shares_owner)(writer));
-        !is_its_owners && !self.skipped.contains(reader.key)
+        if self.skipped.contains(reader.key) {
+            return false;
+        }
+        let By::Machine(writer) = by else {
+            return true;
+        };
+        let has_time_for_another = until.saturating_duration_since(now) > reader.last_call;
+        let is_left = has_time_for_another && (reader.leaves_to_another)(writer, &state.model);
+        !(reader.shares_owner)(writer) && !is_left
     }
 
     pub fn offered_state(&self) -> Option<Conversation> {
