@@ -8,7 +8,7 @@ It hides which card runs an answer, which models are loaded, which conversations
 
 - **Never make the block loop wait for an engine.** `take_work` takes what is ready and nothing else.
 - **Never let the card change an answer.** The engine's sums are exact, so every place writes the same bytes, and a conversation carried on from a kept session gives the same answer as a new one.
-- **Never believe an operator's machine for a conversation of level 1, or of none, and never let a machine read again what its own owner's machines wrote.** An owner is the wallet a machine is linked to, or the machine itself when it has none. A card other than the writer has to find the answer the model's, to the byte. If a machine says "wrong", this node's own card decides.
+- **Never believe an operator's machine for a conversation of level 1, or of none, and never let a machine read again what its own owner's machines wrote.** An owner is the wallet a machine is linked to, or the machine itself when it has none. An answer goes to another make of card first, when a proven machine has one. A card other than the writer has to find the answer the model's, to the byte. If a machine says "wrong", this node's own card decides.
 - **Never count a level 0 answer as right for its key** when nobody read it again.
 - **Never let a machine see which level 0 answers are read again.** The draw takes the node's secret and a counter, and nothing in the request.
 - **Never offer a machine its own answer to read,** and never give a request to a key again once it was late or wrong with it.

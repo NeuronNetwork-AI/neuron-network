@@ -1,5 +1,6 @@
 use {
     super::{
+        makes::{makes_in, Makes},
         refusing::{refused, Seen},
         report::{CardReport, Kind, Refused},
     },
@@ -78,6 +79,11 @@ impl CardReports {
             data_dir: data_dir.to_path_buf(),
             kept: Mutex::new(kept.unwrap_or_default()),
         }
+    }
+
+    pub fn makes_of(&self, key: &Pubkey) -> Option<Makes> {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        makes_in(&kept.machines.get(&key.to_string())?.report)
     }
 
     pub fn hear(

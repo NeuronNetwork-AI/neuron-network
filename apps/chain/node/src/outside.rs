@@ -47,7 +47,9 @@
 
 use {
     crate::{
-        card_reports::{route as cards_route, CardReport, CardReports, Refused, Sender},
+        card_reports::{
+            route as cards_route, CardReport, CardReports, Makes, Readers, Refused, Sender,
+        },
         config::OutsideConfig,
         genesis::sync_dir,
         lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
@@ -698,6 +700,7 @@ pub struct Outside {
     cards: Mutex<BTreeMap<Pubkey, SaidCards>>,
     cards_path: PathBuf,
     card_reports: CardReports,
+    readers: Mutex<(i64, Arc<Readers>)>,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -873,6 +876,7 @@ impl Outside {
             cards: Mutex::new(cards),
             cards_path,
             card_reports: CardReports::open(data_dir),
+            readers: Mutex::default(),
             links: Mutex::new(links),
             links_path,
             gate: Mutex::new(GateWord {
@@ -951,6 +955,34 @@ impl Outside {
 
     pub fn wallet_of(&self, machine: &Pubkey) -> Option<Pubkey> {
         lock(&self.links).get(machine).map(|row| row.wallet)
+    }
+
+    fn readers(&self, now: i64) -> Arc<Readers> {
+        let mut kept = lock(&self.readers);
+        if kept.0 != now {
+            *kept = (now, Arc::new(self.readers_at(now)));
+        }
+        Arc::clone(&kept.1)
+    }
+
+    fn proven_makes(&self, key: &Pubkey) -> Option<Makes> {
+        let is_proven = self.standing(key).is_proven();
+        is_proven.then(|| self.card_reports.makes_of(key))?
+    }
+
+    fn readers_at(&self, now: i64) -> Readers {
+        let checking = lock(&self.checking).clone();
+        let asked = lock(&self.asked).clone();
+        let mut readers = Readers::default();
+        for (key, at) in checking {
+            if now - at > HOSTS_WITHIN_SECS || !self.lists(&key) {
+                continue;
+            }
+            if let (Some(makes), Some((_, models))) = (self.proven_makes(&key), asked.get(&key)) {
+                readers.add(models, &makes);
+            }
+        }
+        readers
     }
 
     fn owner_of(&self, machine: &Pubkey) -> Pubkey {
@@ -1434,6 +1466,15 @@ impl Operators for Outside {
 
     fn have_one_owner(&self, one: &Pubkey, other: &Pubkey) -> bool {
         self.owner_of(one) == self.owner_of(other)
+    }
+
+    fn leaves_to_another(&self, reader: &Pubkey, writer: &Pubkey, model: &Pubkey) -> bool {
+        let Some(writers) = self.card_reports.makes_of(writer) else {
+            return false;
+        };
+        let readers = self.proven_makes(reader);
+        let is_another_make = readers.is_some_and(|makes| makes.is_disjoint(&writers));
+        !is_another_make && self.readers(now_unix()).has_another_make(model, &writers)
     }
 
     fn has_checker(&self, besides: Option<&Pubkey>) -> bool {

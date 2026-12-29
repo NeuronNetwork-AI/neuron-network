@@ -13,6 +13,9 @@ pub trait Operators: Send + Sync {
     fn have_one_owner(&self, one: &Pubkey, other: &Pubkey) -> bool {
         one == other
     }
+    fn leaves_to_another(&self, _reader: &Pubkey, _writer: &Pubkey, _model: &Pubkey) -> bool {
+        false
+    }
     fn has_checker(&self, _besides: Option<&Pubkey>) -> bool {
         false
     }

@@ -154,6 +154,8 @@ impl Lane {
         let reader = Reader {
             key,
             shares_owner: &|writer| operators.have_one_owner(key, writer),
+            leaves_to_another: &|writer, model| operators.leaves_to_another(key, writer, model),
+            last_call: self.runner.check_wait() / 2,
         };
         state.queue.hand_checks(&reader, room, now, &within)
     }

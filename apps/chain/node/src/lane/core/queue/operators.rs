@@ -65,6 +65,8 @@ struct Held {
 pub struct Reader<'a> {
     pub key: &'a Pubkey,
     pub shares_owner: &'a dyn Fn(&Pubkey) -> bool,
+    pub leaves_to_another: &'a dyn Fn(&Pubkey, &Pubkey) -> bool,
+    pub last_call: Duration,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -114,7 +116,7 @@ impl Queue {
     ) -> Vec<Check> {
         let waiting = self.waiting.iter_mut();
         let checks = waiting.filter_map(|(&(request_slot, conversation), entry)| {
-            if !entry.offered_to(reader) {
+            if !entry.offered_to(reader, now) {
                 return None;
             }
             let state = entry.offered_state()?;
