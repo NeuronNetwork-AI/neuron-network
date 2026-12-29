@@ -8,7 +8,7 @@ use crate::{
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex, PoisonError,
     },
     time::{Duration, Instant},
 };
@@ -22,12 +22,38 @@ pub struct Pace {
     pub longest_silence: Duration,
 }
 
+struct Progress {
+    is_wanted: AtomicBool,
+    last_pass: Mutex<Instant>,
+}
+
 #[derive(Clone)]
-pub struct GoesOn(Arc<AtomicBool>);
+pub struct GoesOn(Arc<Progress>);
 
 impl GoesOn {
-    pub fn is_wanted(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+    fn new(now: Instant) -> GoesOn {
+        GoesOn(Arc::new(Progress {
+            is_wanted: AtomicBool::new(true),
+            last_pass: Mutex::new(now),
+        }))
+    }
+
+    pub fn into_next_pass(&self) -> bool {
+        let last_pass = &self.0.last_pass;
+        *last_pass.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        self.0.is_wanted.load(Ordering::Relaxed)
+    }
+
+    fn since_last_pass(&self) -> Duration {
+        let last_pass = &self.0.last_pass;
+        last_pass
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .elapsed()
+    }
+
+    fn stop(&self) {
+        self.0.is_wanted.store(false, Ordering::Relaxed);
     }
 }
 
@@ -41,7 +67,6 @@ pub struct Writing {
     stream: AnswerStream,
     words: Vec<u8>,
     written: Option<Written>,
-    heard_at: Instant,
 }
 
 impl Writing {
@@ -56,20 +81,18 @@ impl Writing {
             id,
             number,
             next_piece_at: now,
-            goes_on: GoesOn(Arc::new(AtomicBool::new(true))),
+            goes_on: GoesOn::new(now),
             stream: AnswerStream::new(&opened.answer_key, nonce),
             asked,
             opened,
             words: vec![],
             written: None,
-            heard_at: now,
         }
     }
 
     pub fn add(&mut self, words: &[u8]) {
         self.stream.write(words);
         self.words.extend_from_slice(words);
-        self.heard_at = Instant::now();
     }
 
     pub fn finish(&mut self, closing: Closing) {
@@ -83,7 +106,7 @@ impl Writing {
     }
 
     pub fn is_silent(&self, pace: &Pace) -> bool {
-        self.written.is_none() && self.heard_at.elapsed() > pace.longest_silence
+        self.written.is_none() && self.goes_on.since_last_pass() > pace.longest_silence
     }
 
     pub fn next_piece(&mut self, pace: &Pace) -> Option<Vec<u8>> {
@@ -104,6 +127,6 @@ impl Writing {
 
 impl Drop for Writing {
     fn drop(&mut self) {
-        self.goes_on.0.store(false, Ordering::Relaxed);
+        self.goes_on.stop();
     }
 }
