@@ -222,7 +222,7 @@ authority = "…"              # recorded as the model's authority, which can't 
 - **Keep the RPC private.** It listens on 127.0.0.1, and browsers are refused unless `rpc_cors_origins` lists them. Anywhere else, set `rpc_auth_token`, or put it behind a proxy you control. `/health` stays open.
 - **Use separate keys** for the faucet, the genesis funds, the checkpoints and the bridge's relayer. The faucet's key signs for anyone who asks, so it must not be the treasury's.
 - **Keep the clock right** (NTP). A block's time is this machine's clock. It never goes backwards, and nothing limits how far ahead it can be.
-- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. `node/dev.toml` suggests 432,000, about two days.
+- **Set `tx_history_slots`** on a chain that runs for long. Without it every transaction stays in memory. With it, the RPC forgets older ones. Keep it well above the longest time Solana may be out of reach, because checkpoints need the block of the last one. If that block is gone, the node posts no more checkpoints and the log says so. `node/dev.toml` suggests 432,000, about two days.
 - **A snapshot doesn't hold a model's weights.** The files in `models/` belong with the data dir. If one is gone, the node says which and where it goes.
 - **If making a block fails,** the process ends with code 70, and nothing of that block is kept. Have something start it again. It carries on from the last good block.
 - **A restart checks what it runs again** and refuses to start on any difference. A last line that was cut off is dropped.
@@ -363,6 +363,7 @@ web3.js, spl-token, Anchor and the Solana command-line tool work as they are.
 - A node with `tx_history_slots` forgets old transactions. `getFirstAvailableBlock` says where it starts, and an older block gets `-32001`.
 - Account scans go through every account, so filter them. An answer over 16 MiB gets `-32012`: use `dataSlice`, or `signatures` and then `getTransaction`. A smaller block can get it too, for too much base58: ask for `base64`.
 - Base58 account data stops at 128 bytes. A batch is at most 100 requests, and `getBlocks` covers at most 500,000 slots. A WebSocket connection has at most 100 subscriptions.
+- Over the WebSocket, a notification (a method with no `id`, such as web3.js's heartbeat) gets no answer. Anything else that isn't a request gets `-32600`, as over HTTP.
 - `getAccountProof` proves an account against a checkpointed block, for withdrawals over the bridge. An account that has changed since needs a later one (`getProofSnapshots` lists them). A node with `[settlement]` keeps the last 32 (`proof_snapshots`), at 64 bytes for each account in each.
 
 ### Big models
