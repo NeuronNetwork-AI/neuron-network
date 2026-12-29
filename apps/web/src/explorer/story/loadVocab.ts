@@ -51,7 +51,9 @@ function piecesIn(tail: Uint8Array, vocab: number, piecesAt: number): Uint8Array
   if (tail.length < (vocab + 1) * 4) throw new UnreadableModel();
   const view = viewOf(tail);
   const offset = (i: number) => piecesAt + view.getUint32(i * 4, true);
-  if (offset(vocab) > tail.length) throw new UnreadableModel();
+  const goesBack = (i: number) => offset(i) > offset(i + 1);
+  const isOutOfOrder = Array.from({ length: vocab }, (_, i) => i).some(goesBack);
+  if (isOutOfOrder || offset(vocab) > tail.length) throw new UnreadableModel();
   return Array.from({ length: vocab }, (_, i) => tail.slice(offset(i), offset(i + 1)));
 }
 

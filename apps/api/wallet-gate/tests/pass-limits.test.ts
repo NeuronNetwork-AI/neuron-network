@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { Keypair } from "@solana/web3.js";
 import { Holders } from "../index.ts";
 import { CHAIN, DAY, MINUTE, START, newWallet, signIn } from "./holders-bench.ts";
-import type { Limits } from "../limits.ts";
+import { LIMITS, type Limits } from "../limits.ts";
+import { Passes } from "../passes.ts";
 
 function gate(limits: Partial<Limits> = {}) {
   const clock = { t: START };
@@ -47,6 +48,17 @@ test("past the most passes kept, the oldest of all makes room, whoever has it", 
   const stands = await Promise.all(passes.map((pass) => holders.check(pass).then(() => true, () => false)));
 
   assert.deepEqual([stands, holders.info().passes], [[false, true, true], 2]);
+});
+
+test("past the most passes kept, wallets that keep their place go last", () => {
+  const passes = new Passes({ file: null, now: () => 0, limits: { ...LIMITS, passesMax: 3 }, log: () => {}, keepsPlace: () => new Set(["lender"]) });
+  const lenders = passes.give("lender").pass;
+  const first = passes.give("stranger 1").pass;
+  const second = passes.give("stranger 2").pass;
+
+  const third = passes.give("stranger 3").pass;
+
+  assert.deepEqual([lenders, first, second, third].map((pass) => passes.walletOf(pass)), ["lender", null, "stranger 2", "stranger 3"]);
 });
 
 test("120 balances are looked up in a minute for everyone together, and the next one a minute after the first", async () => {

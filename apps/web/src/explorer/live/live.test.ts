@@ -188,6 +188,10 @@ test("turns word pieces into text without a space after the start", async () => 
 test.each([
   ["a model that is too short", bytes(ascii("NMDL"))],
   ["a model claiming a vocabulary of billions", modelData(["a"]).fill(255, 120, 124)],
+  [
+    "a model whose words go back over each other",
+    modelData(["ab", "cd"]).fill(3, 676, 677).fill(2, 680, 681),
+  ],
 ])("cannot read the words of %s", async (_, data) => {
   const methods = accountMethods({ M: { owner: LLM_DEVNET, data } });
   const { rpc, caches } = await readingOf({ methods });

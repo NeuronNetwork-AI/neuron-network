@@ -1,82 +1,26 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
-import { announceWallets, fakeWallet, WALLET_ADDRESS } from "../testing/fakeWallet.ts";
-import { fakeWords } from "../testing/fakeWords.ts";
-import { answer, renderPage } from "../testing/renderPage.tsx";
-import type { FakeAnswer } from "../testing/renderPage.tsx";
-import { serverRoutes } from "../testing/serverRoutes.ts";
-import { OperatorsPage } from "./OperatorsPage.tsx";
-
-const MINE = "/feed/operators/mine";
-const SIGN_IN = "/feed/operators/sign-in";
-const SIGN_OUT = "/feed/operators/sign-out";
-const SIGN_IN_BUTTON = { name: "Sign in to see your machines" };
-const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";
-const CONNECT = "Connect your wallet with the button at the top of the page.";
-const HOSTILE = '<img src=x onerror="alert(1)">';
-
-const machine = (changes: object = {}) => ({
-  key: MACHINE,
-  status: "trial",
-  written: 12,
-  wrong: 1,
-  ...changes,
-});
-const machines = (...rows: object[]) => answer(200, { machines: rows });
-const words = answer(200, fakeWords("the words"));
-const section = () => within(screen.getByRole("region", { name: "Your machines" }));
-const wait = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
-
-const PASS = { pass: "secret-1", wallet: WALLET_ADDRESS, until: 4_102_444_800_000 };
-
-function signingIn(...answers: readonly FakeAnswer[]): FakeAnswer {
-  const left = [...answers];
-  return () => (left.shift() ?? answer(500, {}))();
-}
-const signInSteps = [answer(200, fakeWords("my machines")), answer(200, PASS)] as const;
-const signsIn = () => signingIn(...signInSteps);
+import { answer } from "../testing/renderPage.tsx";
+import {
+  MINE,
+  SIGN_IN,
+  SIGN_IN_BUTTON,
+  MACHINE,
+  CONNECT,
+  HOSTILE,
+  machine,
+  machines,
+  words,
+  section,
+  wait,
+  opened,
+  refusing,
+  connected,
+  link,
+  rows,
+} from "./testMachines.tsx";
 
 beforeEach(() => void vi.useFakeTimers());
-
-function opened(routes: Readonly<Record<string, FakeAnswer>>) {
-  const asked = serverRoutes(routes);
-  const services = renderPage(<OperatorsPage />);
-  return { asked, ...services };
-}
-
-type Signs = (message: Uint8Array) => Uint8Array | Promise<Uint8Array>;
-const refusing =
-  (refused: string): Signs =>
-  (message) => {
-    if (new TextDecoder().decode(message) === refused) throw new Error("User rejected the request");
-    return message;
-  };
-
-async function connected(routes: Readonly<Record<string, FakeAnswer>>, signs?: Signs) {
-  const page = opened({ [SIGN_IN]: signsIn(), ...routes });
-  announceWallets(fakeWallet(signs ? { signs } : {}));
-  fireEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
-  await wait(0);
-  return page;
-}
-
-async function link(address: string): Promise<void> {
-  fireEvent.change(section().getByLabelText("Your machine's address"), {
-    target: { value: address },
-  });
-  fireEvent.click(section().getByRole("button", { name: "Sign and show the command" }));
-  await wait(0);
-}
-
-const rows = () =>
-  section()
-    .queryAllByRole("row")
-    .slice(1)
-    .map((row) =>
-      within(row)
-        .getAllByRole("cell")
-        .map((cell) => cell.textContent),
-    );
 
 test("without a wallet the page asks for one and offers no form", async () => {
   const { asked } = opened({});
@@ -117,87 +61,6 @@ test("a site where lending is closed says so without asking for a signature", as
   expect(section().queryByRole("button", SIGN_IN_BUTTON)).toBeNull();
 });
 
-test("the wallet signs once when it connects, and the list is asked for without its address", async () => {
-  const signed: string[] = [];
-  const signs: Signs = (message) => {
-    signed.push(new TextDecoder().decode(message));
-    return message;
-  };
-  const { asked } = await connected({ [MINE]: machines(machine()) }, signs);
-
-  await wait(60_000);
-
-  expect(signed).toEqual(["my machines"]);
-  expect(asked.filter((url) => url.endsWith(MINE))).toHaveLength(3);
-  expect(asked.join(" ")).not.toContain(WALLET_ADDRESS);
-});
-
-test("a wallet that comes back on its own isn't asked to sign until the reader wants to", async () => {
-  localStorage.setItem("neuron.wallet", "Testwallet");
-  localStorage.setItem("neuron.wallet.address", WALLET_ADDRESS);
-  const page = opened({ [MINE]: machines(machine()), [SIGN_IN]: signsIn() });
-  announceWallets(fakeWallet());
-  await wait(100);
-  expect(page.wallet.current()?.address).toBe(WALLET_ADDRESS);
-  expect(page.asked.filter((url) => url.includes("/operators/"))).toEqual([
-    "http://127.0.0.1:4174/feed/operators/list",
-  ]);
-
-  fireEvent.click(section().getByRole("button", SIGN_IN_BUTTON));
-  await wait(0);
-
-  expect(rows()).toHaveLength(1);
-});
-
-test("a wallet that doesn't sign in is shown no machines, and can try again", async () => {
-  await connected(
-    {
-      [MINE]: machines(machine()),
-      [SIGN_IN]: signingIn(answer(200, fakeWords("no")), ...signInSteps),
-    },
-    refusing("no"),
-  );
-  expect(section().getByText("The wallet didn't sign, so its machines aren't shown.")).toBeTruthy();
-  expect(rows()).toEqual([]);
-
-  fireEvent.click(section().getByRole("button", SIGN_IN_BUTTON));
-  await wait(0);
-
-  expect(rows()).toHaveLength(1);
-});
-
-test("while the wallet waits for approval the page keeps saying so", async () => {
-  await connected({}, () => new Promise(() => undefined));
-
-  await wait(60_000);
-
-  const approve = "Approve the message in your wallet. Signing it is free and moves no funds.";
-  expect(section().getByText(approve)).toBeTruthy();
-  expect(section().queryByRole("button", SIGN_IN_BUTTON)).toBeNull();
-});
-
-test("a sign-in the server refuses says why", async () => {
-  const said = "That took too long to sign. Try again.";
-  const refused = signingIn(answer(200, fakeWords("late")), answer(400, { message: said }));
-
-  await connected({ [SIGN_IN]: refused });
-
-  expect(section().getByText(said)).toBeTruthy();
-  expect(section().getByRole("button", SIGN_IN_BUTTON)).toBeTruthy();
-});
-
-test("when the sign-in has run out, the machines go and the page asks again", async () => {
-  let looks = 0;
-  const mine = () => ((looks += 1) === 1 ? machines(machine()) : answer(401, {}))();
-  await connected({ [MINE]: mine });
-
-  await wait(30_000);
-
-  expect(rows()).toEqual([]);
-  expect(section().getByRole("button", SIGN_IN_BUTTON)).toBeTruthy();
-  expect(localStorage.getItem("neuron.machines.pass")).toBeNull();
-});
-
 test("machines already shown stay when a later look fails", async () => {
   let looks = 0;
   const mine = () => ((looks += 1) === 1 ? machines(machine()) : answer(503, {}))();
@@ -207,16 +70,6 @@ test("machines already shown stay when a later look fails", async () => {
 
   expect(looks).toBe(2);
   expect(rows()).toHaveLength(1);
-});
-
-test("forgetting the wallet takes its machines off the page and ends its sign-in", async () => {
-  const { wallet, asked } = await connected({ [MINE]: machines(machine()) });
-
-  await act(async () => wallet.forget());
-
-  expect(rows()).toEqual([]);
-  expect(localStorage.getItem("neuron.machines.pass")).toBeNull();
-  expect(asked.at(-1)).toBe(`http://127.0.0.1:4174${SIGN_OUT}`);
 });
 
 test("a slow list for a forgotten wallet doesn't come back onto the page", async () => {
