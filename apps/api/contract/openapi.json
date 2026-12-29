@@ -6629,6 +6629,181 @@
         }
       }
     },
+    "/sync/work/cards": {
+      "post": {
+        "summary": "A machine's call to the node: cards",
+        "responses": {
+          "200": {
+            "description": "What the chain's node answered, passed on. It can also answer with statuses and errors of its own",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lane"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "down"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sync/work/invite": {
       "post": {
         "summary": "A machine's call to the node: invite",

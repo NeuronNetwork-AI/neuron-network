@@ -6,7 +6,7 @@ mod shell;
 
 pub use {
     adapters::{
-        card_check::{ModelCopy, Offered},
+        card_check::{ModelCopy, Offered, Verdict},
         card_reference,
         runner::Runner,
     },

@@ -47,6 +47,7 @@
 
 use {
     crate::{
+        card_reports::{route as cards_route, CardReport, CardReports, Refused, Sender},
         config::OutsideConfig,
         genesis::sync_dir,
         lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
@@ -415,6 +416,12 @@ pub struct Standing {
     pub behind: u64,
 }
 
+impl Standing {
+    fn is_proven(&self) -> bool {
+        self.written >= TRIAL_ANSWERS && self.wrong == 0
+    }
+}
+
 /// `/sync/work/invite`: keys to let in and keys to take out, taken out last.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -690,6 +697,7 @@ pub struct Outside {
     checking: Mutex<BTreeMap<Pubkey, i64>>,
     cards: Mutex<BTreeMap<Pubkey, SaidCards>>,
     cards_path: PathBuf,
+    card_reports: CardReports,
     /// Held while the file is written, so that an older state never lands after a newer one.
     saving: Mutex<()>,
 }
@@ -864,6 +872,7 @@ impl Outside {
         let outside = Outside {
             cards: Mutex::new(cards),
             cards_path,
+            card_reports: CardReports::open(data_dir),
             links: Mutex::new(links),
             links_path,
             gate: Mutex::new(GateWord {
@@ -1487,6 +1496,20 @@ impl Outside {
         lock(&self.cards).get(key).copied().unwrap_or_default()
     }
 
+    pub(crate) fn hear_cards(&self, key: &Pubkey, report: CardReport, now: i64) -> Result<Refused> {
+        self.card_reports
+            .hear(key, report, now, |key| self.sender_of(key))
+    }
+
+    fn sender_of(&self, key: &Pubkey) -> Option<Sender> {
+        let is_let_in = lock(&self.keys).keys.contains(key) && !self.is_blocked_machine(key);
+        let standing = self.standing(key);
+        is_let_in.then(|| Sender {
+            owner: self.wallet_of(key).unwrap_or(*key),
+            is_proven: standing.is_proven(),
+        })
+    }
+
     /// `key`'s machine said at `at` (unix seconds) that it can read answers again.
     pub fn note_checking(&self, key: &Pubkey, at: i64) {
         lock(&self.checking).insert(*key, at);
@@ -1520,11 +1543,12 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/work/link", post(link))
         .route("/sync/work/gate", post(gate))
         .route("/sync/work/unblock", post(unblock))
+        .route(cards_route::PATH, post(cards_route::cards))
 }
 
 /// Who a signed call has to come from.
 #[derive(Clone, Copy)]
-enum Who {
+pub(crate) enum Who {
     /// A key the list lets in.
     Writer,
     /// The key that changes the list.
@@ -1534,7 +1558,7 @@ enum Who {
     GateKey,
 }
 
-async fn signed<'n, T: DeserializeOwned>(
+pub(crate) async fn signed<'n, T: DeserializeOwned>(
     node: &'n Node,
     request: Request,
     heading: &str,

@@ -1,6 +1,10 @@
 use {
-    super::loaded::Loaded,
+    super::{
+        cards_here::{cards_here, CardHere},
+        loaded::Loaded,
+    },
     crate::{
+        card_reports::NamedCard,
         config::LaneConfig,
         genesis::Genesis,
         lane::{core::error::RunError, lock::lock},
@@ -32,7 +36,7 @@ pub struct Copies {
     data_dir: PathBuf,
     options: Options,
     places: Vec<Place>,
-    card_totals: OnceLock<Vec<Option<u64>>>,
+    cards_here: OnceLock<Vec<CardHere>>,
     dropped: Mutex<BTreeSet<usize>>,
     taken_out: Mutex<BTreeMap<usize, String>>,
     loaded: Mutex<HashMap<Pubkey, LoadOnce>>,
@@ -42,6 +46,8 @@ pub struct Copies {
     slow_load: Mutex<Option<(Pubkey, std::time::Duration)>>,
     #[cfg(feature = "test-hooks")]
     engine_error: Mutex<Option<String>>,
+    #[cfg(feature = "test-hooks")]
+    fake_card: Mutex<Option<NamedCard>>,
 }
 
 impl Copies {
@@ -58,7 +64,7 @@ impl Copies {
                 max_rows: config.max_rows,
             },
             places,
-            card_totals: OnceLock::new(),
+            cards_here: OnceLock::new(),
             dropped: Mutex::default(),
             taken_out: Mutex::default(),
             loaded: Mutex::default(),
@@ -68,7 +74,13 @@ impl Copies {
             slow_load: Mutex::default(),
             #[cfg(feature = "test-hooks")]
             engine_error: Mutex::default(),
+            #[cfg(feature = "test-hooks")]
+            fake_card: Mutex::default(),
         })
+    }
+
+    pub fn places(&self) -> usize {
+        self.places.len()
     }
 
     pub fn count(&self) -> usize {
@@ -98,13 +110,37 @@ impl Copies {
     /// The memory of the cards in the copies still in use (`memory::of_cards`). Each card's is
     /// asked of its driver the first time.
     pub fn cards_memory(&self) -> Option<CardsMemory> {
-        let card_totals = self.card_totals.get_or_init(card_totals_here);
+        let cards_here = self.cards_here.get_or_init(cards_here);
         let own: Vec<Option<u64>> = self
             .cards_in_use()
             .into_iter()
-            .map(|card| card_totals.get(card).copied().flatten())
+            .map(|card| cards_here.get(card)?.memory)
             .collect();
         memory::of_cards(&own, memory::total(), memory::SHARES_MACHINE_MEMORY)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_card(&self, card: Option<NamedCard>) {
+        *lock(&self.fake_card) = card;
+    }
+
+    pub fn is_offered(&self, place: usize) -> bool {
+        !lock(&self.dropped).contains(&place)
+    }
+
+    pub fn named_cards(&self, place: usize) -> Vec<NamedCard> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(card) = lock(&self.fake_card).clone() {
+            return vec![card];
+        }
+        let cards_here = self.cards_here.get_or_init(cards_here);
+        match &self.places[place] {
+            Place::Cards(cards) => cards
+                .iter()
+                .filter_map(|&card| Some(cards_here.get(card)?.named.clone()))
+                .collect(),
+            Place::Processor => Vec::new(),
+        }
     }
 
     pub fn is_taken_out(&self, place: usize) -> bool {
@@ -266,19 +302,6 @@ fn places_that_started(places: &[Place], failed: &[(Place, String)]) -> Vec<usiz
     (0..places.len())
         .filter(|&i| failed.next_if(|&place| *place == places[i]).is_none())
         .collect()
-}
-
-#[cfg(feature = "gpu")]
-fn card_totals_here() -> Vec<Option<u64>> {
-    neuron_llm_engine::gpu::cards()
-        .into_iter()
-        .map(|card| card.memory.map(|memory| memory.total))
-        .collect()
-}
-
-#[cfg(not(feature = "gpu"))]
-fn card_totals_here() -> Vec<Option<u64>> {
-    Vec::new()
 }
 
 fn places(config: &LaneConfig) -> Result<Vec<Place>> {

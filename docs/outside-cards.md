@@ -102,6 +102,18 @@ Counted in cards' worth of answers, for ten outside cards as fast as the laptop'
 
 So reading everything again proves the plumbing and adds almost nothing, and writing twice is where the gain is. While the node's own cards are idle, reading costs nothing but power. Outside cards matter when the node's are busy, and that is when reading costs the most. These numbers come from the laptop's card.
 
+### Cards the network doesn't use
+
+A machine checks its cards at every start. It then tells the node each card's name and driver, its system, and what the check found with each model (`/sync/work/cards`), and says it again every hour. On a Mac the driver is part of macOS, so its version is what is said.
+
+- **A kind of card is refused when machines of two owners or more fail the same way:** the same card, driver and system, wrong with the same model at the same place in the check. Machines linked to one wallet count as one owner.
+- **It isn't refused** when as many owners' machines pass, or when a machine with that card has had 100 answers found right and none wrong. So a few made-up reports can't take away a card that is known to work.
+- **A card that stopped or was too slow** says nothing about others of its kind. That is that machine's heat, power or load, and its own check already keeps the card out.
+- **A machine with a refused card** is told before it asks for work and stops using that card, or stops if it has no other. A newer driver is another kind, so it can be used as soon as it passes on that machine.
+- **What a machine says of its cards is only its word.** Reading its answers again is still what decides whether they count.
+
+The node keeps the last report of each machine for 30 days, in `lane-card-reports.json`.
+
 ## The network's own rigs
 
 The engine spreads work over the cards in one machine. The rigs are several machines, so they need this too:
