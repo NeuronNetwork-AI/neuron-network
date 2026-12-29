@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import type { TestContext } from "node:test";
 import { askPrivately, Forwarders, PrivateConversation, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
-import type { Step } from "../../../../packages/private-question/ask/index.ts";
+import type { Answered, Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
 import { askProgram } from "../../../../packages/private-question/known/ask-program.ts";
@@ -14,7 +16,7 @@ import { MachineProgram } from "../../../../packages/private-question/machine-li
 import type { News } from "../../../../packages/private-question/machine-link/program.ts";
 import { Server } from "../../../../packages/private-question/machine-link/server.ts";
 import type { Turn } from "../../../../packages/private-question/machine-link/server.ts";
-import { checkShown } from "../../../../packages/private-question/receipt/index.ts";
+import { checkShown, writeShown } from "../../../../packages/private-question/receipt/index.ts";
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
 import { found } from "../../../../tests/shared/found.ts";
@@ -85,6 +87,15 @@ const CHAT_MODEL = inModels("weights/smollm2-360m-instruct.nllm");
 const CHAT_FOLDER = inModels("weights/smollm2-360m-instruct");
 const CHAT = { model: [CHAT_MODEL, "--chat", CHAT_FOLDER], asks: { kind: "text", turns: [{ from: "user", text: "Hi" }] } } as const;
 
+function runAgain(t: TestContext, answered: Answered, model: readonly string[]) {
+  const folder = mkdtempSync(path.join(os.tmpdir(), "shown-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const file = path.join(folder, "shown.json");
+  writeFileSync(file, writeShown({ ...answered, place: { index: 0, path: [] }, slot: 0 }));
+  const { status, stdout } = spawnSync(PROGRAM, ["check", file, ...model], { encoding: "utf8" });
+  return { status, says: stdout.split(":")[0] };
+}
+
 describe("two real machines", { concurrency: true }, () => {
   test("a device gets a proven answer from two real machines through a forwarder and the site, in locked pieces of one size", { skip, timeout: 90_000 }, async (t) => {
     const { forwarders, purse, approved, signal, model, tells, logged, passed } = await aRunningSite(t, STORIES);
@@ -101,6 +112,8 @@ describe("two real machines", { concurrency: true }, () => {
     assert.equal(shown, LILY);
     assert.equal(new TextDecoder().decode(last.answer.words), LILY);
     assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
+    assert.deepEqual(runAgain(t, last, STORIES.model), { status: 0, says: "The same" });
+    assert.deepEqual(runAgain(t, { ...last, answer: { ...last.answer, words: fromBase64("Tm8u") } }, STORIES.model), { status: 1, says: "Not signed" });
     assert.deepEqual([...sizes], [272]);
     assert.deepEqual(refused.filter(({ step }) => step !== "waiting"), [{ step: "no-answer", why: "unreadable" }]);
     assert.deepEqual([...new Set(passed.map(({ sent }) => sent.length))].sort((one, other) => one - other), [2_167, 66_679]);
@@ -119,10 +132,11 @@ describe("two real machines", { concurrency: true }, () => {
   test("two real machines answer three turns of one talk, and the last answer knows what was said in the opening one", { skip: whyNot(CHAT_MODEL, CHAT_FOLDER), timeout: 240_000 }, async (t) => {
     const { forwarders, purse, approved, signal, model, logged } = await aRunningSite(t, CHAT);
     const talk = new PrivateConversation({ wayForOneQuestion: () => forwarders.forOneQuestion(), purse, approvedNow: async () => approved, model, sampling: GREEDY, longestAnswer: 24 });
-    const steps = [];
-    for (const text of ["My name is Zoe.", "What is 2 plus 2?", "What is my name?"]) steps.push((await all(talk.ask(text, signal))).at(-1)?.step);
+    const lasts: (Step | undefined)[] = [];
+    for (const text of ["My name is Zoe.", "What is 2 plus 2?", "What is my name?"]) lasts.push((await all(talk.ask(text, signal))).at(-1));
+    const checks = lasts.map((last) => (last?.step === "answered" ? runAgain(t, last, CHAT.model) : last));
 
-    assert.deepEqual(steps, ["answered", "answered", "answered"]);
+    assert.deepEqual(checks, Array(3).fill({ status: 0, says: "The same" }));
     assert.equal(talk.said.length, 6);
     assert.match(talk.said[5]?.text ?? "", /Zoe/);
     assert.deepEqual(logged, []);
