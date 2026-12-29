@@ -1585,9 +1585,6 @@ async fn signed<'n, T: DeserializeOwned>(
         Who::Writer if !outside.lists(&key) => Some(why_no_work(outside, &key, NOT_LISTED)),
         _ => None,
     };
-    let max = refused_later
-        .as_ref()
-        .map_or(max, |_| max.min(MAX_TAKE_BYTES));
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
         Ok(Ok(body)) => body,
         _ => {

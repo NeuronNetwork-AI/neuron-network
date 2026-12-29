@@ -62,7 +62,6 @@ async function checkOld(r: OldReport, { signature }: Signed, { now, ours }: Chec
 function readOld(message: unknown): OldReport {
   const report = parseOldReport(message);
   if (!report || !isFixedShape(report)) throw new OperatorError("report");
-  if (report.disagrees) throw new OperatorError("old");
   return report;
 }
 

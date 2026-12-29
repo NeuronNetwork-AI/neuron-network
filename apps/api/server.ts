@@ -97,7 +97,7 @@ async function reportsOf({ settings, chain }: Pick<Running, "settings" | "chain"
     return null;
   }
   try {
-    return await openReports({ file, ...reports, chain: chain.genesis, nodeUrl: () => chain.url });
+    return await openReports({ file, ...reports, chain: chain.genesis, nodeUrl: () => chain.url, log: say });
   } catch (error) {
     say(`operators' reports aren't taken: ${file}: ${(error as Error).message}`);
     return null;

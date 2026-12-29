@@ -1,11 +1,14 @@
 use {
-    super::{ChainModel, WriteOptions},
+    super::{ChainModel, WriteOptions, RETRY_AFTER},
     crate::{
         disk,
-        follow::{ModelFiles, WantedFile},
+        follow::{may_pass, ModelFiles, WantedFile},
     },
     anyhow::{bail, Context, Result},
+    log::warn,
 };
+
+const DOWNLOAD_TRIES: u32 = 3;
 
 pub(super) struct Got<'a> {
     pub models: Vec<&'a ChainModel>,
@@ -45,6 +48,32 @@ async fn get(
     files.fetch(&wanted, allowance).await
 }
 
+async fn get_in_a_few_tries(
+    options: &WriteOptions,
+    files: &ModelFiles,
+    m: &ChainModel,
+    allowance: &mut u64,
+) -> Result<()> {
+    let mut tried = 1;
+    loop {
+        let Err(e) = get(options, files, m, allowance).await else {
+            return Ok(());
+        };
+        files.forget_unfinished(&m.path).await;
+        let is_over = tried == DOWNLOAD_TRIES || !may_pass(&e);
+        if is_over {
+            return Err(e);
+        }
+        let pause = RETRY_AFTER * tried;
+        warn!(
+            "couldn't get model {}: {e:#}; trying again in {pause:?}",
+            m.model
+        );
+        tokio::time::sleep(pause).await;
+        tried += 1;
+    }
+}
+
 pub(super) async fn get_chosen<'a>(
     options: &WriteOptions,
     files: &ModelFiles,
@@ -67,13 +96,11 @@ pub(super) async fn get_chosen<'a>(
         left: Vec::new(),
     };
     for m in missing {
-        match get(options, files, m, &mut allowance).await {
+        match get_in_a_few_tries(options, files, m, &mut allowance).await {
             Ok(()) => got.models.push(m),
-            Err(e) => {
-                files.forget_unfinished(&m.path).await;
-                got.left
-                    .push(format!("model {} isn't offered: {e:#}", m.model));
-            }
+            Err(e) => got
+                .left
+                .push(format!("model {} isn't offered: {e:#}", m.model)),
         }
     }
     Ok(got)
