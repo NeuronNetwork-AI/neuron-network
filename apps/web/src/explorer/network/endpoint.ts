@@ -1,3 +1,5 @@
+import { readUrl } from "../../server/readUrl.ts";
+
 export const LOCAL_ROLLUP = "http://127.0.0.1:8999";
 export const LOCAL_VALIDATOR = "http://127.0.0.1:8899";
 export const DEVNET = "https://api.devnet.solana.com";
@@ -15,12 +17,8 @@ export function isLocalUrl(url: string): boolean {
 }
 
 export function hasCredentials(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return Boolean(parsed.search || parsed.username || parsed.password);
-  } catch {
-    return true;
-  }
+  const parsed = readUrl(url);
+  return !parsed || Boolean(parsed.search || parsed.username || parsed.password);
 }
 
 function withoutSecrets(url: string): string {
