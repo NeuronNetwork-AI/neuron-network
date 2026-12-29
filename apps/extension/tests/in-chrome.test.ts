@@ -29,9 +29,9 @@ describe("the extension in Chrome", { skip: CHROME ? false : "Chrome isn't insta
   });
 
   after(async () => {
-    await browser.close();
     site.close();
     rmSync(folder, { recursive: true, force: true });
+    await browser.close();
   });
 
   beforeEach(async () => {
