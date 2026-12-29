@@ -8,7 +8,7 @@ export const MODEL = "ab".repeat(32);
 const SOFTWARE = "cd".repeat(32);
 export const RULES: Rules = { measurements: new Set([SOFTWARE]), models: new Set([MODEL]), dataCenters: new Map([[3, new Set([700])]]) };
 
-type Made = { machine: number; key?: Bytes; measurement?: string; from?: number; until?: number; provider?: number; dataCenter?: number; ended?: number; models?: readonly string[] };
+type Made = { machine: number | string; key?: Bytes; measurement?: string; from?: number; until?: number; provider?: number; dataCenter?: number; ended?: number; models?: readonly string[] };
 
 const hex = (text: string) => Buffer.from(text, "hex");
 const littleEndian = (value: number, bytes: number) => Buffer.from(Array.from({ length: bytes }, (_, at) => Math.floor(value / 256 ** at) % 256));
@@ -18,7 +18,7 @@ export const nameOf = (machine: number): string => thirtyTwo(machine).toString("
 
 export function anAccount({ machine, key = new Uint8Array(1_216).fill(7), measurement = SOFTWARE, from = NOW - 100, until = NOW + 100, provider = 3, dataCenter = 700, ended = 0, models = [MODEL] }: Made): Bytes {
   const place = [littleEndian(provider, 2), littleEndian(dataCenter, 2)];
-  const body = Buffer.concat([thirtyTwo(machine), key, hex(measurement), littleEndian(from, 8), littleEndian(until, 8), ...place, Buffer.of(ended, models.length), ...models.map(hex)]);
+  const body = Buffer.concat([typeof machine === "string" ? hex(machine) : thirtyTwo(machine), key, hex(measurement), littleEndian(from, 8), littleEndian(until, 8), ...place, Buffer.of(ended, models.length), ...models.map(hex)]);
   return joinBytes(createHash("sha256").update("account:SealedMachine").digest().subarray(0, 8), createHash("sha256").update(body).digest(), body);
 }
 

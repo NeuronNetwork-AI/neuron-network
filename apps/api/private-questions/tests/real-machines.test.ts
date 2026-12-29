@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import type { TestContext } from "node:test";
-import { askPrivately, Forwarders, PrivateConversation, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
+import { askPrivately, Forwarders, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
 import type { Answered, Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
+import { PrivateLane } from "../../../../packages/lane-client/private/index.ts";
+import type { PrivateAnswer } from "../../../../packages/lane-client/private/index.ts";
 import { askProgram } from "../../../../packages/private-question/known/ask-program.ts";
 import type { Failure, KnownQuestion } from "../../../../packages/private-question/known/index.ts";
 import { MachineLink } from "../../../../packages/private-question/machine-link/link.ts";
@@ -19,6 +23,7 @@ import type { Turn } from "../../../../packages/private-question/machine-link/se
 import { checkShown, writeShown } from "../../../../packages/private-question/receipt/index.ts";
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
+import { anAccount, RULES, StandInService } from "../../../../packages/private-question/tests/a-registry.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import { trialsFrom } from "../trials.ts";
 import { aForwarder } from "./a-forwarder.ts";
@@ -66,7 +71,22 @@ async function aRunningSite(t: TestContext, { model: options, asks, change = (kn
   const purse = new Purse(straightTo(url));
   const forwarder = await aForwarder(t, url);
   const forwarders = new Forwarders(url, [forwarder.url]);
-  return { forwarders, purse, approved, signal: leaving.signal, model, tells, logged, failed, room: desk.room, passed: forwarder.passed };
+  return { url, forwarders, purse, approved, signal: leaving.signal, model, tells, logged, failed, room: desk.room, passed: forwarder.passed };
+}
+
+async function aListService(t: TestContext, entries: readonly Entry[]): Promise<string> {
+  const accounts = new Map(entries.map(({ machine, key, from, until, models }, at) => [`address-${at}`, anAccount({ machine, key, from, until, models })]));
+  const service = new StandInService("", accounts);
+  const server = http.createServer(async (req, res) => {
+    const { method, params } = JSON.parse(Buffer.concat(await req.toArray()).toString("utf8"));
+    res.end(JSON.stringify({ result: await service.ask(method, params) }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
 async function all(steps: AsyncIterable<Step>): Promise<Step[]> {
@@ -129,16 +149,19 @@ describe("two real machines", { concurrency: true }, () => {
     assert.equal(tells.filter(({ tell }) => tell === "signed").length, 2);
   });
 
-  test("two real machines answer three turns of one talk, and the last answer knows what was said in the opening one", { skip: whyNot(CHAT_MODEL, CHAT_FOLDER), timeout: 240_000 }, async (t) => {
-    const { forwarders, purse, approved, signal, model, logged } = await aRunningSite(t, CHAT);
-    const talk = new PrivateConversation({ wayForOneQuestion: () => forwarders.forOneQuestion(), purse, approvedNow: async () => approved, model, sampling: GREEDY, longestAnswer: 24 });
-    const lasts: (Step | undefined)[] = [];
-    for (const text of ["My name is Zoe.", "What is 2 plus 2?", "What is my name?"]) lasts.push((await all(talk.ask(text, signal))).at(-1));
-    const checks = lasts.map((last) => (last?.step === "answered" ? runAgain(t, last, CHAT.model) : last));
+  test("an app asks three questions in one private conversation through the kit, and the last answer knows what the opening one said", { skip: whyNot(CHAT_MODEL, CHAT_FOLDER), timeout: 240_000 }, async (t) => {
+    const { url, approved, model, logged } = await aRunningSite(t, CHAT);
+    const forwarders = await Promise.all([1, 2].map(async () => aForwarder(t, url)));
+    const solana = await Promise.all([1, 2].map(async () => aListService(t, approved)));
+    const lane = new PrivateLane({ site: url, forwarders: forwarders.map((one) => one.url), solana, program: "list", rules: { ...RULES, models: new Set([model]) } });
+    const conversation = await lane.open(model, { sampling: GREEDY, maxNew: 24 });
+    const answers: PrivateAnswer[] = [];
+    let streamed = "";
+    for (const text of ["My name is Zoe.", "What is 2 plus 2?", "What is my name?"]) answers.push(await conversation.ask(text, { onText: (words) => (streamed += words) }));
 
-    assert.deepEqual(checks, Array(3).fill({ status: 0, says: "The same" }));
-    assert.equal(talk.said.length, 6);
-    assert.match(talk.said[5]?.text ?? "", /Zoe/);
+    assert.equal(streamed, answers.map(({ text }) => text).join(""));
+    assert.match(answers[2]?.text ?? "", /Zoe/);
+    assert.deepEqual(answers.map(({ proof }) => runAgain(t, proof, CHAT.model)), Array(3).fill({ status: 0, says: "The same" }));
     assert.deepEqual(logged, []);
   });
 });
