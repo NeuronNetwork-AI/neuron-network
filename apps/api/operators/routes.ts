@@ -2,6 +2,7 @@ import { typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
+import { cardsRoute } from "./cards/routes.ts";
 import type { LastAsked } from "./lending/last-asked.ts";
 import { joining } from "./lending/machines.ts";
 import type { JoiningMachine } from "./lending/machines.ts";
@@ -69,6 +70,7 @@ export function operatorsRoutes({ log = console.error, ...parts }: OperatorsPart
   return async (app) => {
     app.register(reportsRoutes({ allowed, reports, log }));
     app.register(listRoute({ ...parts, log }));
+    app.register(cardsRoute({ allowed, lists }));
     app.register(lendingRoutes({ allowed, lists, lending, log }));
     app.register(downloadRoutes({ allowed, nodeUrl, isOpen: reports !== null }));
     app.register(workRoutes({ allowed, nodeUrl, lane, lastAsked }));

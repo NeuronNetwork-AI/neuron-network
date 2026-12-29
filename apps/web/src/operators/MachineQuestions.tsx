@@ -1,3 +1,5 @@
+import { CheckedCards } from "./CheckedCards.tsx";
+
 function WhatAWriterSees() {
   return (
     <details>
@@ -84,6 +86,7 @@ export function MachineQuestions() {
     <>
       <WhatAWriterSees />
       <ModelAndCard />
+      <CheckedCards />
       <KeptOrRemoved />
       <PayAndKey />
     </>

@@ -3721,6 +3721,182 @@
         }
       }
     },
+    "/feed/operators/cards": {
+      "get": {
+        "summary": "Which graphics cards and drivers passed the card check with which model, as operators' machines say",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cards": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "system": {
+                            "type": "string",
+                            "description": "The operating system, such as linux"
+                          },
+                          "cards": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "driver": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "driver"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "The card, or the cards one copy of the model is split over"
+                          },
+                          "model": {
+                            "type": "string",
+                            "description": "The model's address"
+                          },
+                          "passed": {
+                            "type": "number",
+                            "description": "Machines where it passed"
+                          },
+                          "failed": {
+                            "type": "number",
+                            "description": "Machines where it didn't"
+                          },
+                          "refused": {
+                            "type": "boolean",
+                            "description": "The network doesn't use this card with this driver"
+                          }
+                        },
+                        "required": [
+                          "system",
+                          "cards",
+                          "model",
+                          "passed",
+                          "failed",
+                          "refused"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "cards"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "lend"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/feed/operators/status": {
       "get": {
         "summary": "Whether a machine that asked to join is let in",

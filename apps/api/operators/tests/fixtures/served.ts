@@ -8,7 +8,7 @@ import type { TestContext } from "node:test";
 import { createApi, logOf } from "../../../contract/index.ts";
 import { operatorsRoutes } from "../../index.ts";
 import type { OperatorsParts } from "../../index.ts";
-import { DownloadAnswers, LinkAnswers, ListAnswers, MachinesSignInAnswers, MineAnswers, ReportAnswers, SignOutAnswers, StatusAnswers, WorkAnswers } from "../../schemas.ts";
+import { DownloadAnswers, LinkAnswers, ListAnswers, MachinesSignInAnswers, MineAnswers, ReportAnswers, SignOutAnswers, StatusAnswers, WorkAnswers, CardsAnswers } from "../../schemas.ts";
 
 type Ending = Pick<TestContext, "after">;
 type Answers = Record<number, { parse: (body: unknown) => unknown }>;
@@ -22,6 +22,7 @@ const ANSWERS: [method: string, at: RegExp, answers: unknown][] = [
   ["GET", /^\/feed\/operators$/, logOf("Operators").response],
   ["POST", /^\/feed\/operators$/, ReportAnswers],
   ["GET", /^\/feed\/operators\/list$/, ListAnswers],
+  ["GET", /^\/feed\/operators\/cards$/, CardsAnswers],
   ["GET", /^\/feed\/operators\/status$/, StatusAnswers],
   ["POST", /^\/feed\/operators\/link$/, LinkAnswers],
   ["POST", /^\/feed\/operators\/mine$/, MineAnswers],

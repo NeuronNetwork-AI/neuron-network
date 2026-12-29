@@ -92,6 +92,17 @@ export const OperatorsList = z.strictObject({
   pending: z.array(Pending),
 });
 
+const CheckedKind = z.strictObject({
+  system: z.string().meta({ description: "The operating system, such as linux" }),
+  cards: z.array(z.strictObject({ name: z.string(), driver: z.string() })).meta({ description: "The card, or the cards one copy of the model is split over" }),
+  model: z.string().meta({ description: "The model's address" }),
+  passed: z.number().meta({ description: "Machines where it passed" }),
+  failed: z.number().meta({ description: "Machines where it didn't" }),
+  refused: z.boolean().meta({ description: "The network doesn't use this card with this driver" }),
+});
+
+export const CheckedCards = z.strictObject({ cards: z.array(CheckedKind) });
+
 export const Status = z.strictObject({ state: z.enum(["invited", "waiting", "unknown"]) });
 
 export const WalletMachines = z.strictObject({
@@ -120,6 +131,7 @@ export const ReportAnswers = {
 };
 
 export const ListAnswers = { 200: OperatorsList, 404: refusal(["closed"]), 429: refusal(["rate"]), 500: ServerFailed };
+export const CardsAnswers = { 200: CheckedCards, 404: refusal(["lend"]), 429: refusal(["rate"]), 500: ServerFailed };
 export const StatusAnswers = { 200: Status, 400: refusal(["key"]), 404: refusal(["lane"]), 429: refusal(["rate"]), 500: ServerFailed };
 export const LinkAnswers = { 200: WordsToSign, 400: refusal(["body", "address"]), 404: refusal(["lend"]), 413: refusal(["size"]), 429: refusal(["rate"]), 500: ServerFailed };
 export const MineAnswers = { 200: WalletMachines, 400: refusal(["body"]), 401: refusal(["sign-in"]), 404: refusal(["lend"]), 413: refusal(["size"]), 429: refusal(["rate"]), 500: refusal(["read", "server"]) };
