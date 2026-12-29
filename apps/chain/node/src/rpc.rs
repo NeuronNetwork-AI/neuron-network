@@ -149,10 +149,7 @@ pub fn handle_body(node: &Node, body: &[u8]) -> Value {
                 .map(|r| handle_request_catching(node, r))
                 .collect(),
         ),
-        Ok(Value::Array(_)) => error_response(
-            Value::Null,
-            &RpcError::new(INVALID_REQUEST, "Invalid request"),
-        ),
+        Ok(Value::Array(_)) => invalid_request(Value::Null),
         Ok(request) => handle_request_catching(node, request),
         Err(_) => error_response(Value::Null, &RpcError::new(PARSE_ERROR, "Parse error")),
     }
@@ -171,13 +168,17 @@ pub fn handle_request_catching(node: &Node, request: Value) -> Value {
 pub fn handle_request(node: &Node, request: Value) -> Value {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let Some(method) = request.get("method").and_then(Value::as_str) else {
-        return error_response(id, &RpcError::new(INVALID_REQUEST, "Invalid request"));
+        return invalid_request(id);
     };
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     match call(node, method, &params) {
         Ok(result) => json!({"jsonrpc": "2.0", "result": result, "id": id}),
         Err(e) => error_response(id, &e),
     }
+}
+
+pub fn invalid_request(id: Value) -> Value {
+    error_response(id, &RpcError::new(INVALID_REQUEST, "Invalid request"))
 }
 
 pub fn error_response(id: Value, e: &RpcError) -> Value {
