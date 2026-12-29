@@ -37,6 +37,7 @@ Run them in this folder, with Node 22.18 or later.
 
 ### What a build adds
 
+- **Pinned scripts.** Each page under `/private/` lists the SHA-256 of every script it can load, so its own SHA-256 covers all its code. [How a page is checked](../../packages/private-question/page/README.md).
 - **The font.** Satoshi's licence allows a site to serve the files itself and doesn't allow them in a repo, so a build downloads the untouched files from Fontshare into `dist/assets`. If Fontshare can't be reached, the build says so and the pages load the font from Fontshare's server, which is slower. `npm run dev` always does that. Until the font arrives, text is drawn in Arial or Roboto stretched to the same size (`type.css`), so nothing moves.
 - **Styles.** Each page carries its styles in its HTML, so its first drawing waits for one file only.
 - **For search engines.** Facts about each page (`structuredData.ts`), taken from the page itself, including the homepage's questions. `listedPages.test.ts` fails when a page has no address, title or description of the right length, or is missing from `sitemap.xml` or `llms.txt`. A page with `noindex` is left out.

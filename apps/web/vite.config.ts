@@ -5,6 +5,7 @@ import { servePages } from "./build/servePages.ts";
 import { OLD_SITE, OUTPUT, pageFiles, PORT, SOURCE } from "./build/places.ts";
 import { prerenderWhileBuilding, prerenderWhileServing } from "./build/prerender.ts";
 import { inlineStyles } from "./build/inlineStyles.ts";
+import { pinScripts } from "./build/pinScripts.ts";
 import { writeForReaders } from "./build/readers.ts";
 import { sharedHead } from "./build/sharedHead.ts";
 import { fontWhileBuilding, fontWhileServing } from "./build/siteFont.ts";
@@ -33,6 +34,7 @@ export default defineConfig({
     sharedHead(),
     writeForReaders(),
     inlineStyles(),
+    pinScripts(),
   ],
   css: { transformer: "lightningcss", lightningcss: { drafts: { customMedia: true } } },
   build: { outDir: OUTPUT, emptyOutDir: true, rolldownOptions: { input: pageFiles() } },

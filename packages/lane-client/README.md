@@ -37,6 +37,14 @@ conversation.end(); // forgets it on this device
 - **`proof`** is what [saving and checking an answer](../private-question/receipt/README.md) needs.
 - Errors are `LaneError`, as in the rest of the kit. New codes: `no-machines`, `list-unsure`, `site-unreachable` and `not-proven`.
 
+An app that shows our private page instead reads it through the kit, which checks it before anybody types:
+
+```ts
+const { html, policy } = await readPrivatePage({ site, rules, version });
+```
+
+Show that `html`, with `policy` as its `Content-Security-Policy` header, and the browser runs only the approved scripts. A page that was changed, was removed, or isn't in the version the app is on fails with `page-not-approved`. [What the check covers](../private-question/page/README.md).
+
 It uses code from [private-question](../private-question/README.md) next to it, so run `npm ci` in this repository first. The live server never loads this part.
 
 ## Tests
