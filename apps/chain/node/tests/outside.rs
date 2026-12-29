@@ -2989,6 +2989,58 @@ async fn a_wallet_that_stops_passing_has_its_machine_paused_and_what_it_holds_go
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_a_machine_itself_hears_that_it_is_paused() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let (lender, wallet) = (keypair(103), keypair(104));
+    let Some(net) = Net::open("outside-pause-private", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    let stranger = keypair(105);
+    let call = Signed::new(&net.genesis, take(1, &[]));
+    let (body, by_a_stranger) = call.sign(TAKE, &stranger);
+    let asks_as = |key: Pubkey, body: String| {
+        let (url, signature) = (net.url.clone(), by_a_stranger.clone());
+        async move { post(&url, "/sync/work/take", &key, body, &signature).await }
+    };
+
+    let of_the_paused = asks_as(lender.pubkey(), body.clone()).await;
+    let of_an_unknown = asks_as(keypair(106).pubkey(), body).await;
+    let long_of_the_paused = asks_as(lender.pubkey(), "x".repeat(65_537)).await;
+    let long_of_an_unknown = asks_as(keypair(106).pubkey(), "x".repeat(65_537)).await;
+
+    assert_eq!(of_the_paused, of_an_unknown);
+    assert_eq!(of_the_paused.1["error"], "signature");
+    assert_eq!(long_of_the_paused, long_of_an_unknown);
+    assert_eq!(long_of_the_paused.0, 413);
+    let itself = net.client(&lender).take(take(1, &[])).await.unwrap_err();
+    assert_eq!(refused_with(itself), (403, "paused".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_that_is_not_listed_may_send_no_long_answers() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let Some(net) = Net::open("outside-long-answers", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    let stranger = keypair(105);
+
+    let said = post(
+        &net.url,
+        "/sync/work/answers",
+        &stranger.pubkey(),
+        "x".repeat(65_537),
+        "",
+    )
+    .await;
+
+    assert_eq!((said.0, &said.1["error"]), (413, &json!("size")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_call_held_open_ends_with_a_clear_refusal_when_the_wallet_stops_passing() {
     let (admin, gate_key) = (keypair(111), keypair(112));
     let (lender, wallet) = (keypair(113), keypair(114));
