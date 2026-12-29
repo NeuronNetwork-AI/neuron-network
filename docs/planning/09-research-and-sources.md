@@ -1,9 +1,9 @@
 # 09 · Research and sources
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
-## Inspiration projects
+## Projects reviewed
 
 ### NVDA CHAIN (https://nvdachain.com/)
 - "AI-native L3 rollup" on the Arbitrum stack, 250 ms blocks, EVM-equivalent. Tagline: "Compute is gas."
@@ -12,7 +12,6 @@
 - Features: scoped rate-limited agent session keys, per-call agent micropayments.
 - Gaps: no revenue/token distribution described, no named team, Discord/GitHub "STANDBY," no usage metrics.
 - **Note:** Stock Tokens unavailable to US persons and restricted in Canada, UK, Switzerland.
-- What we took: compute-is-gas, USD-priced compute units, agent session keys, fraud-proof rollup pattern.
 
 ### SLM (https://github.com/chatslm-io/solana-language-model)
 See [03-llm-on-solana.md](03-llm-on-solana.md).

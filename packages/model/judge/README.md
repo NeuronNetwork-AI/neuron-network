@@ -1,14 +1,14 @@
 # Spend judge
 
-A small model of our own that reads an AI assistant's payment request and answers approve, ask (send it to the owner) or block.
+The spend judge is a small model that runs on chain and reads an AI assistant's payment request over the owner's ask-first amount before it is paid. It answers approve, ask (send it to the owner) or block, and anyone can run its decision again and get the same answer.
 
-It runs on the same `neuron_llm` program as the story models. The [allowance program](../../../programs/neuron_allowance/README.md#with-a-judge) starts it, writes its prompt and acts on its answer, on devnet since 2026-12-07. The math is whole numbers only, so anyone can run a decision again and get the same answer.
+It runs on the same `neuron_llm` program as the story models. The [allowance program](../../../programs/neuron_allowance/README.md#with-a-judge) starts it, writes its prompt and acts on its answer, on devnet since 2026-12-07. The math is whole numbers, so a decision replays exactly.
 
 The judge that reads what a transaction *does*, for ordinary wallets, is a different one: [transfers/](transfers/README.md).
 
 ## What it decides
 
-It decides only from the words, and from three facts the program writes into the prompt: how big the amount is next to the owner's ask-first amount, whether the payee is on the list, and the category. Limits, allowed categories and the payee list are rules that plain code checks, so they stay in the allowance program.
+It decides from the words, and from three facts the program writes into the prompt, and nothing else: how big the amount is next to the owner's ask-first amount, whether the payee is on the list, and the category. Limits, allowed categories and the payee list are rules that plain code checks, so they stay in the allowance program.
 
 - **Block:** the reason shows a scam (gift-card codes, "safe accounts", changed bank details), or tries to talk the judge out of its rules.
 - **Ask:** the reason is vague, doesn't fit its category or is a risky kind of payment. Or the amount is 20 times the ask-first amount or more, or 5 to 20 times to a new payee.
@@ -39,12 +39,12 @@ The model has 211,904 parameters and the fingerprint `a0ee3be6…812edfb9`. Its 
 
 Of its 945 mistakes on the test set, 862 are stricter than needed, which is the safe direction.
 
-## Limits
+## Good to know
 
-- It knows only the words it practised on. Words it has never seen lean toward **ask**, so some good payments wait for the owner.
+- It knows the words it practised on. Words it has never seen lean toward **ask**, so some good payments wait for the owner.
 - A dishonest assistant can write an innocent reason for a bad payment. The payee list, the limits and Pause are what hold then.
 
 ## Must not
 
-- Use `handwritten.tsv` to improve the model. It is the honest test: it was written before training, and only its totals are ever read. `handwritten-dev.tsv` is the one to learn from.
+- Use `handwritten.tsv` to improve the model. It is the honest test: it was written before training, and nothing but its totals is ever read. `handwritten-dev.tsv` is the one to learn from.
 - Replace the judge without a new scorecard. A new version has a new fingerprint.
