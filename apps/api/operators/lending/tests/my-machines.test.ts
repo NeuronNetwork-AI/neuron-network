@@ -11,6 +11,7 @@ import { Lending } from "../lending.ts";
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
+const MOST_KEPT = 20_000;
 const START = Date.parse("2026-12-29T14:00:00.000Z");
 const [MINE, THEIRS] = [address(), address()];
 const NOT_SIGNED_IN = { error: "sign-in", message: "Sign in with your wallet to see its machines." };
@@ -97,6 +98,19 @@ test("a restart keeps a sign-in, and the file it is kept in opens nothing", asyn
 
   assert.equal(restarted.signIns.walletOf(pass), lender.publicKey.toBase58());
   assert.equal(fs.readFileSync(passesFile, "utf8").includes(pass), false);
+});
+
+test("when as many sign-ins are kept as there is room for, a stranger's takes another stranger's place and not a lender's", async (t) => {
+  const { lender, stranger, clock, passesFile, open, lending } = await lendingSite(t);
+  const pass = passOf(lending, lender);
+  const strangers = Array.from({ length: MOST_KEPT - 1 }, (_, at) => [`stranger ${at}`, { wallet: "a stranger", until: clock.t + DAY }]);
+  fs.writeFileSync(passesFile, JSON.stringify([...JSON.parse(fs.readFileSync(passesFile, "utf8")), ...strangers]));
+  const full = open();
+
+  passOf(full, stranger);
+
+  assert.equal(full.signIns.walletOf(pass), lender.publicKey.toBase58());
+  assert.equal(JSON.parse(fs.readFileSync(passesFile, "utf8")).length, MOST_KEPT);
 });
 
 test("a restart doesn't bring back a sign-in that was signed out", async (t) => {
