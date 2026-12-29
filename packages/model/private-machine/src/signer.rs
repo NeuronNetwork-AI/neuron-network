@@ -2,7 +2,7 @@ use crate::{
     receipt::{label_for, Statement, Written},
     refusal::Refusal,
 };
-use ed25519_dalek::{Signer as _, SigningKey};
+use ed25519_dalek::{Signature, Signer as _, SigningKey, VerifyingKey};
 
 const JOIN_LABEL: &[u8] = b"neuron-private-machine-v1 join";
 const CLOCKS_APART_SECONDS: u64 = 60;
@@ -32,6 +32,31 @@ fn in_order([one, other]: &[String; 2]) -> Option<[[u8; 32]; 2]> {
     let mut pair = [as_address(one)?, as_address(other)?];
     pair.sort();
     (pair[0] != pair[1]).then_some(pair)
+}
+
+fn signed_bytes(statement: &Statement) -> Vec<u8> {
+    [label_for("signature"), statement.leaf().to_vec()].concat()
+}
+
+fn has_signed(address: &[u8; 32], statement: &Statement, signature: &[u8; 64]) -> bool {
+    let signature = Signature::from_bytes(signature);
+    VerifyingKey::from_bytes(address).is_ok_and(|key| {
+        key.verify_strict(&signed_bytes(statement), &signature)
+            .is_ok()
+    })
+}
+
+pub fn have_both_signed(
+    written: &Written,
+    request: &SignRequest,
+    signatures: &[[u8; 64]; 2],
+) -> bool {
+    let Some(pair) = in_order(&request.machines) else {
+        return false;
+    };
+    let statement = written.statement(&pair, request.at);
+    let mut signed = pair.iter().zip(signatures);
+    signed.all(|(address, signature)| has_signed(address, &statement, signature))
 }
 
 impl Signer {
@@ -72,10 +97,10 @@ impl Signer {
         }
         let pair = in_order(&request.machines).ok_or(Refusal::OutsideThePair)?;
         let statement = written.statement(&pair, request.at);
-        let signed = [label_for("signature"), statement.leaf().to_vec()].concat();
+        let signature = self.key.sign(&signed_bytes(&statement)).to_bytes();
         Ok(Signed {
             statement,
-            signature: self.key.sign(&signed).to_bytes(),
+            signature,
         })
     }
 }

@@ -22,6 +22,23 @@ await checkShown(shown); // are these the question and the answer the receipt is
 
 Showing the question and the answer shows every earlier turn of the conversation too, and can't be taken back. Whatever page offers it has to say so first.
 
+## Run a shown answer again
+
+Whoever is given the file can run the same model on the same question and see whether it gives the same answer. It needs the model's file and the [machine's program](../../model/private-machine/README.md):
+
+```bash
+neuron-private-machine check SHOWN.json MODEL.nllm --chat FOLDER
+```
+
+| It says | Exit code | What it means |
+|---|---|---|
+| The same | 0 | The model gives this answer, word for word and with the same work, and both machines in the receipt signed it |
+| Not signed | 1 | The question, the answer or the receipt was changed, or these two machines never signed it |
+| Different | 1 | Both machines signed an answer the model doesn't give. The model's own answer is printed. The file is evidence against both |
+| Something else | 2 | It couldn't be checked: another model, a damaged file, or an answer that was stopped early |
+
+It doesn't look at the list of approved machines or at Solana. `checkReceipt` does that.
+
 ## The format
 
 Every hash is SHA-256. Every one begins with `neuron-private-receipt-v1 ` and the word in the first column.
@@ -55,6 +72,6 @@ Where this differs from the ticket:
 ## Still to do in #109
 
 - Blocks that carry a bundle's root (a change to the chain), and proving a block from Solana (#128). A waiting receipt must never make a block come sooner, or the pace of the blocks would show when somebody asks.
-- Running a shown question again, with `neuron-node check-answer` and by nodes that follow.
+- Running a shown question again from `neuron-node`, which has only public answers in `check-answer` today, and by nodes that follow.
 - The receipt page, storing the file encrypted, and the proof a Solana program gets.
 - Records of answers proven wrong (#137) and deposits (#138).

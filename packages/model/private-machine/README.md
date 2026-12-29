@@ -34,6 +34,10 @@ The program has no network of its own. Whatever runs it writes one JSON order on
 
 The model runs on the [engine](../engine/README.md), so two different machines write the same bytes. On 2026-12-29 an Apple M5 and an NVIDIA RTX 3060 Ti answered the same private conversation with SmolLM2-360M, and their answers and receipts matched.
 
+## Check a shown answer
+
+`neuron-private-machine check SHOWN.json MODEL.nllm --chat FOLDER` runs a private question somebody chose to show, and says whether the model gives the answer in its receipt ([how to read it](../../private-question/receipt/README.md#run-a-shown-answer-again)). It is in this program because the two have to read a conversation the same way. It needs no sealed hardware.
+
 ## Tests
 
 `npm run model:test` runs them, after `npm run model:fetch`. Without the small models, the ones that start the program are skipped.

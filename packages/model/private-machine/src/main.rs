@@ -1,6 +1,6 @@
 use neuron_llm_core::layout::Model;
 use neuron_llm_engine::{pool, Engine, Options};
-use neuron_private_machine::{serve, Answering, Chat, Machine, Pace};
+use neuron_private_machine::{serve, Answering, Chat, Check, Machine, Pace, Shown};
 use sha2::{Digest, Sha256};
 use std::{
     error::Error,
@@ -10,21 +10,34 @@ use std::{
     time::Duration,
 };
 
-const USAGE: &str = "neuron-private-machine MODEL.nllm [--chat FOLDER] [--place processor|0|0+1]";
+const USAGE: &str = "neuron-private-machine [check SHOWN.json] MODEL.nllm [--chat FOLDER] [--place processor|0|0+1]";
+const SAME: &str = "The same: this model gives this answer to this question, word for word, and both machines in the receipt signed it. This doesn't show that they were approved machines.";
+const NOT_SIGNED: &str =
+    "Not signed: the two machines in the receipt didn't sign this answer to this question.";
+const DIFFERENT: &str =
+    "Different: both machines signed this answer, and this model gives another one:";
 const PACE: Pace = Pace {
     piece_every: Duration::from_millis(250),
     longest_silence: Duration::from_secs(30),
 };
 
 struct Settings {
+    shown: Option<PathBuf>,
     model: PathBuf,
     chat: Option<PathBuf>,
     place: String,
 }
 
 fn read_settings(mut words: impl Iterator<Item = String>) -> Option<Settings> {
+    let mut first = words.next()?;
+    let mut shown = None;
+    if first == "check" {
+        shown = Some(words.next()?.into());
+        first = words.next()?;
+    }
     let mut settings = Settings {
-        model: words.next()?.into(),
+        shown,
+        model: first.into(),
         chat: None,
         place: "processor".into(),
     };
@@ -62,15 +75,37 @@ fn open_engine<'m>(model: &'m Model<'m>, place: &str) -> Result<Engine<'m>, Stri
         .ok_or_else(|| format!("the model didn't start: {failed:?}"))
 }
 
-fn run(settings: &Settings) -> Result<(), Box<dyn Error>> {
+fn told(check: Check) -> (String, ExitCode) {
+    match check {
+        Check::Same => (SAME.into(), ExitCode::SUCCESS),
+        Check::NotSigned => (NOT_SIGNED.into(), ExitCode::FAILURE),
+        Check::Different { words } => {
+            let words = String::from_utf8_lossy(&words);
+            (format!("{DIFFERENT}\n\n{words}"), ExitCode::FAILURE)
+        }
+    }
+}
+
+fn check(shown: &Path, answering: &Answering, model: &str) -> Result<ExitCode, Box<dyn Error>> {
+    let shown = Shown::read(&fs::read(shown)?)?;
+    let (text, code) = told(shown.check(answering, model)?);
+    println!("{text}");
+    Ok(code)
+}
+
+fn run(settings: &Settings) -> Result<ExitCode, Box<dyn Error>> {
     let blob = fs::read(&settings.model)?;
     let model = Model::parse(&blob).map_err(|error| format!("not a model: {error:?}"))?;
     let folder = settings.chat.as_deref();
     let chat = folder.map(|folder| read_chat(folder, &model)).transpose()?;
     let answering = Answering::new(open_engine(&model, &settings.place)?, chat);
-    let machine = Machine::with_new_keys(hex::encode(Sha256::digest(&blob)));
+    let model = hex::encode(Sha256::digest(&blob));
+    if let Some(shown) = &settings.shown {
+        return check(shown, &answering, &model);
+    }
     let host = (io::BufReader::new(io::stdin()), io::stdout());
-    Ok(serve(&machine, &answering, PACE, host)?)
+    serve(&Machine::with_new_keys(model), &answering, PACE, host)?;
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
@@ -79,10 +114,10 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     match run(&settings) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{error}");
-            ExitCode::FAILURE
+            ExitCode::from(2)
         }
     }
 }

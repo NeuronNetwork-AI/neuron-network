@@ -12,6 +12,8 @@ pub enum Refusal {
     OutsideThePair,
     OutsideTheGroup,
     WrongTime,
+    NotAShownAnswer,
+    WasStopped,
 }
 
 impl fmt::Display for Refusal {
@@ -28,7 +30,13 @@ impl fmt::Display for Refusal {
                 "This machine isn't one of the two that answer this question."
             }
             Refusal::OutsideTheGroup => "The other machine isn't one the question was locked for.",
+            Refusal::NotAShownAnswer => {
+                "This file doesn't hold a private answer with its receipt, or it was damaged."
+            }
+            Refusal::WasStopped => "This answer was stopped early, and can't be run again.",
             Refusal::WrongTime => "The time to sign is too far from this machine's own clock.",
         })
     }
 }
+
+impl std::error::Error for Refusal {}
