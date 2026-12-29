@@ -27,7 +27,7 @@ function refuseReport(error: FastifyError | OperatorError, reply: FastifyReply):
 
 export function reportsRoutes({ allowed, reports, log }: ReportsParts): Feature {
   return async (app) => {
-    typed(app).get("/feed/operators", { schema: { summary: "Operators' reports of the last 30 days, each day's once it is over", ...logOf("Operators") } }, async ({ raw }, reply) => {
+    typed(app).get("/feed/operators", { schema: { summary: "Operators' reports of the last 30 days, each day's once it is over. Older days are cut from the start, so a place in the log read on one day may not fit on the next: begin again at 0", ...logOf("Operators") } }, async ({ raw }, reply) => {
       sendLog(raw, reply.raw, { file: reports ? reports.file() : null, name: "Operators", none: "No operator has reported here.", allowed });
       reply.hijack();
     });
