@@ -83,7 +83,7 @@ impl Net {
             models,
             fake_free_memory: None,
             fake_cards_memory: None,
-            fake_free_disk: None,
+            fake_disk: None,
         }
     }
 

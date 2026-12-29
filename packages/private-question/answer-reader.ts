@@ -2,11 +2,14 @@ import { readPiece, streamKeyOf } from "./answer-pieces.ts";
 import type { Bytes } from "./bytes.ts";
 import { openBytes } from "./cipher.ts";
 
+export type Words = { readonly bytes: Bytes; readonly text: string };
+
 export class AnswerReader {
   readonly #key: Bytes;
-  readonly #decoder = new TextDecoder();
+  readonly #decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   #read = 0;
   #complete = false;
+  #before: Promise<unknown> = Promise.resolve();
 
   private constructor(key: Bytes) {
     this.#key = key;
@@ -20,10 +23,16 @@ export class AnswerReader {
     return this.#complete;
   }
 
-  async read(sealed: Bytes): Promise<string> {
+  read(sealed: Bytes): Promise<Words> {
+    const reading = this.#before.then(() => this.#readNext(sealed));
+    this.#before = reading.catch(() => undefined);
+    return reading;
+  }
+
+  async #readNext(sealed: Bytes): Promise<Words> {
     const { words, complete } = readPiece(await openBytes(this.#key, this.#read, sealed));
     this.#read += 1;
     this.#complete = complete;
-    return this.#decoder.decode(words, { stream: !complete });
+    return { bytes: words, text: this.#decoder.decode(words, { stream: !complete }) };
   }
 }

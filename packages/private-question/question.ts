@@ -15,7 +15,12 @@ export type PrivateQuestion = {
   readonly requestId: Bytes;
 };
 
+function wellFormed(conversation: Conversation): Conversation {
+  if (conversation.kind === "tokens") return conversation;
+  return { ...conversation, turns: conversation.turns.map(({ from, text }) => ({ from, text: text.toWellFormed() })) };
+}
+
 export function writeQuestion(question: PrivateQuestion): Bytes {
   const { seed, salt, requestId, ...rest } = question;
-  return textBytes(JSON.stringify({ ...rest, seed: String(seed), salt: toBase64(salt), requestId: toBase64(requestId) }));
+  return textBytes(JSON.stringify({ ...rest, conversation: wellFormed(rest.conversation), seed: String(seed), salt: toBase64(salt), requestId: toBase64(requestId) }));
 }

@@ -583,7 +583,7 @@ impl Source {
                 response.content_length().unwrap_or(0) / 1_000_000
             );
         }
-        let part = PathBuf::from(format!("{}.part", dest.display()));
+        let part = part_of(dest);
         let mut file = tokio::fs::File::create(&part)
             .await
             .with_context(|| format!("creating {}", part.display()))?;
@@ -903,6 +903,14 @@ impl WantedFile {
     }
 }
 
+fn part_of(dest: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.part", dest.display()))
+}
+
+fn unchecked_at(dest: &Path) -> PathBuf {
+    dest.with_extension("nllm.new")
+}
+
 pub(crate) struct ModelFiles {
     source: Source,
     data_dir: PathBuf,
@@ -933,6 +941,13 @@ impl ModelFiles {
         self.fetch(&wanted, budget).await
     }
 
+    pub(crate) async fn forget_unfinished(&self, path: &str) {
+        let unchecked = unchecked_at(&self.data_dir.join(path));
+        for left in [part_of(&unchecked), unchecked] {
+            let _ = tokio::fs::remove_file(left).await;
+        }
+    }
+
     pub(crate) async fn fetch(&self, wanted: &WantedFile, budget: &mut u64) -> Result<()> {
         let dest = self.data_dir.join(&wanted.path);
         let mb = |bytes: u64| bytes as f64 / 1e6;
@@ -953,7 +968,7 @@ impl ModelFiles {
             self.source.base(),
             mb(wanted.length)
         );
-        let unchecked = dest.with_extension("nllm.new");
+        let unchecked = unchecked_at(&dest);
         let path = format!("/sync/file/{}", wanted.path);
         let got = self
             .source

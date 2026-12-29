@@ -1,4 +1,5 @@
 export { AnswerReader } from "./answer-reader.ts";
+export type { Words } from "./answer-reader.ts";
 export { AnswerStream } from "./answer-stream.ts";
 export { lockQuestion, readPair } from "./device.ts";
 export type { AnswerKeys, AnswerStart } from "./device.ts";

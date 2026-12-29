@@ -29,7 +29,6 @@ mod on_chain;
 
 use {
     self::{
-        choice::Choice,
         downloads::{get_chosen, Got},
         on_chain::live_models,
     },
@@ -114,14 +113,14 @@ pub struct WriteOptions {
     #[cfg(feature = "test-hooks")]
     pub fake_cards_memory: Option<CardsMemory>,
     #[cfg(feature = "test-hooks")]
-    pub fake_free_disk: Option<u64>,
+    pub fake_disk: Option<u64>,
 }
 
 impl WriteOptions {
     fn free_disk(&self) -> Option<u64> {
         #[cfg(feature = "test-hooks")]
-        if let Some(free) = self.fake_free_disk {
-            return Some(free);
+        if let Some(size) = self.fake_disk {
+            return Some(size - disk::used(&self.data_dir.join(crate::genesis::MODELS_DIR)));
         }
         disk::free(&self.data_dir)
     }
@@ -441,7 +440,7 @@ enum Note {
     Checked(Vec<CheckedRecord>),
 }
 
-fn say_what_is_not_chosen(left_out: &[ChainModel], choice: &Choice, live: &[ChainModel]) {
+fn say_what_is_not_chosen(left_out: &[ChainModel], chosen: &[Pubkey], live: &[ChainModel]) {
     for m in left_out {
         info!(
             "model {} ({}) is on the chain and isn't chosen for this machine: choose it with `neuron-node models` to serve it",
@@ -450,7 +449,7 @@ fn say_what_is_not_chosen(left_out: &[ChainModel], choice: &Choice, live: &[Chai
         );
     }
     let is_live = |model: &&Pubkey| live.iter().any(|m| m.model == **model);
-    for model in choice.models.iter().filter(|model| !is_live(model)) {
+    for model in chosen.iter().filter(|model| !is_live(model)) {
         warn!("model {model} is chosen for this machine and the chain no longer has it");
     }
 }
@@ -493,7 +492,7 @@ impl Writer {
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
         let choice = choice::settle(options, &files, &live).await?;
         let (chosen, left): (Vec<&ChainModel>, Vec<&ChainModel>) =
-            live.iter().partition(|m| choice.models.contains(&m.model));
+            live.iter().partition(|m| choice.contains(&m.model));
         let left_out: Vec<ChainModel> = left.into_iter().cloned().collect();
         say_what_is_not_chosen(&left_out, &choice, &live);
         let Got {
@@ -556,10 +555,6 @@ impl Writer {
             );
         }
         let models = offered.models;
-        if !choice.is_kept {
-            choice::keep(&data_dir, &models)?;
-            info!("this machine goes on with the {} models it already served, kept as its choice: change it with `neuron-node models`", models.len());
-        }
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",
             source.base(),

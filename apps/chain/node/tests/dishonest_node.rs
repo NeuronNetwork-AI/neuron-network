@@ -6,8 +6,10 @@ use {
         Router,
     },
     common::*,
+    futures_util::{stream, StreamExt},
     neuron_node::write::WriteOptions,
     serde_json::Value,
+    std::time::Duration,
     writing_machine::*,
 };
 
@@ -31,11 +33,24 @@ async fn pass_on(State((node, lie)): State<(String, Lie)>, request: Request) -> 
         .await
         .unwrap();
     let status = said.status();
-    let told = lie(&path, said.bytes().await.unwrap().to_vec());
-    Response::builder()
-        .status(status)
-        .body(Body::from(told))
-        .unwrap()
+    let said = said.bytes().await.unwrap().to_vec();
+    let length = said.len();
+    let told = lie(&path, said);
+    let is_cut_off = path.starts_with("/sync/file/") && told.len() < length;
+    let answer = Response::builder().status(status);
+    match is_cut_off {
+        true => answer.header("content-length", length).body(cut_off(told)),
+        false => answer.body(Body::from(told)),
+    }
+    .unwrap()
+}
+
+fn cut_off(told: Vec<u8>) -> Body {
+    let broken = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        Err(std::io::Error::other("cut off"))
+    };
+    Body::from_stream(stream::iter([Ok(told)]).chain(stream::once(broken)))
 }
 
 async fn through(net: &Net, lie: Lie) -> WriteOptions {
@@ -74,6 +89,24 @@ async fn a_model_file_that_was_changed_on_the_way_is_not_kept() {
         said.contains("from the followed node has sha256 "),
         "{said}"
     );
+    let left = std::fs::read_dir(options.data_dir.join("models")).unwrap();
+    assert_eq!(left.count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_that_is_cut_off_leaves_nothing_on_the_disk() {
+    let Some(net) = Net::open().await else { return };
+    let options = through(&net, |path, mut told| {
+        if path.starts_with("/sync/file/models/") {
+            told.truncate(told.len() / 2);
+        }
+        told
+    })
+    .await;
+
+    let said = refusal(&options).await;
+
+    assert!(said.contains(": downloading http://"), "{said}");
     let left = std::fs::read_dir(options.data_dir.join("models")).unwrap();
     assert_eq!(left.count(), 0);
 }
