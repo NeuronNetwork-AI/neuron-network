@@ -33,6 +33,13 @@ test("input that is no signature or no wallet is refused, never thrown", () => {
   assert.deepEqual(notWallets.map((w) => verifySignature(MESSAGE, signature, w)), notWallets.map(() => false));
 });
 
+test("a signature is taken in one spelling only", () => {
+  const respelt = [`${signature} `, ` ${signature}`, `${signature.slice(0, 40)} ${signature.slice(40)}`, signature.replace(/==$/, ""), `${signature.slice(0, -3)}${signature.at(-3) === "A" ? "B" : String.fromCharCode(signature.charCodeAt(signature.length - 3) + 1)}==`];
+
+  assert.deepEqual(respelt.map((s) => Buffer.from(s, "base64").equals(signed)), respelt.map(() => true));
+  assert.deepEqual(respelt.map((s) => verifySignature(MESSAGE, s, wallet)), respelt.map(() => false));
+});
+
 test("a signature that would fit any message is refused, for the address no key signs for", () => {
   const systemProgram = "1".repeat(32);
   const fitsAnything = Buffer.alloc(64).toString("base64");

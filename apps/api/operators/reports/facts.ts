@@ -38,13 +38,13 @@ export function keptOf(logged: unknown): Kept | null {
 
 export const differsAt = ({ disagrees, agrees, slot }: Fact): number | null => disagrees ?? (agrees === false ? slot : null);
 
-type Told = { at: Day; agrees: boolean | null; dayEnd: number };
+type Told = { at: Day; agrees: boolean | null; dayEnd: number | null };
 
 export function toldOf(r: OldReport, { at, agrees, dayEnd }: Told): ToldEntry | null {
   const disagrees = r.disagrees?.slot ?? (agrees === false ? r.slot : null);
-  const hasReachedDayEnd = r.slot >= dayEnd && agrees === true;
+  const hasReachedDayEnd = dayEnd !== null && r.slot >= dayEnd && agrees === true;
   if (disagrees === null && !hasReachedDayEnd) return null;
-  const slot = Math.max(r.from, Math.min(dayEnd, r.slot));
+  const slot = Math.max(r.from, Math.min(dayEnd ?? r.from, r.slot));
   const id = idOf(["told", at, r.key, disagrees].join(" "));
   return { type: "told", at, id, key: r.key, agrees: disagrees === null ? agrees : null, genesis: r.genesis, since: dayOf(r.since * 1000), slot, from: r.from, software: r.software, disagrees };
 }

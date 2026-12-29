@@ -1298,7 +1298,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Operators' reports of the last 30 days, each day's once it is over */
+        /** Operators' reports of the last 30 days, each day's once it is over. Older days are cut from the start, so a place in the log read on one day may not fit on the next: begin again at 0 */
         get: {
             parameters: {
                 query?: {

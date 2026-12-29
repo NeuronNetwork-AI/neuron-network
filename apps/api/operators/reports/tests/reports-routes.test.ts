@@ -135,9 +135,9 @@ test("a refused post leaves the operator's connection open for the next one", as
 });
 
 test("the log of reports is read from any byte, in whole lines, once the day is over", async (t) => {
-  const { ask, post, clock, byDay, costs } = await collecting(t);
+  const { ask, post, until, byDay, costs } = await collecting(t);
   for (const who of [machine(), machine()]) await post(who.daily(TODAY));
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
   costs.length = 0;
 
   const whole = await ask("GET", "/feed/operators");
@@ -151,10 +151,10 @@ test("the log of reports is read from any byte, in whole lines, once the day is 
 });
 
 test("a log with no day over yet, and a read from past its end, are refused", async (t) => {
-  const { ask, post, clock } = await collecting(t);
+  const { ask, post, until } = await collecting(t);
   await post(machine().daily(TODAY));
   const { status, body } = await ask("GET", "/feed/operators");
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   const past = await ask("GET", "/feed/operators?from=99999999");
 
@@ -163,10 +163,10 @@ test("a log with no day over yet, and a read from past its end, are refused", as
 });
 
 test("the list says of an operator what its last report and its earlier ones say", async (t) => {
-  const { ask, post, clock } = await collecting(t);
+  const { ask, post, until } = await collecting(t);
   const [who, joining] = [machine(), machine()];
   await post(who.daily(TODAY, { solana: 3887, answers: { mode: "picked", from: 1100, seen: 81200, run: 4060 } }));
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   await post(joining.daily("2026-12-29"));
 
   const { status, headers, body } = await ask("GET", "/feed/operators/list");
