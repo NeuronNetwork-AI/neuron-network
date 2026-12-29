@@ -1,0 +1,78 @@
+.ex-chart {
+  padding: var(--space-4) var(--space-5) var(--space-3);
+}
+.ex-chart__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-hair);
+  height: 96px;
+  border-bottom: 1px solid var(--color-border);
+}
+.ex-chart__bars a {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: var(--h);
+  min-height: 2px;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--color-accent);
+  opacity: 0.75;
+  transition: opacity var(--fast) var(--ease);
+}
+.ex-chart__bars a:hover {
+  opacity: 1;
+}
+.ex-chart__bars .sk {
+  flex: 1 1 0;
+  min-width: 2px;
+  height: 34%;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+}
+.ex-chart__bars a.is-empty {
+  background: var(--color-border-strong);
+  opacity: 0.5;
+}
+.ex-chart__bars a.is-now {
+  background: var(--color-action);
+  opacity: 1;
+}
+.ex-chart__bars a.is-answer {
+  background: var(--color-primary);
+}
+.ex-chart__axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-tight);
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+.ex-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.ex-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-tight);
+}
+.ex-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-xs);
+  background: var(--color-accent);
+  opacity: 0.75;
+}
+.ex-key i.is-now {
+  background: var(--color-action);
+  opacity: 1;
+}
+.ex-key i.is-answer {
+  background: var(--color-primary);
+}
+.ex-key i.is-empty {
+  background: var(--color-border-strong);
+  opacity: 0.5;
+}

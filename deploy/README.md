@@ -4,7 +4,7 @@ The three services in the Railway project `neuron-network`.
 
 | Service | Dockerfile | Its other deploy files | What it is |
 |---|---|---|---|
-| `site` | [`site/Dockerfile`](site/Dockerfile) | [`apps/site/deploy/`](../apps/site/deploy) | Caddy serving [`apps/site/`](../apps/site) at neuronnetwork.dev. It also passes `/feed`, `/rpc` and `/sync` through to the `terminal` service |
+| `site` | [`site/Dockerfile`](site/Dockerfile) | [`apps/site/deploy/`](../apps/site/deploy) | Caddy serving neuronnetwork.dev. The image builds the pages from [`apps/web/`](../apps/web/README.md), with the pictures and data in [`apps/site/`](../apps/site). It also passes `/feed`, `/rpc` and `/sync` through to the `terminal` service |
 | `terminal` | [`terminal/Dockerfile`](terminal/Dockerfile) | [`apps/api/deploy/`](../apps/api/deploy/README.md) | The API server and its Neuron Network node, which tell the story. It has no public address of its own |
 | `checkup` | [`checkup/Dockerfile`](checkup/Dockerfile) | None | The wallet check-up's server ([`apps/checkup/`](../apps/checkup/README.md)). `site` passes it four paths under `/checkup/` |
 
@@ -16,6 +16,12 @@ Each service on Railway finds its Dockerfile by a setting, `RAILWAY_DOCKERFILE_P
 
 1. In both environments (`production` and `staging`), change `RAILWAY_DOCKERFILE_PATH` to `apps/site/deploy/Dockerfile` for `site`, `apps/api/deploy/Dockerfile` for `terminal` and `apps/checkup/deploy/Dockerfile` for `checkup`.
 2. Move the three files there, and this page with them. A build fails while the setting and the files disagree, so do both together.
+
+## The site's image
+
+Its first stage installs and builds `apps/web`, which needs `apps/site` for pictures and data and `packages/sdk/idl` for the programs reference. Only the built pages go into the second stage. Two mistakes stop the build, so the running site stays up: a page that can't be built, and a Caddyfile that Caddy can't load.
+
+To go back to the pages in `apps/site`, revert the commit that changed `deploy/site/Dockerfile` and deploy `site` again. Nothing is stored in this service, so nothing is lost.
 
 ## Deploy
 

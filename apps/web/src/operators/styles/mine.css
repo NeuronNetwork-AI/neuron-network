@@ -1,0 +1,114 @@
+.mine {
+  margin-top: var(--space-6);
+}
+.mine__top {
+  display: grid;
+  gap: var(--space-3);
+}
+.mine__lede {
+  max-width: 60ch;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+.mine .cmd pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.steps {
+  display: grid;
+  gap: var(--space-3) var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+@media (--from-laptop) {
+  .steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 1.25em minmax(0, 1fr);
+  counter-increment: step;
+}
+.steps li::before {
+  content: counter(step);
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+.status {
+  display: grid;
+  gap: var(--space-2);
+}
+.status[hidden] {
+  display: none;
+}
+.status label {
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--color-text-primary);
+}
+.status input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-pane);
+  color: var(--color-text-primary);
+  font: var(--text-sm) var(--font-mono);
+  transition: border-color var(--fast) var(--ease);
+}
+.status input::placeholder {
+  font-family: var(--font-sans);
+  color: var(--color-text-faint);
+}
+.status input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+}
+.status .btn {
+  justify-self: start;
+}
+.status__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.status__row .btn {
+  flex: none;
+}
+.status__answer {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.status__answer[hidden] {
+  display: none;
+}
+.status--ask {
+  margin-top: var(--space-2);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-lit-soft);
+}
+@media (--from-tablet) {
+  .status--ask {
+    grid-template-columns: auto minmax(0, 28rem);
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-8);
+  }
+  .status--ask .status__answer {
+    grid-column: 2;
+  }
+}
+@media (--touch) {
+  .status input {
+    font-size: var(--text-md);
+  }
+}

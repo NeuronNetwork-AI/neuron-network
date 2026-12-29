@@ -1,0 +1,116 @@
+.m__acts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-left: calc(-1 * var(--space-2));
+}
+.m__act {
+  width: 34px;
+  height: 34px;
+}
+.m__act svg {
+  width: 16px;
+  height: 16px;
+}
+.m__act.is-done {
+  color: var(--color-accent);
+}
+.m__chain {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin-left: var(--space-tight);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: var(--text-xs) var(--font-mono);
+  cursor: pointer;
+  transition: color var(--fast) var(--ease);
+}
+.m__chain:hover,
+.m__chain[aria-expanded="true"] {
+  color: var(--color-text-primary);
+}
+.m__chain b {
+  font-weight: 400;
+  color: var(--color-text-primary);
+}
+.m__chain .ok {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.25;
+  color: var(--color-accent);
+}
+.m__chain .go {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.m__cut {
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+@media (--touch) {
+  .m__act {
+    width: var(--target);
+    height: var(--target);
+  }
+  .m__chain {
+    min-height: var(--target);
+  }
+}
+
+.m--note {
+  color: var(--color-text-secondary);
+}
+.m--note b {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.m--note a {
+  color: var(--color-text-primary);
+}
+.m--error {
+  color: var(--color-action);
+}
+.m--rule {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font: var(--text-sm) var(--font-sans);
+  color: var(--color-text-faint);
+  white-space: nowrap;
+}
+.m--rule::before,
+.m--rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--color-border);
+}
+.help {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-hair) 3ch;
+  margin: var(--space-2) 0 0;
+}
+.help dt {
+  font-family: var(--font-mono);
+  color: var(--color-primary);
+}
+.help dd {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.m.is-new {
+  animation: arrive 280ms var(--ease);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

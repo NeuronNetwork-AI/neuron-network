@@ -1,0 +1,52 @@
+@media (--below-tablet) {
+  .app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    position: fixed;
+    z-index: 50;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(300px, 86vw);
+    background: var(--color-glass-panel);
+    backdrop-filter: blur(32px) saturate(1.5);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform var(--slow) var(--ease),
+      visibility 0s var(--slow);
+  }
+  .menu-open .side {
+    transform: none;
+    visibility: visible;
+    transition: transform var(--slow) var(--ease);
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 49;
+    background: var(--color-scrim);
+    transition:
+      opacity var(--slow) var(--ease),
+      display var(--slow) allow-discrete;
+  }
+  .scrim[hidden] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  @starting-style {
+    .scrim:not([hidden]) {
+      opacity: 0;
+    }
+  }
+  .menu-open .scrim:not([hidden]),
+  .has-receipt .scrim:not([hidden]) {
+    display: block;
+  }
+  .receipt {
+    z-index: 53;
+    width: 100%;
+    padding: var(--space-4);
+  }
+}

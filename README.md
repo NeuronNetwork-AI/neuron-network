@@ -85,7 +85,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/api/server.ts](apps/api/server.ts) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
-| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
+| neuronnetwork.dev | Pages in React, each written out as HTML by a build. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/web/](apps/web/README.md), [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
 
 On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run model:replay` runs the story again. On Neuron Network, anyone can follow the chain with a node of their own, run every block again and compare it with the checkpoints on Solana. Fraud proofs come next, so that anyone can challenge a checkpoint on Solana.
 
@@ -218,7 +218,7 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 
 | Folder | What's in it |
 |---|---|
-| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev ([site](apps/site/README.md)), the server behind it ([api](apps/api/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
+| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev's pages ([web](apps/web/README.md)), the pictures, data and web server settings they use ([site](apps/site/README.md)), the server behind it ([api](apps/api/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
 | [packages/](packages/README.md) | Code that others build on: the language model, with its math, its engine, and the tools and scripts that convert, score, deploy and check models ([model](packages/model/README.md)), asking the chain's models a question ([lane-client](packages/lane-client/README.md)), driving the model's program ([model-client](packages/model-client/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
@@ -235,15 +235,16 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
 | The site's pages, in a small fake browser | `tests/site/` | 306 | `npm run site:test` | Yes |
+| The site's pages in React | `apps/web/` | 592 | `npm run web:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
 | The rollup's node | `apps/chain/node/` | 650 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 59 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1576 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1577 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **3430** | | |
+| **All** | | **4023** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

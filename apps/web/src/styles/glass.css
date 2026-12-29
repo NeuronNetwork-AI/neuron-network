@@ -1,0 +1,78 @@
+.glass {
+  border: 1px solid var(--color-lit-soft);
+  border-radius: var(--radius-md);
+  background: var(--color-glass-panel);
+  backdrop-filter: blur(32px) saturate(1.5);
+  box-shadow: var(--shadow-high);
+}
+dialog.glass {
+  width: calc(100% - 2 * var(--space-4));
+  max-height: calc(100dvh - 2 * var(--space-4));
+  overflow-y: auto;
+  color: var(--color-text-primary);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+dialog.glass,
+dialog.glass::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--slow) var(--ease),
+    transform var(--slow) var(--ease),
+    display var(--slow) allow-discrete,
+    overlay var(--slow) allow-discrete;
+}
+dialog.glass {
+  transform: translateY(var(--space-3));
+}
+dialog.glass::backdrop {
+  background: var(--color-scrim);
+}
+dialog.glass[open],
+dialog.glass[open]::backdrop {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog.glass[open] {
+    opacity: 0;
+    transform: translateY(var(--space-3));
+  }
+  dialog.glass[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (--still) {
+  dialog.glass,
+  dialog.glass::backdrop {
+    transition: none;
+  }
+}
+.dialog__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--target);
+  height: var(--target);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transition:
+    color var(--fast) var(--ease),
+    transform var(--slow) var(--ease);
+}
+.dialog__close:hover {
+  color: var(--color-text-primary);
+  transform: rotate(90deg);
+}
+.dialog__close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}

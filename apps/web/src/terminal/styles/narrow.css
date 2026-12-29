@@ -1,0 +1,19 @@
+@media (--below-laptop) {
+  .receipt {
+    position: fixed;
+    z-index: 45;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(420px, 100%);
+    background: var(--color-glass-panel);
+    backdrop-filter: blur(32px) saturate(1.5);
+  }
+  .has-receipt .scrim:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 44;
+    background: var(--color-scrim);
+  }
+}

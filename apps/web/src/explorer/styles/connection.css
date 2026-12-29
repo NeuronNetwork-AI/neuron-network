@@ -1,0 +1,37 @@
+.ex-conn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.ex-conn__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-text-faint);
+}
+.ex-conn.is-live .ex-conn__dot {
+  background: var(--color-accent);
+}
+.ex-conn.is-ok .ex-conn__dot {
+  background: var(--color-accent);
+}
+.ex-conn.is-bad {
+  color: var(--color-action);
+}
+.ex-conn.is-bad .ex-conn__dot {
+  background: var(--color-action);
+}
+@keyframes ex-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}

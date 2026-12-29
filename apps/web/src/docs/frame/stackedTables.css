@@ -1,0 +1,39 @@
+@import "../../styles/tokens/media.css";
+
+@media (--phone) {
+  .table--stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .table--stack tbody {
+    display: block;
+  }
+  .table--stack tr {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .table--stack td {
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .table--stack td:first-child {
+    font-size: var(--text-md);
+    font-weight: 500;
+  }
+  .table--stack td:not(:first-child) {
+    color: var(--color-text-secondary);
+  }
+  .table--stack td:not(:first-child, :empty, :nth-child(2):last-child)[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--color-text-faint);
+  }
+  .table--stack td:empty {
+    display: none;
+  }
+}

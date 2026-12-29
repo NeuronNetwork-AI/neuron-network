@@ -1,0 +1,57 @@
+.app {
+  transition: --side-w var(--slow) var(--ease);
+}
+.side {
+  transition: visibility 0s;
+}
+.side > * {
+  transition:
+    opacity var(--slow) var(--ease) var(--wait, 0ms),
+    transform var(--slow) var(--ease) var(--wait, 0ms);
+}
+.side > :nth-child(2) {
+  --wait: 40ms;
+}
+.side > :nth-child(3) {
+  --wait: 80ms;
+}
+.side > :nth-child(n + 4) {
+  --wait: 120ms;
+}
+.side__list > li {
+  transition:
+    opacity var(--slow) var(--ease),
+    transform var(--slow) var(--ease);
+}
+@starting-style {
+  .side__list > li {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-3)));
+  }
+}
+@media (--from-tablet) {
+  .menu-hidden .side,
+  .pre-menu-hidden .side {
+    visibility: hidden;
+    transition: visibility 0s var(--slow);
+  }
+  .menu-hidden .side > * {
+    --wait: 0ms;
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-6)));
+  }
+}
+@media (--below-tablet) {
+  .app:not(.menu-open) .side > * {
+    --wait: 0ms;
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-6)));
+  }
+}
+@media (--still) {
+  .app,
+  .app .side,
+  .side * {
+    transition: none;
+  }
+}

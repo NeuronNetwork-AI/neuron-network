@@ -58,17 +58,29 @@ test("api:test runs the server's TypeScript tests too", () => {
   }
 });
 
+const WITH_ITS_OWN_RUNNER = "apps/web/";
 const RUN_BY_THEMSELVES = ["packages/model-client/tests/pq.chain.test.ts", "packages/model-client/tests/pq.test.ts"];
 
 test("every TypeScript test in the repo is run by its suite's command and read by typecheck", () => {
   const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-  const tests = execFileSync("git", ["ls-files", "*.test.ts"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter(Boolean);
+  const tests = execFileSync("git", ["ls-files", "*.test.ts"], { cwd: ROOT, encoding: "utf8" }).split("\n").filter((file) => file && !file.startsWith(WITH_ITS_OWN_RUNNER));
   const run = ["api:test", "site:test", "checkup:test", "model:replay:test"].flatMap((name) => patternsOf(scripts[name]));
   const checked = [...scripts.typecheck.matchAll(/-p (\S+)/g)].map(([, folder]) => `${folder}/`);
 
   for (const folder of ["apps/api/", "apps/checkup/", "packages/lane-client/", "packages/model-client/", "packages/model/", "tests/site/"]) assert.ok(tests.some((file) => file.startsWith(folder)), folder);
   assert.deepEqual(tests.filter((file) => !run.some((pattern) => path.matchesGlob(file, pattern))), RUN_BY_THEMSELVES);
   assert.deepEqual(tests.filter((file) => !checked.some((folder) => file.startsWith(folder))), []);
+});
+
+test("GitHub runs the tests and the type check of the site's React pages, which have a runner of their own", () => {
+  const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  const web = JSON.parse(fs.readFileSync(path.join(ROOT, WITH_ITS_OWN_RUNNER, "package.json"), "utf8"));
+  const checks = fs.readFileSync(path.join(ROOT, ".github/workflows/checks.yml"), "utf8");
+
+  assert.deepEqual([scripts["web:test"], web.scripts.test], ["npm --prefix apps/web test", "vp test"]);
+  assert.deepEqual([scripts["web:check"], web.scripts.check], ["npm --prefix apps/web run check", "vp check --deny-warnings && node rules/checkPagesAndStyles.ts"]);
+  assert.match(checks, /^\s+run: npm run web:test$/m);
+  assert.match(checks, /^\s+run: npm run web:check$/m);
 });
 
 test("the tests that run by themselves are in the guide, and GitHub runs the one that needs nothing built", () => {

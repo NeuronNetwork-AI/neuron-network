@@ -1,0 +1,30 @@
+import { downloadSize } from "./hostingRules.ts";
+import type { ModelPick } from "./useModelPick.ts";
+
+export function ModelPicker({ models, picked, note, toggle }: ModelPick) {
+  return (
+    <fieldset className="pick" hidden={models.length === 0}>
+      <legend>Models to host</legend>
+      <p className="pick__lede">The write command below hosts the ones picked.</p>
+      <div className="pick__list">
+        {models.map(({ address, name, bytes }) => (
+          <label key={address}>
+            <input
+              type="checkbox"
+              value={address}
+              checked={picked.includes(address)}
+              onChange={() => toggle(address)}
+            />
+            <span className="pick__name">{name}</span>
+            {bytes !== null && (
+              <span className="pick__size">{`${downloadSize(bytes)} download`}</span>
+            )}
+          </label>
+        ))}
+      </div>
+      <p className="pick__note" role="status">
+        {note}
+      </p>
+    </fieldset>
+  );
+}

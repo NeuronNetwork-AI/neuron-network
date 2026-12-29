@@ -122,6 +122,13 @@
 	@assets path *.png *.svg *.ico *.webp /brand/*.bin
 	header @assets Cache-Control "public, max-age=3600, must-revalidate"
 	header /fonts/* Cache-Control "public, max-age=31536000, immutable"
+	# Files in /assets carry a fingerprint of their content in their name, so a changed file has a
+	# new address and an old one can be kept for good. A missing one is not a file and isn't kept.
+	@named {
+		path /assets/*
+		file
+	}
+	header @named Cache-Control "public, max-age=31536000, immutable"
 
 	# Repo notes, not pages.
 	@notes path /README.md

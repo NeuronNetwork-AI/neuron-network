@@ -31,6 +31,8 @@
     "model:replay": "cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-llm && node packages/model/scripts/replay.ts",
     "model:replay:test": "node --test 'packages/model/scripts/*.test.ts'",
     "site:test": "node --test 'tests/site/*.test.{cjs,ts}'",
+    "web:check": "npm --prefix apps/web run check",
+    "web:test": "npm --prefix apps/web test",
     "sdk:test": "ts-mocha -p ./tsconfig.json tests/unit/*.ts",
     "checkup:test": "node --test 'apps/checkup/tests/*.test.ts'",
     "checkup": "node apps/checkup/server.ts",
