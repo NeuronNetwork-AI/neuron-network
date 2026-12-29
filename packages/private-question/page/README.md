@@ -30,7 +30,7 @@ The build prints the fingerprints too. `VITE_PRIVATE_TRIAL` is part of the page,
 
 ## Why there is a policy as well
 
-A server can send one page to whoever checks and another to whoever reads. So `checkPage` hands back the page it checked, and a `policy`: the value of a `Content-Security-Policy` header that names the approved scripts and styles by their bytes. Whoever shows the page sets that header themselves. The browser then runs nothing else, whatever the server sends.
+A server can send one page to whoever checks and another to whoever reads. So `checkPage` hands back the page it checked, and a `policy`: the value of a `Content-Security-Policy` header that names the approved scripts and styles by their bytes. Whoever shows the page sets that header themselves, as the [browser extension](../../../apps/extension/README.md) does. The browser then runs nothing else, whatever the server sends.
 
 Tried by hand in Chrome 159 on 2026-12-29 with the real page. With the policy set, a script that was added, a script that was changed, and a list of scripts that was swapped were all refused before they ran.
 

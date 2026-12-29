@@ -87,6 +87,7 @@ npm run web:check
 npm run web:test
 npm run model:replay:test
 npm run checkup:test
+npm run extension:test
 node packages/model-client/tests/pq.test.ts
 npm run readme:check
 npm run fmt:check

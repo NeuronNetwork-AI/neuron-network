@@ -58,6 +58,8 @@ jobs:
       # validator is skipped.
       - name: The wallet check-up's tests
         run: npm run checkup:test
+      - name: The browser extension's tests, in Chrome
+        run: npm run extension:test
       - name: Post-quantum key formats
         run: node packages/model-client/tests/pq.test.ts
       - name: README tests table matches the code

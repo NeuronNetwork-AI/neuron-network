@@ -120,6 +120,13 @@ const suites: Suite[] = [
     run: "`npm run checkup:test`",
     push: true,
   },
+  {
+    name: "The browser extension, in Chrome",
+    where: "`apps/extension/`",
+    ...{ tests: count(nodeTests("apps/extension"), NODE_TEST), ignored: 0 },
+    run: "`npm run extension:test`",
+    push: true,
+  },
 ];
 
 function table() {
