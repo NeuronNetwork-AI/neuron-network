@@ -111,3 +111,25 @@ test("somebody who stops waiting leaves the line, and stopping an answer frees i
   assert.deepStrictEqual([stop?.do, stop?.do === "stop" && [...stop.machines].sort(), more], ["stop", ["m0", "m1"], []]);
   assert.deepStrictEqual([relay.ready("m0"), relay.ready("m1"), relay.cancel("b")], [[], [], []]);
 });
+
+test("a question locked again for other machines keeps its place, and the room it took is given back", () => {
+  const relay = new PrivateRelay(300);
+  for (const id of ["a", "b", "c"]) relay.ask(question(id));
+
+  assert.deepStrictEqual(relay.lockedAgain("a", question("a2", names(10, 8))), []);
+
+  assert.deepStrictEqual(["a", "a2", "b", "c"].map((id) => relay.aheadOf(id)), [null, 0, 1, 2]);
+  assert.strictEqual(relay.hasRoomFor(1), false);
+  relay.ready("m10");
+  assert.deepStrictEqual(pairIn(relay.ready("m11")), ["m10", "m11"]);
+});
+
+test("a question machines have begun, or nobody asked, can't be locked again", () => {
+  const relay = relayWith(["m0", "m1"]);
+  relay.ask(question("a"));
+
+  assert.strictEqual(relay.lockedAgain("a", question("a2")), null);
+  assert.strictEqual(relay.lockedAgain("never", question("n2")), null);
+  relay.late("a", "m0");
+  assert.strictEqual(relay.lockedAgain("a", question("a2")), null);
+});

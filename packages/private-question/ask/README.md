@@ -43,7 +43,7 @@ await forgetQuestion(way, readSlip(kept)); // or drop it, at the site too
 - **A slip opens the answer.** It holds the question's words, the key to fetch the answer with, and the keys that unlock it. Whoever has it can read both, so it never leaves the device.
 - **Coming back asks for nothing new.** The question kept its place and is already paid for. If the site forgot it, the same locked question is asked again, with a new token and a new slip.
 - **The talk goes on.** What was said before the question is in the slip, so the next question carries it too.
-- If the machines it was locked for all leave the list while it waits, the person is told there is no answer. Locking it again without losing its place is still to do.
+- **If a machine it was locked for has left the list, the question is locked again** for machines that are on it now, as long as none has begun. It keeps its place, costs no token, and the device gets a new slip. The page shows that other machines are being asked. The list is looked at when the person comes back, not while the page stays open. A machine that only got a new lock key still opens questions locked with its old one for 24 hours, and the site drops a question nobody reads for that long.
 
 ## What a page has to know
 

@@ -64,6 +64,7 @@ export const WayInAnswers = { ...common, 200: z.object({ wayIn: base64(1636) }) 
 export const ForwardedAnswers = { ...common, 401: refusal(["way-in"]) };
 export const TokensAnswers = { ...common, 200: z.object({ response: base64(304) }) };
 export const AskAnswers = { ...common, 200: z.object({ kept: z.literal(true) }), 400: refusal(["body", "group"]), 401: refusal(["token"]), 409: refusal(["asked"]), 503: refusal(["full"]) };
+export const LockAgainAnswers = { ...common, 200: z.object({ kept: z.literal(true) }), 400: refusal(["body", "group"]), 404: refusal(["closed", "box"]), 409: refusal(["asked"]), 503: refusal(["full"]) };
 export const ReadAnswers = {
   ...common,
   200: z.object({

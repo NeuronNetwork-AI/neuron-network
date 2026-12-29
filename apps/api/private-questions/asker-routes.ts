@@ -1,7 +1,7 @@
 import { typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import type { Door } from "./door.ts";
-import { AskAnswers, AskPosted, ReadAnswers, ReadPosted, StopAnswers, StopPosted } from "./schemas.ts";
+import { AskAnswers, AskPosted, LockAgainAnswers, ReadAnswers, ReadPosted, StopAnswers, StopPosted } from "./schemas.ts";
 import { spendOn, tokenIn } from "./tokens.ts";
 
 const LONGEST_QUESTION = 1_500_000;
@@ -16,6 +16,16 @@ export function askerRoutes(door: Door): Feature {
     }, async ({ body: { key, locked }, raw }) => {
       const { room, till } = door;
       if (!room.holds(key, locked.fingerprint)) spendOn(till, tokenIn(raw.headers.authorization), () => room.ask(key, locked));
+      return { kept: true as const };
+    });
+
+    typed(app).post("/feed/private/lock-again", {
+      schema: { summary: "Puts the same question in line again under other locks, in the place it had. Only while no machine has begun", body: AskPosted, response: LockAgainAnswers },
+      bodyLimit: LONGEST_QUESTION,
+      onRequest: door.opensLock,
+      errorHandler: door.refuse,
+    }, async ({ body: { key, locked } }) => {
+      door.room.lockAgain(key, locked);
       return { kept: true as const };
     });
 

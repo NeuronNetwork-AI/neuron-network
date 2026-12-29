@@ -87,7 +87,7 @@ export class Desk {
 
 const listed = ({ key }: Machine, at: number): Entry => ({ ...entryFor(found(GROUP[at])), key, measurement: "", provider: 1, dataCenter: 1, hasEnded: false });
 
-export async function askAt(t: TestContext, plays: readonly Play[], { signal = new AbortController().signal, refusedAsks = [] as Reply[] } = {}) {
+export async function askAt(t: TestContext, plays: readonly Play[], { signal = new AbortController().signal, refusedAsks = [] as Reply[], refusedLocks = [] as Reply[] } = {}) {
   const machines = await makeMachines(8);
   const till = await Till.open(ANSWERED_AT);
   const posts: { name: string; body: Record<string, unknown>; token: string | undefined }[] = [];
@@ -98,7 +98,7 @@ export async function askAt(t: TestContext, plays: readonly Play[], { signal = n
     if (name === "tokens") return { body: { response: toBase64(await till.sign(fromBase64(String(body["request"])))) } };
     if (name === "stop") return { body: { stopped: true } };
     if (name === "read") return found(replies.shift());
-    const refused = refusedAsks.shift();
+    const refused = (name === "lock-again" ? refusedLocks : refusedAsks).shift();
     if (refused) return refused;
     replies = await found(plays[asked++])(new Desk(machines, body["locked"]));
     return { body: { kept: true } };

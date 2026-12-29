@@ -13,7 +13,7 @@ const EXCHANGE = "A".repeat(1496);
 const WRAPPED = "A".repeat(64);
 const { openings, ...rest } = aLockedQuestion();
 const LOCKED = { ...rest, openings: openings.map(({ machine }) => ({ machine, exchange: EXCHANGE, wrappedKey: WRAPPED })) };
-const PATHS = ["way-in", "forwarded", "till", "tokens", "ask", "read", "stop", "machine/join", "machine/turn"];
+const PATHS = ["way-in", "forwarded", "till", "tokens", "ask", "lock-again", "read", "stop", "machine/join", "machine/turn"];
 
 const TOKEN_WAITS_MS = 10_000;
 type Given = { desk?: PrivateDesk | null; allowed?: (client: string, calls: number) => boolean };
@@ -130,6 +130,18 @@ test("a token pays for one question, and asking again after a lost answer costs 
   assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), [[200, undefined], [200, undefined], [401, "token"], [200, undefined]]);
   await post("stop", { key: KEY });
   assert.equal((await post("ask", first, token)).status, 401);
+});
+
+test("locking a waiting question again needs its key and no token, and counts as one check", async (t) => {
+  const checked: number[] = [];
+  const { post, buy } = await served(t, { desk: await aDesk({ limits: { purses: () => true, checks: (_client, calls) => checked.push(calls) < 4 } }) });
+  const [token] = await buy();
+  const again = { ...LOCKED, fingerprint: aLockedQuestion("z").fingerprint };
+  await post("ask", { key: KEY, locked: LOCKED }, token);
+  const answers = [await post("lock-again", { key: KEY, locked: again }), await post("lock-again", { key: askersKey("x"), locked: again }), await post("lock-again", "not json")];
+
+  assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), [[200, undefined], [404, "box"], [429, "rate"]]);
+  assert.deepEqual(checked, [1, 1, 1, 1]);
 });
 
 test("getting tokens uses up none of the site's calls, and one address gets them twice in ten seconds", async (t) => {

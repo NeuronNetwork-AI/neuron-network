@@ -7,10 +7,11 @@ Which machine answers what, and what happens when two answers differ, is decided
 | Address | For |
 |---|---|
 | `/feed/private/way-in` | The key requests are locked with before they go through a [forwarder](../../../packages/private-question/ways/README.md) |
-| `/feed/private/forwarded` | An ask, a read or a stop, locked, from a forwarder. The answer goes back locked |
+| `/feed/private/forwarded` | An ask, new locks, a read or a stop, locked, from a forwarder. The answer goes back locked |
 | `/feed/private/till` | The key tokens are signed with today |
 | `/feed/private/tokens` | Signs five [tokens](../../../packages/private-question/tokens/README.md) blind |
 | `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up. Costs one token |
+| `/feed/private/lock-again` | The same waiting question under new locks, in the place it had. Only while no machine has begun, and without a token |
 | `/feed/private/read` | What has come in for that key since the last read |
 | `/feed/private/stop` | Stops the question and forgets it |
 | `/feed/private/machine/join` | A machine says it is here, and gets a pass |

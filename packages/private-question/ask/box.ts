@@ -22,6 +22,10 @@ export async function forgetQuestion(way: Way, { key }: { readonly key: string }
   await way({ name: "stop", body: { key }, signal: AbortSignal.timeout(TO_FORGET_MS) }).catch(() => undefined);
 }
 
+export async function lockAgain(way: Way, { key, locked }: Pick<Left, "key" | "locked">, signal: AbortSignal): Promise<void> {
+  await way({ name: "lock-again", body: { key, locked }, signal });
+}
+
 export class Box {
   readonly #left: Left;
 
