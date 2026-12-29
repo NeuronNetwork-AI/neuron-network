@@ -2,6 +2,7 @@ import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
 import { WordsToSign } from "../signatures/index.ts";
 import { STATUSES } from "./lending/machines.ts";
+import { FAULT_REASONS } from "./reports/trouble.ts";
 
 const Key = z.string().meta({ description: "The machine's address" });
 const Slot = z.number().meta({ description: "A block's number" });
@@ -39,6 +40,8 @@ const Verdict = z.union([
   z.strictObject({ slot: Slot, kind: z.literal("odd"), agree: z.number() }).meta({ title: "Other checkers ran that block and match ours" }),
 ]);
 
+const FaultHere = z.strictObject({ reason: z.enum(FAULT_REASONS), model: z.string().meta({ description: "The model's address" }), slot: Slot }).meta({ title: "Why the machine can't check there, which says nothing about the block" });
+
 const Reconnecting = z.boolean().meta({ description: "It was working just before this server restarted" });
 
 const Checker = z.strictObject({
@@ -53,6 +56,7 @@ const Checker = z.strictObject({
   agrees: Agrees,
   disagrees: Slot.nullable(),
   disagreed: z.number(),
+  fault: FaultHere.nullable(),
   verdict: Verdict.nullable(),
   odd: z.strictObject({ at: z.array(Slot), after: z.number() }).meta({ description: "The blocks where only it differs, and how many take it off the list" }),
   solana: z.number().nullable().meta({ description: "The newest block it has read from Solana" }),
@@ -107,7 +111,7 @@ const SignedOut = z.strictObject({ signedOut: z.literal(true) });
 
 export const ReportAnswers = {
   200: TakenReport,
-  400: refusal(["body", "report", "chain", "stale", "signature", "again", "ahead"]),
+  400: refusal(["body", "report", "old", "chain", "stale", "signature", "again", "ahead"]),
   404: refusal(["closed"]),
   413: refusal(["size"]),
   429: refusal(["rate", "hour", "soon", "full"]),

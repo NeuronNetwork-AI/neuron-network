@@ -7,6 +7,8 @@ pub mod bridge;
 pub mod chain;
 pub mod check_answer;
 pub mod config;
+pub mod difference;
+pub mod fault;
 pub mod follow;
 pub mod genesis;
 pub mod invite;
@@ -30,7 +32,7 @@ pub mod wallet_words;
 pub mod write;
 
 pub use {
-    chain::{replay_data_dir, restore_data_dir, Chain, Mismatch},
+    chain::{replay_data_dir, restore_data_dir, Chain, Mismatch, NotReplayed},
     config::Config,
     genesis::Genesis,
     node::{Node, NodeOptions},

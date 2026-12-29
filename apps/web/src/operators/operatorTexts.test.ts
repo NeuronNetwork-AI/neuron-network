@@ -7,7 +7,7 @@ import { oddText, resultOf } from "./reportResult.ts";
 const SMALL = { address: "8fZ3mJ4tJ9Q2mM6Lr3B1oNqgk7kU3vW5", name: "SmolLM2", bytes: null };
 const LARGE = { address: "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6ua", name: "Qwen3 4B", bytes: null };
 const counts = { mode: "sample", seen: 40, run: 20, taken: 0, recorded: [LARGE.address] };
-const judged = { agrees: true, disagrees: null, slot: 4990, verdict: null };
+const judged = { agrees: true, disagrees: null, fault: null, slot: 4990, verdict: null };
 
 test.for([
   ["no report of answers", null, null],
@@ -52,6 +52,36 @@ test.for([
     ["Not the same as ours", "differs", 4990, "not confirmed"],
   ],
   ["has nothing to be held against", { agrees: null }, ["Not compared", "none", 4990, null]],
+  [
+    "has a machine that can't read a model",
+    { fault: { slot: 4991, reason: "model-file" } },
+    ["Can't check here", "unable", 4991, "it can't read the model's file"],
+  ],
+  [
+    "has a machine that can't load a model",
+    { fault: { slot: 4991, reason: "model-refused" } },
+    ["Can't check here", "unable", 4991, "the model's file doesn't load"],
+  ],
+  [
+    "has a machine whose cards can't start a model",
+    { fault: { slot: 4991, reason: "no-card" } },
+    ["Can't check here", "unable", 4991, "no card could start the model"],
+  ],
+  [
+    "has a machine whose engine failed",
+    { fault: { slot: 4991, reason: "engine" } },
+    ["Can't check here", "unable", 4991, "the model stopped with an error"],
+  ],
+  [
+    "has a fault this page doesn't know",
+    { fault: { slot: 4991, reason: "constructor" } },
+    ["Can't check here", "unable", 4991, "something is wrong on that machine"],
+  ],
+  [
+    "has a fault and a block that isn't ours",
+    { agrees: false, fault: { slot: 4991, reason: "engine" } },
+    ["Not the same as ours", "differs", 4990, "not confirmed"],
+  ],
   [
     "is backed by others",
     { verdict: { slot: 4981, kind: "shared", agree: 0 } },

@@ -136,3 +136,10 @@ test("markup in an operator's key is shown as text", async () => {
   assert.deepEqual([title, page.$("[data-info-key]").textContent], [`${HOSTILE}: see its numbers`, HOSTILE]);
   assert.deepEqual([page.$$("[data-rows] img"), page.$$("[data-info] img")], [[], []]);
 });
+
+test("a machine that can't check says why in the list, and at which block in its numbers", async () => {
+  const page = await openWith(node({ fault: { reason: "no-card", model: "M", slot: 5001 } }));
+
+  assert.equal(column(page, "Status"), "Can't check hereno card could start the model");
+  assert.equal(numbers(page)["Its result"], "Can't check here at block 5,001 (no card could start the model)");
+});

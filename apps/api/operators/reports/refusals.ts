@@ -1,5 +1,6 @@
 export const REFUSALS = {
   report: { status: 400, message: "That isn't an operator's report." },
+  old: { status: 400, message: "Reports no longer carry text from your computer. Update to neuron-node 0.2.0 or later to report a block that differs." },
   chain: { status: 400, message: "That report is for another chain than this one." },
   stale: { status: 400, message: "That report's time is too far from this clock's. Check the operator's clock." },
   signature: { status: 400, message: "The signature isn't the report's key's." },

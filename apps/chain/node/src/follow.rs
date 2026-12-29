@@ -29,8 +29,10 @@
 
 use {
     crate::{
-        chain::{AnswersRun, Chain},
+        chain::{AnswersRun, Chain, NotReplayed},
         config::{SettlementConfig, StorageConfig},
+        difference::{in_words, Difference, Told},
+        fault::{Fault, ToldFault},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
         lane::{coarse_run, conversation_credit, Share},
         models::{self, ModelFile, ModelNeeded, NotReady},
@@ -67,6 +69,10 @@ pub const KEY_FILE: &str = "operator-key.json";
 pub const STATE_FILE: &str = "operator.json";
 /// The first line of every report, so that what the key signs can't be taken for anything else.
 pub const REPORT_HEADING: &str = "Neuron Network: an operator's report";
+const PARTS_TOLD: usize = 8;
+const TROUBLE_VERSION: u32 = 5;
+const CANT_CHECK_RETRY: Duration = Duration::from_secs(30);
+const CANT_CHECK_RETRY_MOST: Duration = Duration::from_secs(300);
 /// How long a request for blocks is held open at the tip.
 const TIP_WAIT: Duration = Duration::from_secs(5);
 const SOLANA_EVERY: Duration = Duration::from_secs(60);
@@ -174,18 +180,38 @@ impl AnswersMode {
     }
 }
 
-/// The other node recorded one thing for a block and this one computed another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[error("block {slot} doesn't re-execute to what the followed node recorded: {}", details.join("; "))]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "block {slot} doesn't re-execute to what the followed node recorded: {}",
+    in_words(details)
+)]
 pub struct Disagreement {
     pub slot: Slot,
-    pub details: Vec<String>,
+    pub details: Vec<Difference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToldDisagreement {
+    pub slot: Slot,
+    pub parts: Vec<Told>,
+}
+
+impl Disagreement {
+    fn told(&self) -> ToldDisagreement {
+        let parts = self.details.iter().take(PARTS_TOLD);
+        ToldDisagreement {
+            slot: self.slot,
+            parts: parts.map(|d| d.told.clone()).collect(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum FollowError {
     #[error("{0}")]
     Disagrees(Disagreement),
+    #[error("{0}")]
+    CantCheck(Fault),
     #[error(
         "the followed node no longer has the block after slot {tip} (its blocks start at slot {from}): this copy was \
          away too long to catch up block by block. Start again in a new data dir"
@@ -290,6 +316,7 @@ pub enum Checkpoint {
         slot: Slot,
         solana: String,
         mine: String,
+        roots: Told,
     },
 }
 
@@ -325,6 +352,10 @@ pub fn compare_checkpoint(state: &RollupState, chain: &Chain) -> Result<Checkpoi
                 &state.latest_state_root,
             ),
             mine: side(&header.blockhash, &header.state_root),
+            roots: Told::Checkpoint {
+                recorded: hex::encode(state.latest_state_root),
+                ran: hex::encode(header.state_root),
+            },
         })
     }
 }
@@ -351,7 +382,9 @@ pub struct Report {
     pub solana: Option<Slot>,
     /// A block whose result differs from what the followed node recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub disagrees: Option<Disagreement>,
+    pub disagrees: Option<ToldDisagreement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<ToldFault>,
     /// On a chain with the model lane (and only there, in a report of version 2, 3 or 4): what
     /// this node did with the answers.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1344,6 +1377,7 @@ impl Follower {
                 }
                 Ok(_) => return Ok(Step::Stopped),
                 Err((_, NotRun::Disagrees(d))) => return Err(FollowError::Disagrees(d)),
+                Err((_, NotRun::CantCheck(fault))) => return Err(FollowError::CantCheck(fault)),
                 // Its file wasn't here in time. What it must be is in this copy's own state, so
                 // it may come from the followed node like any other.
                 Err((_, NotRun::Needs(needed))) => {
@@ -1430,11 +1464,16 @@ impl Follower {
         let answers = chain
             .has_lane()
             .then(|| AnswersChecked::of(&self.state, &chain.taken_as_recorded()));
+        let fault = match disagreement {
+            Some(_) => None,
+            None => chain.fault().map(Fault::told),
+        };
+        let v = match disagreement.is_some() || fault.is_some() {
+            true => TROUBLE_VERSION,
+            false => answers.as_ref().map_or(1, AnswersChecked::version),
+        };
         Report {
-            // Version 3 says how many answers were seen and how many were run again, and 4 also
-            // which models' answers were taken as recorded: one that collects only older versions
-            // turns it down, rather than read it as more than it says.
-            v: answers.as_ref().map_or(1, AnswersChecked::version),
+            v,
             genesis: chain.genesis_hash().to_string(),
             key: self.key.pubkey().to_string(),
             slot: header.slot,
@@ -1444,16 +1483,8 @@ impl Follower {
             from: self.state.from,
             checked: header.slot.saturating_sub(self.state.from),
             solana: self.anchored,
-            // Kept short: a report is a small thing.
-            disagrees: disagreement.map(|d| Disagreement {
-                slot: d.slot,
-                details: d
-                    .details
-                    .iter()
-                    .map(|s| s.chars().take(300).collect())
-                    .take(8)
-                    .collect(),
-            }),
+            disagrees: disagreement.map(Disagreement::told),
+            fault,
             answers,
             software: sync::software(),
             at: now_unix(),
@@ -1556,6 +1587,8 @@ impl Follower {
         let mut reported: Option<Instant> = None;
         let mut failing: Option<String> = None;
         let mut backoff = Duration::from_secs(1);
+        let mut unable: Option<Fault> = None;
+        let mut pause = CANT_CHECK_RETRY;
         if let Some(change) = &self.change {
             warn!("{change}");
         }
@@ -1584,6 +1617,27 @@ impl Follower {
                         info!("{} is answering again", self.source.base());
                     }
                     backoff = Duration::from_secs(1);
+                    pause = CANT_CHECK_RETRY;
+                    let fault = self.node.chain().fault().cloned();
+                    reported.take_if(|_| fault.is_some() && unable.is_none());
+                    if unable.is_some() && fault.is_none() {
+                        info!("this machine can check answers again");
+                    }
+                    unable = fault;
+                }
+                Err(FollowError::CantCheck(fault)) => {
+                    if unable.as_ref() != Some(&fault) {
+                        warn!("{fault}. Trying again until it can");
+                        reported.take_if(|_| unable.is_none());
+                        unable = Some(fault);
+                    }
+                    self.report_if_due(&mut reported).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(pause) => {}
+                        _ = stopped.wait_for(|stop| *stop) => break Ok(Ended::Stopped),
+                    }
+                    pause = (pause * 2).min(CANT_CHECK_RETRY_MOST);
+                    continue;
                 }
                 Err(FollowError::Source(e)) => {
                     let why = format!("{e:#}");
@@ -1632,11 +1686,19 @@ impl Follower {
                     Ok(Some(Checkpoint::Matches { slot })) if before != Some(slot) => {
                         info!("the checkpoint at slot {slot} on Solana matches this node's block")
                     }
-                    Ok(Some(Checkpoint::Differs { slot, solana, mine })) => {
+                    Ok(Some(Checkpoint::Differs {
+                        slot,
+                        solana,
+                        mine,
+                        roots,
+                    })) => {
                         let d = Disagreement {
                             slot,
-                            details: vec![format!(
-                                "the checkpoint on Solana says {solana}; this node has {mine}"
+                            details: vec![Difference::new(
+                                roots,
+                                format!(
+                                    "the checkpoint on Solana says {solana}; this node has {mine}"
+                                ),
                             )],
                         };
                         let report = self.report(Some(&d));
@@ -1656,18 +1718,8 @@ impl Follower {
                     Err(e) => warn!("couldn't compare with Solana: {e:#}"),
                 }
             }
-            if let Some(every) = self.report.as_ref().map(|r| r.every) {
-                if caught_up && reported.is_none_or(|at| at.elapsed() >= every) {
-                    reported = Some(Instant::now());
-                    match self.send_report(&self.report(None)).await {
-                        Ok(()) => info!("reported slot {tip}"),
-                        Err(e) if e.downcast_ref::<NobodyCollects>().is_some() => {
-                            info!("{e}: carrying on without reports");
-                            self.report = None;
-                        }
-                        Err(e) => warn!("couldn't report: {e:#}"),
-                    }
-                }
+            if caught_up {
+                self.report_if_due(&mut reported).await;
             }
             if said.elapsed() >= SAY_EVERY {
                 said = Instant::now();
@@ -1706,6 +1758,25 @@ impl Follower {
         outcome
     }
 
+    async fn report_if_due(&mut self, reported: &mut Option<Instant>) {
+        let Some(every) = self.report.as_ref().map(|r| r.every) else {
+            return;
+        };
+        if reported.is_some_and(|at| at.elapsed() < every) {
+            return;
+        }
+        *reported = Some(Instant::now());
+        let report = self.report(None);
+        match self.send_report(&report).await {
+            Ok(()) => info!("reported slot {}", self.node.chain().slot()),
+            Err(e) if e.downcast_ref::<NobodyCollects>().is_some() => {
+                info!("{e}: carrying on without reports");
+                self.report = None;
+            }
+            Err(e) => warn!("couldn't report: {e:#}"),
+        }
+    }
+
     /// For the log: the answers run again since this start, on a chain that runs them.
     fn answers_run(&self) -> String {
         let chain = self.node.chain();
@@ -1723,6 +1794,7 @@ impl Follower {
 /// Why a block wasn't run through.
 enum NotRun {
     Disagrees(Disagreement),
+    CantCheck(Fault),
     Needs(ModelNeeded),
 }
 
@@ -1738,11 +1810,12 @@ fn run_blocks(
             break;
         }
         node.hold_models(record).map_err(NotRun::Needs)?;
-        node.apply(record).map_err(|m| {
-            NotRun::Disagrees(Disagreement {
+        node.apply(record).map_err(|e| match e {
+            NotReplayed::Differs(m) => NotRun::Disagrees(Disagreement {
                 slot: m.slot,
                 details: m.details,
-            })
+            }),
+            NotReplayed::Fault(fault) => NotRun::CantCheck(fault),
         })?;
         *done += 1;
     }
@@ -1814,13 +1887,12 @@ mod tests {
             checked: 200,
             solana: Some(1_050),
             disagrees: None,
+            fault: None,
             answers: None,
             software: "neuron-node 0.1.0".into(),
             at: 1_797_000_600,
         };
         let signed = report.sign(&key);
-        // The exact text and signature: apps/api/operators/reports/tests/operators.test.ts checks the same pair, so what
-        // this side signs is what the side that collects reports reads.
         assert_eq!(
             signed.message,
             "Neuron Network: an operator's report\n{\"v\":1,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"solana\":1050,\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"

@@ -3002,6 +3002,7 @@
                       "enum": [
                         "body",
                         "report",
+                        "old",
                         "chain",
                         "stale",
                         "signature",
@@ -3247,6 +3248,42 @@
                           "disagreed": {
                             "type": "number"
                           },
+                          "fault": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": [
+                                      "model-file",
+                                      "model-refused",
+                                      "no-card",
+                                      "engine"
+                                    ]
+                                  },
+                                  "model": {
+                                    "type": "string",
+                                    "description": "The model's address"
+                                  },
+                                  "slot": {
+                                    "type": "number",
+                                    "description": "A block's number"
+                                  }
+                                },
+                                "required": [
+                                  "reason",
+                                  "model",
+                                  "slot"
+                                ],
+                                "additionalProperties": false,
+                                "title": "Why the machine can't check there, which says nothing about the block"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "verdict": {
                             "anyOf": [
                               {
@@ -3441,6 +3478,7 @@
                           "agrees",
                           "disagrees",
                           "disagreed",
+                          "fault",
                           "verdict",
                           "odd",
                           "solana",

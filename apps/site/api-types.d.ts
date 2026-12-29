@@ -1453,7 +1453,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "report" | "chain" | "stale" | "signature" | "again" | "ahead";
+                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "again" | "ahead";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1601,6 +1601,14 @@ export interface paths {
                                 agrees: boolean | null;
                                 disagrees: number | null;
                                 disagreed: number;
+                                fault: {
+                                    /** @enum {string} */
+                                    reason: "model-file" | "model-refused" | "no-card" | "engine";
+                                    /** @description The model's address */
+                                    model: string;
+                                    /** @description A block's number */
+                                    slot: number;
+                                } | null;
                                 verdict: ({
                                     /** @description A block's number */
                                     slot: number;

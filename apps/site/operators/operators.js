@@ -88,7 +88,7 @@
     if (r.reconnecting) return mark("Reconnecting", "reconnecting");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
-    // Where the others have weighed in, the row says on which block and what they found.
+    if (res.kind === "unable") return [...mark(res.text, res.kind), text("span", "res__at", res.note)];
     return r.report.verdict && r.report.verdict.kind !== "alone" ? mark(res.text, res.kind, res.block, res.note) : mark(res.text, res.kind);
   }
 

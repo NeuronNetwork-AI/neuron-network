@@ -10,6 +10,7 @@ import type { Limits, LoggedReport, SignedReport } from "../operators.ts";
 import { OperatorError } from "../refusals.ts";
 import type { OperatorErrorCode } from "../refusals.ts";
 import { parseReport, HEADING } from "../report.ts";
+import { differsAt } from "./operators-bench.ts";
 import { AppendLog, eachEntry, checkLog } from "../../../append-log/index.ts";
 import { verifySignature } from "../../../signatures/index.ts";
 
@@ -215,7 +216,7 @@ test("a new key is listed only after its reports have matched our blocks for a w
   const row = (kp: Keypair) => operators.list().list.find((f) => f.key === keyOf(kp));
 
   const loud = Keypair.generate();
-  await send(operators, report(loud, clock, 4990, { disagrees: { slot: 4991, details: ["anything at all"] } }), "1.0.0.1");
+  await send(operators, report(loud, clock, 4990, differsAt(4991)), "1.0.0.1");
   const wrong = Keypair.generate();
   await send(operators, report(wrong, clock, 4990, { stateRoot: "11".repeat(32) }), "1.0.0.2");
   const old = Keypair.generate();
@@ -241,7 +242,7 @@ test("a new key is listed only after its reports have matched our blocks for a w
   await send(operators, report(mixed, clock, 4995), "1.0.0.5");
   assert.ok(row(mixed));
   clock.t += 10 * 60_000;
-  await send(operators, report(mixed, clock, 4999, { disagrees: { slot: 5000, details: ["state_root: recorded aa, replayed bb"] } }), "1.0.0.5");
+  await send(operators, report(mixed, clock, 4999, differsAt(5000)), "1.0.0.5");
   assert.deepStrictEqual([row(mixed)?.agrees, row(mixed)?.disagrees], [true, 5000]);
   assert.deepStrictEqual(operators.info(), { operators: 2, active: 1, reports: 9 });
 });
@@ -253,7 +254,7 @@ test("reports from all keys together are capped by the hour", async () => {
   clock.t += 10 * 60_000;
   await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.1");
   await assert.rejects(send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.2"), (e) => code("hour")(e) && e.status === 429 && (e.retryIn ?? 0) > 0);
-  await send(operators, report(a, clock, 4995, { disagrees: { slot: 4996, details: ["blockhash: recorded x, replayed y"] } }));
+  await send(operators, report(a, clock, 4995, differsAt(4996)));
   clock.t += 41 * 60_000;
   await send(operators, report(Keypair.generate(), clock, 4990), "2.0.0.3");
 });
@@ -277,12 +278,12 @@ test("a block that isn't ours is kept as a report that differs, and one we no lo
   await send(operators, report(c, clock, 4990), "3.3.3.3");
   clock.t += 30_000;
   await assert.rejects(send(operators, report(c, clock, 4995), "3.3.3.3"), code("soon"));
-  const found = await send(operators, report(c, clock, 4995, { disagrees: { slot: 4996, details: ["state_root: recorded aa, replayed bb"] } }), "3.3.3.3");
+  const found = await send(operators, report(c, clock, 4995, differsAt(4996)), "3.3.3.3");
   assert.strictEqual(found.agrees, true);
   const row = operators.list().list.find((f) => f.key === c.publicKey.toBase58());
   assert.deepStrictEqual([row?.disagrees, row?.disagreed], [4996, 1]);
   clock.t += 30_000;
-  await assert.rejects(send(operators, report(c, clock, 4995, { disagrees: { slot: 4996, details: [] } }), "3.3.3.3"), code("soon"));
+  await assert.rejects(send(operators, report(c, clock, 4995, differsAt(4996)), "3.3.3.3"), code("soon"));
 });
 
 test("what isn't a report, or isn't this chain's or this key's, is turned down", async () => {
@@ -411,7 +412,7 @@ test("one operator that says a block differs while others got ours there is the 
   const [a, b, c] = await listedMany(operators, clock, 3);
   assert.ok(a && b && c);
   clock.t += 10 * 60_000;
-  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: ["state_root: recorded aa, replayed bb"] } }), "10.0.0.1");
+  await send(operators, report(a, clock, 4990, differsAt(4981)), "10.0.0.1");
   const row = rowOf(operators, a);
   assert.deepStrictEqual(row?.verdict, { slot: 4981, kind: "odd", agree: 2 });
   assert.deepStrictEqual(row?.odd, { at: [4981], after: 3 });
@@ -424,7 +425,7 @@ test("a block only one operator reported stays not confirmed, until another runs
   const [a, b] = await listedMany(operators, clock, 2);
   assert.ok(a && b);
   clock.t += 10 * 60_000;
-  await send(operators, report(a, clock, 4994, { disagrees: { slot: 4995, details: [] } }), "10.0.0.1");
+  await send(operators, report(a, clock, 4994, differsAt(4995)), "10.0.0.1");
   assert.deepStrictEqual(rowOf(operators, a)?.verdict, { slot: 4995, kind: "alone" });
   assert.deepStrictEqual(rowOf(operators, a)?.odd.at, []);
   await send(operators, report(b, clock, 5000), "10.0.0.2");
@@ -443,7 +444,7 @@ test("when several operators say the same block differs, none of them is marked:
   const [a, b, c] = await listedMany(operators, clock, 3);
   assert.ok(a && b && c);
   clock.t += 10 * 60_000;
-  const differs = { disagrees: { slot: 4981, details: [] } };
+  const differs = differsAt(4981);
   await send(operators, report(a, clock, 4990, differs), "10.0.0.1");
   await send(operators, report(b, clock, 4990, differs), "10.0.0.2");
   for (const kp of [a, b]) {
@@ -459,7 +460,7 @@ test("an operator that is the odd one out for the set number of blocks is taken 
   const [a, b] = await listedMany(operators, clock, 2);
   assert.ok(a && b);
   clock.t += 10 * 60_000;
-  await send(operators, report(a, clock, 4990, { disagrees: { slot: 4981, details: [] } }), "10.0.0.1");
+  await send(operators, report(a, clock, 4990, differsAt(4981)), "10.0.0.1");
   assert.deepStrictEqual(rowOf(operators, a)?.odd, { at: [4981], after: 2 });
   assert.strictEqual(operators.list().count, 2);
   clock.t += 10 * 60_000;

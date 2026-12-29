@@ -21,13 +21,18 @@ function WhatAReportShows() {
         <p>
           <b>Same as ours</b> means the block hash and state root match the sequencer&apos;s.{" "}
           <b>Says it differs</b> means the node got something else at that block, and it stops
-          there. <b>Solana</b> is the newest checkpoint on Solana devnet that matches the
-          node&apos;s own copy.
+          there. <b>Can&apos;t check here</b> means something is wrong on that computer, such as a
+          model&apos;s file it can&apos;t read. It says nothing about the block. <b>Solana</b> is
+          the newest checkpoint on Solana devnet that matches the node&apos;s own copy.
         </p>
         <p>
           <b>Answers</b> says how many of the model&apos;s answers the node ran again itself. A node
           whose computer doesn&apos;t have the memory for a model takes that model&apos;s answers as
           recorded, and <b>Models</b> names it.
+        </p>
+        <p>
+          Every new report holds only addresses, numbers and fixed codes, never a file name, a user
+          name or an error message from the computer.
         </p>
       </div>
     </details>

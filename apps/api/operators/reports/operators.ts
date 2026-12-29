@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import { verifySignature } from "../../signatures/index.ts";
 import { OperatorError } from "./refusals.ts";
-import { parseReport } from "./report.ts";
+import { isFixedShape, parseReport, saysWhyInWords } from "./report.ts";
 import type { AnswersCounted, Report } from "./report.ts";
+import type { Fault } from "./trouble.ts";
 
 const DAY = 24 * 3600_000;
 const HOUR = 3600_000;
@@ -20,12 +21,13 @@ type LastReport = Pick<Report, "slot" | "from" | "since" | "checked" | "software
   answers: ShownAnswers | null;
   agrees: boolean | null;
   disagrees: number | null;
+  fault: Fault | null;
   chain: string;
 };
 type Tally = { key: string; first: string; reports: number; disagreed: number; matched: number; matchedFirst: number | null; listed: boolean; differs: number[]; ranFrom: number | null; ranTo: number | null };
 type Operator = Tally & LastReport;
 
-export type ShownOperator = Pick<Operator, "key" | "first" | "last" | "reports" | "slot" | "from" | "checked" | "agrees" | "disagrees" | "disagreed" | "solana" | "answers" | "software"> & {
+export type ShownOperator = Pick<Operator, "key" | "first" | "last" | "reports" | "slot" | "from" | "checked" | "agrees" | "disagrees" | "disagreed" | "fault" | "solana" | "answers" | "software"> & {
   active: boolean;
   verdict: Verdict | null;
   odd: { at: number[]; after: number };
@@ -53,11 +55,13 @@ export type Limits = typeof DEFAULT_LIMITS;
 export type OurChain = { chain: string; tip: () => Promise<number>; block: (slot: number) => Promise<Block | null> };
 
 function shownAnswers(r: Report): ShownAnswers | null {
-  if (r.v === 1) return null;
+  if (!r.answers) return null;
   if (r.v === 2) return { checked: r.answers.checked, from: r.answers.checked ? (r.answers.from ?? null) : null };
   const { mode, from, seen, run, taken, recorded } = r.answers;
   return { mode, from: from === undefined ? null : from, seen, run, taken: taken || 0, recorded: recorded || [] };
 }
+
+const isNews = (known: LastReport, r: Report): boolean => Boolean(r.disagrees && known.disagrees === null) || Boolean(r.fault && known.fault === null);
 
 export class Operators {
   chain: string;
@@ -99,7 +103,7 @@ export class Operators {
     const old = this.byKey.get(r.key);
     const f: Tally = old && old.chain === r.genesis ? old : { key: r.key, first: entry.at, reports: 0, disagreed: 0, matched: 0, matchedFirst: null, listed: false, differs: [], ranFrom: null, ranTo: null };
     f.reports += 1;
-    if (entry.agrees === true && !r.disagrees) {
+    if (entry.agrees === true && !r.disagrees && !r.fault) {
       f.matched += 1;
       if (f.matchedFirst === null) f.matchedFirst = at;
       if (f.matched >= this.limits.listAfter && at - f.matchedFirst >= this.limits.listSpanMs) f.listed = true;
@@ -123,6 +127,7 @@ export class Operators {
       answers: shownAnswers(r),
       agrees: entry.agrees,
       disagrees: r.disagrees ? r.disagrees.slot : null,
+      fault: r.fault ?? null,
       chain: r.genesis,
     };
     this.byKey.set(r.key, Object.assign(f, last));
@@ -134,7 +139,8 @@ export class Operators {
 
   async take({ message, signature }: SignedReport, client = "?"): Promise<LoggedReport> {
     const r = parseReport(message);
-    if (!r) throw new OperatorError("report");
+    if (!r || !isFixedShape(r)) throw new OperatorError("report");
+    if (saysWhyInWords(r)) throw new OperatorError("old");
     if (r.genesis !== this.chain) throw new OperatorError("chain");
     const now = this.now();
     if (!(r.at * 1000 >= now - this.limits.freshMs && r.at * 1000 <= now + this.limits.aheadMs)) throw new OperatorError("stale");
@@ -142,7 +148,7 @@ export class Operators {
     if (this.seen.has(signature)) throw new OperatorError("again");
 
     const known = this.byKey.get(r.key);
-    const news = Boolean(known && r.disagrees && known.disagrees === null);
+    const news = Boolean(known && isNews(known, r));
     if (!(news && known?.listed) && this.lastHour(now) >= this.limits.perHour) {
       throw new OperatorError("hour", { retryIn: Math.ceil(((this.recent[0] ?? now) + HOUR - now) / 1000) });
     }
@@ -244,7 +250,7 @@ export class Operators {
         const differs = f.disagrees !== null ? f.disagrees : f.agrees === false ? f.slot : null;
         const verdict = differs === null ? null : this.verdict(f, differs);
         const odd = { at: this.oddBlocks(f), after: this.limits.oddAfter };
-        return { key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, verdict, odd, solana: f.solana, answers: f.answers, software: f.software };
+        return { key: f.key, first: f.first, last: f.last, active: this.isActive(f, now), reports: f.reports, slot: f.slot, from: f.from, checked: f.checked, agrees: f.agrees, disagrees: f.disagrees, disagreed: f.disagreed, fault: f.fault, verdict, odd, solana: f.solana, answers: f.answers, software: f.software };
       })
       .sort((a, b) => Number(b.active) - Number(a.active) || Date.parse(a.first) - Date.parse(b.first));
     const { operators, active, reports } = this.info();

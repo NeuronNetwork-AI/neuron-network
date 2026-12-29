@@ -159,6 +159,24 @@ test("a node nobody else has weighed in on names no block in the list", async ()
   expect(cellsOfRows()[0]?.[3]).toBe("Says it differs");
 });
 
+test("a machine that can't check says why in the list, and at which block in its numbers", async () => {
+  await showing({ list: [checker({ fault: { slot: 5001, reason: "no-card", model: "M" } })] });
+
+  open();
+
+  expect(cellsOfRows()[0]?.[3]).toBe("Can't check hereno card could start the model");
+  expect(factsShown()).toContainEqual([
+    "Its result",
+    "Can't check here at block 5,001 (no card could start the model)",
+  ]);
+});
+
+test("a list from a server that doesn't say faults shows none", async () => {
+  await showing({ list: [checker({ fault: undefined })] });
+
+  expect(cellsOfRows()[0]?.[3]).toBe("Same as ours");
+});
+
 test("a machine that says memory and no cards shows neither", async () => {
   await showing({ writers: [writer({ cards: 0, cardBytes: 16 * 2 ** 30 })] });
 

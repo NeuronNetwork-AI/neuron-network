@@ -231,6 +231,7 @@ test("the list says of an operator what its last report and its earlier ones say
     agrees: true,
     disagrees: 4500,
     disagreed: 1,
+    fault: null,
     verdict: { slot: 4500, kind: "odd", agree: 4 },
     odd: { at: [4500], after: 3 },
     solana: 4100,

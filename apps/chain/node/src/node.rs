@@ -3,7 +3,7 @@
 use {
     crate::{
         chain::{
-            replay_data_dir_checking, restore_data_dir_checking, Chain, IndexedTx, Mismatch,
+            replay_data_dir_checking, restore_data_dir_checking, Chain, IndexedTx, NotReplayed,
             ProofSnapshotOptions,
         },
         config::{
@@ -917,11 +917,12 @@ impl Node {
     /// After a mismatch the chain in memory has run the block its own way: nothing of it is
     /// persisted or given to a node that follows this one, and the caller stops the node (a
     /// restart is back at the last block that agreed).
-    pub fn apply(&self, record: &BlockRecord) -> Result<Block, Mismatch> {
+    pub fn apply(&self, record: &BlockRecord) -> Result<Block, NotReplayed> {
         let mut chain = self.chain.write().unwrap();
-        let (block, own) = chain
-            .replay_recorded(record)
-            .inspect_err(|_| self.disagreed.store(true, Ordering::Release))?;
+        let (block, own) = chain.replay_recorded(record).inspect_err(|e| {
+            let differs = matches!(e, NotReplayed::Differs(_));
+            self.disagreed.fetch_or(differs, Ordering::Release);
+        })?;
         if self.upcoming.is_some() {
             let keys = written_keys(&chain, &block);
             self.note_models(&mut chain, &block, &keys);

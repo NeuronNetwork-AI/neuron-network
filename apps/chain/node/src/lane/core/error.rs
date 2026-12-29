@@ -1,4 +1,8 @@
-use {solana_pubkey::Pubkey, thiserror::Error};
+use {
+    serde::{Deserialize, Serialize},
+    solana_pubkey::Pubkey,
+    thiserror::Error,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RunError {
@@ -22,6 +26,32 @@ pub enum RunError {
     Ending(u8),
     #[error("it can't be a conversation with this model")]
     NotThisModels,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum FaultKind {
+    ModelFile,
+    ModelRefused,
+    NoCard,
+    Engine,
+}
+
+impl RunError {
+    pub fn fault(&self) -> Option<FaultKind> {
+        match self {
+            RunError::ModelFile { .. } => Some(FaultKind::ModelFile),
+            RunError::NotAModel { .. } => Some(FaultKind::ModelRefused),
+            RunError::NoCopy { .. } => Some(FaultKind::NoCard),
+            RunError::Engine(_) => Some(FaultKind::Engine),
+            RunError::Capacity(_)
+            | RunError::Session(_)
+            | RunError::Stopped(_)
+            | RunError::OtherRequest
+            | RunError::Ending(_)
+            | RunError::NotThisModels => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]

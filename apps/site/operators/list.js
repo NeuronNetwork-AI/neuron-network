@@ -9,16 +9,21 @@
   const fmt = (n) => Number(n).toLocaleString("en-US");
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
 
-  /** What a checking node's last report came to: the words, which way it went, the block, and
-   *  what the other listed nodes make of a block it says differs (`verdict`, apps/api/operators/reports).
-   *  Nothing checks a result that differs by itself (a key can send one on purpose): alone it is
-   *  the node's word, and says so. */
+  const FAULTS = new Map([
+    ["model-file", "it can't read the model's file"],
+    ["model-refused", "the model's file doesn't load"],
+    ["no-card", "no card could start the model"],
+    ["engine", "the model stopped with an error"],
+  ]);
+  const OTHER_FAULT = "something is wrong on that machine";
+
   function result(f) {
     const v = f.verdict;
     if (v && v.kind === "odd") return { text: "Odd one out", kind: "differs", block: v.slot, note: `${count(v.agree, "other node")} got ours` };
     if (v && v.kind === "shared") return { text: "Says it differs", kind: "differs", block: v.slot, note: "other nodes say so too" };
     if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, note: "not confirmed" };
     if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, note: "not confirmed" };
+    if (f.fault) return { text: "Can't check here", kind: "unable", block: f.fault.slot, note: FAULTS.get(f.fault.reason) ?? OTHER_FAULT };
     if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
     return { text: "Not compared", kind: "none", block: f.slot };
   }

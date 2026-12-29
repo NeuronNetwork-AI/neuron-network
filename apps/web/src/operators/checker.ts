@@ -18,6 +18,11 @@ export type Verdict = {
   readonly agree: number;
 };
 
+export type Fault = {
+  readonly slot: number;
+  readonly reason: string;
+};
+
 export type OddBlocks = {
   readonly at: readonly number[];
   readonly after: number;
@@ -32,6 +37,7 @@ export type Checker = {
   readonly checked: number;
   readonly agrees: boolean | null;
   readonly disagrees: number | null;
+  readonly fault: Fault | null;
   readonly solana: number | null;
   readonly answers: Answers | null;
   readonly verdict: Verdict | null;
@@ -59,6 +65,13 @@ function parseVerdict(verdict: unknown): Verdict | null {
   return { slot, kind, agree: numberOr(agree, 0) };
 }
 
+function parseFault(fault: unknown): Fault | null {
+  if (!isRecord(fault)) return null;
+  const { slot, reason } = fault;
+  if (typeof slot !== "number" || typeof reason !== "string") return null;
+  return { slot, reason };
+}
+
 function parseOdd(odd: unknown): OddBlocks {
   const { at, after } = isRecord(odd) ? odd : {};
   return { at: listIn(at).filter((slot) => typeof slot === "number"), after: numberOr(after, 0) };
@@ -79,6 +92,7 @@ export function parseChecker(checker: unknown): Checker | null {
     active: booleanOr(checker["active"], false),
     agrees: booleanOr(checker["agrees"], null),
     disagrees: numberOr(checker["disagrees"], null),
+    fault: parseFault(checker["fault"]),
     solana: numberOr(checker["solana"], null),
     answers: parseAnswers(checker["answers"]),
     verdict: parseVerdict(checker["verdict"]),

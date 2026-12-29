@@ -114,6 +114,32 @@ Whatever the setting, the node runs every transaction of every block and compare
 
 The Operators page shows that as "checked 1 in 20 answers". Its lead says an operator's node runs every block again and checks as many of the language model's answers as it can, and each row says how many it checked.
 
+### What a report may hold
+
+A report is public and stays in a log, so it holds only addresses, hashes, numbers and codes from a fixed list. No field takes text made on the operator's computer, because an error message can hold a folder's path, and with it a user name. The whole message is in the node's own log.
+
+When something is wrong the report is version 5, and holds one of these two:
+
+```
+"disagrees": { "slot": 1201, "parts": [{ "what": "answer", "index": 0, "conversation": "…", "requestSlot": 1190, "at": 2, "recorded": 17, "ran": 16 }] }
+"fault": { "reason": "model-file", "model": "…", "slot": 1201 }
+```
+
+**A block that differs** comes with up to eight parts. A part is about an answer (`answer`, `not-asked`, `not-an-answer`), a hash with both values (`state-root`, `checkpoint`), a transaction by its place in the block (`transaction`), or only says what differs (`blockhash`, `parent-blockhash`, `time`, `work`, `unreadable`, `order`). In an answer, `at` is the position of the first word that differs, and `recorded` and `ran` are the two words as token numbers.
+
+**A fault on the computer** says nothing about the block, so the block isn't counted as different. The node reports it at once, tries again after 30 seconds and then less and less often, up to every 5 minutes, and goes on where it was once it can check again. An answer picked for later goes back among those waiting. The reasons are:
+
+| `reason` | What happened |
+|---|---|
+| `model-file` | The model's file can't be read |
+| `model-refused` | The file is there, and this program doesn't load it as a model |
+| `no-card` | No card, or the processor, could start the model |
+| `engine` | The engine failed while it ran the model |
+
+`model-refused` is a fault here even when the file is the one the chain names: the chain wrote an answer with that model, so it does load elsewhere. Too little memory has no reason of its own. A model that doesn't fit has its answers taken as recorded, and the report says so. An answer that no engine could have written (it ended in a way no answer does, or it doesn't fit its conversation) is a block that differs.
+
+An ordinary report keeps its older version (1, 3 or 4), so a node with this change can still report to a server without it.
+
 ### How likely is a wrong answer to be caught?
 
 By at least one checker, when each picks on its own:

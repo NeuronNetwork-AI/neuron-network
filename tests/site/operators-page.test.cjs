@@ -182,6 +182,19 @@ test("a checking node's result says when it is the odd one out, with the block a
   assert.deepEqual(L.result({ agrees: true, disagrees: null, slot: 4990, verdict: null }), { text: "Same as ours", kind: "same", block: 4990 });
 });
 
+test("a machine that can't check says why, apart from a block that differs", () => {
+  const base = { agrees: true, disagrees: null, slot: 4990, verdict: null };
+  const saying = (reason) => ({ text: "Can't check here", kind: "unable", block: 4991, note: reason });
+  const resultFor = (reason) => L.result({ ...base, fault: { reason, slot: 4991 } });
+
+  assert.deepEqual(resultFor("model-file"), saying("it can't read the model's file"));
+  assert.deepEqual(resultFor("model-refused"), saying("the model's file doesn't load"));
+  assert.deepEqual(resultFor("no-card"), saying("no card could start the model"));
+  assert.deepEqual(resultFor("engine"), saying("the model stopped with an error"));
+  assert.deepEqual(resultFor("constructor"), saying("something is wrong on that machine"));
+  assert.equal(L.result({ ...base, agrees: false, fault: { reason: "engine", slot: 4991 } }).kind, "differs");
+});
+
 test("the info box lists the blocks where a node was the odd one out, and when it comes off the list", () => {
   assert.equal(L.oddText({ odd: { at: [], after: 3 } }), null);
   assert.equal(L.oddText({}), null);

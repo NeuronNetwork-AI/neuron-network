@@ -36,6 +36,7 @@ function mark(text: string, kind: ResultKind): Mark {
 
 function checkerMark(checker: Checker): Mark {
   const { text, kind, block, note } = resultOf(checker);
+  if (kind === "unable" && note) return { text, kind, lines: [note] };
   if (!checker.verdict || checker.verdict.kind === "alone") return mark(text, kind);
   const lines = [`at block ${grouped(block)}`, ...(note ? [note] : [])];
   return { text, kind, lines };

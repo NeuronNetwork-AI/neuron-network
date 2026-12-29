@@ -15,6 +15,7 @@ export function checker(changes: object = {}) {
     checked: 1200,
     agrees: true,
     disagrees: null,
+    fault: null,
     solana: 4000,
     answers: null,
     ...changes,

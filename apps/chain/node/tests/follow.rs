@@ -369,7 +369,7 @@ async fn a_block_that_differs_stops_the_follower() {
         disagreement
             .details
             .iter()
-            .any(|d| d.starts_with("state_root: recorded 1111")),
+            .any(|d| d.said.starts_with("state_root: recorded 1111")),
         "{:?}",
         disagreement.details
     );
@@ -761,11 +761,11 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     ))
     .unwrap();
     let mut t = GENESIS + 2;
-    let answered = loop {
+    let (answered, answer) = loop {
         let b = node.produce_block(t);
         t += 1;
-        if !b.lane.answers.is_empty() {
-            break b.slot;
+        if let Some(answer) = b.lane.answers.first() {
+            break (b.slot, answer.clone());
         }
         assert!(t < GENESIS + 2_000, "no answer");
         tokio::time::sleep(Duration::from_millis(5)).await;
@@ -980,7 +980,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     };
     assert_eq!(d.slot, answered);
     assert!(
-        d.details.iter().any(|d| d.contains("; word ")),
+        d.details.iter().any(|d| d.said.contains("; word ")),
         "{:?}",
         d.details
     );
@@ -1019,13 +1019,13 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         disagreement
             .details
             .iter()
-            .any(|d| d.contains("answer 0") && d.contains("first different token at 2")),
+            .any(|d| d.said.contains("answer 0") && d.said.contains("first different token at 2")),
         "{:?}",
         disagreement.details
     );
     // The report of it: the block before agreed, with every answer run again, and this one didn't.
     let report = follower.report(Some(&disagreement)).verify().unwrap();
-    assert_eq!((report.v, report.slot), (3, answered - 1));
+    assert_eq!((report.v, report.slot), (5, answered - 1));
     assert_eq!(
         report.answers,
         Some(AnswersChecked::Counted {
@@ -1037,12 +1037,14 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
             recorded: vec![],
         })
     );
-    assert!(report
-        .disagrees
-        .unwrap()
-        .details
-        .iter()
-        .any(|d| d.contains("first different token at 2")));
+    let told = serde_json::to_value(report.disagrees.unwrap()).unwrap();
+    let conversation = answer.conversation.to_string();
+    let request_slot = answer.request_slot;
+    let word = answer.tokens[2];
+    assert_eq!(
+        told,
+        json!({"slot": answered, "parts": [{"what": "answer", "index": 0, "conversation": conversation, "requestSlot": request_slot, "at": 2, "recorded": word ^ 1, "ran": word}]})
+    );
     drop(follower);
 
     // The same words with another fingerprint: the work under them differs, and that stops
@@ -1078,7 +1080,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         disagreement
             .details
             .iter()
-            .any(|d| d.contains("the same tokens, another fingerprint")),
+            .any(|d| d.said.contains("the same tokens, another fingerprint")),
         "{:?}",
         disagreement.details
     );

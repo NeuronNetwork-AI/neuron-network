@@ -22,7 +22,7 @@ use {
         store, upload,
         util::{read_keypair, Redactor},
         write::{list_models, Pace, WriteOptions, Writer},
-        Mismatch, Node, NodeOptions,
+        Node, NodeOptions,
     },
     neuron_sequencer::{
         added::{Announcement, Inspected},
@@ -1089,10 +1089,7 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
             Ok(())
         }
         Err(e) => {
-            match e.downcast_ref::<Mismatch>() {
-                Some(m) => eprintln!("replay FAILED: {m}"),
-                None => eprintln!("replay FAILED: {e:#}"),
-            }
+            eprintln!("replay FAILED: {e:#}");
             std::process::exit(1);
         }
     }
