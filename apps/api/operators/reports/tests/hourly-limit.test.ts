@@ -12,7 +12,7 @@ const ordinary = (who: Machine) => ({ ...differing(who, 0), id: who.key, ...who.
 
 function keptAt(t: TestContext, clock: { t: number }): KeptReports {
   const file = path.join(dataDirWith(t), "operators.jsonl");
-  return new KeptReports({ published: file, waiting: `${file}.today` }, { chain: CHAIN, oddAfter: 3, maxBytes: 1e9, now: () => clock.t });
+  return new KeptReports({ published: file, waiting: `${file}.today` }, { chain: CHAIN, oddAfter: 3, maxBytes: 1e9, now: () => clock.t, log: () => {} });
 }
 
 test("once the hour's reports are used up, a known machine may still send its day's report and its day's difference", (t) => {

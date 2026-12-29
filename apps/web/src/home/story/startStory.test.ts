@@ -73,7 +73,38 @@ describe("losing the live story", () => {
 
     expect(feeds.latest().isClosed).toBe(true);
   });
+});
 
+describe("finding the live story again", () => {
+  it("tries again for a visitor who came while nothing answered", () => {
+    const { feeds, shown } = story();
+    feeds.latest().handlers.error();
+    vi.advanceTimersByTime(3_000);
+    vi.advanceTimersByTime(10_000);
+    expect(feeds.opened.map((feed) => feed.isClosed)).toEqual([true, true]);
+
+    vi.advanceTimersByTime(6_000);
+    feeds.tell(HELLO);
+    say(feeds, 5, "Hello.");
+    vi.advanceTimersByTime(60_000);
+
+    expect(shown()).toEqual(['Lily: "Hello."']);
+    expect(feeds.opened).toHaveLength(3);
+    expect(document.documentElement.classList.contains("no-characters")).toBe(false);
+  });
+
+  it("does not try again once the page is left", () => {
+    const { feeds, stop } = story();
+    feeds.latest().handlers.error();
+
+    stop();
+    vi.advanceTimersByTime(60_000);
+
+    expect(feeds.opened).toHaveLength(1);
+  });
+});
+
+describe("carrying on after a cut", () => {
   it("opens the feed again from the last line when the browser gives up", () => {
     const { feeds, store } = story();
     feeds.tell(HELLO);

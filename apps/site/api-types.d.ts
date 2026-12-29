@@ -1453,7 +1453,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "ahead" | "day";
+                            error: "body" | "report" | "chain" | "stale" | "signature" | "ahead" | "day";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

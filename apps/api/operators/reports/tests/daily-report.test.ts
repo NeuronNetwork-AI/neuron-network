@@ -85,7 +85,6 @@ const DAMAGED: [what: string, changes: object][] = [
   ["no parts", { disagrees: { slot: 1201, parts: [] } }],
   ["nine parts", { disagrees: { slot: 1201, parts: Array(9).fill(ANSWER) } }],
   ["details in words", { disagrees: { slot: 1201, details: ["/Users/someone"] } }],
-  ["a differing block below the last it agreed with", { disagrees: { slot: 1199, parts: [ANSWER] } }],
   ["a part of its own kind", { disagrees: { slot: 1201, parts: [{ what: "/Users/someone" }] } }],
   ["a word that is text", { disagrees: { slot: 1201, parts: [{ ...ANSWER, ran: "/Users/someone" }] } }],
   ["a state root that is text", { disagrees: { slot: 1201, parts: [{ what: "state-root", ran: "/Users/someone" }] } }],
@@ -99,6 +98,19 @@ for (const [what, changes] of DAMAGED) {
     assert.equal(read(changes), null);
   });
 }
+
+test("a block that differs may be below the one reported, which is all a restarted node still holds", () => {
+  assert.equal(read({ disagrees: { slot: 1100, parts: [ANSWER] } })?.disagrees?.slot, 1100);
+});
+
+test("a message that says more than what is read from it is no report", () => {
+  const signed = `${START.slice(0, -1)}${END}`;
+  const hiding = signed.replace("{", '{"software":"/Users/someone",');
+  assert.equal(JSON.parse(hiding.slice(HEADING.length)).software, "neuron-node 0.2.0");
+
+  assert.equal(parseDailyReport(signed)?.slot, 1200);
+  assert.deepEqual([hiding, `${signed} `, signed.replace("{", "{ ")].map(parseDailyReport), [null, null, null]);
+});
 
 test("eight parts are read", () => {
   assert.ok(differing(...Array(8).fill(ANSWER)));

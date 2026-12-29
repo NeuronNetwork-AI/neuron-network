@@ -112,7 +112,7 @@ test("a lender who sells is paused at the next check, and works again at the one
 test("with more lenders than lookups in a minute, all are read in turn and none is paused", async (t) => {
   const lenders = Array.from({ length: 130 }, address);
   const { lending, clock, solana } = site(t, lenders, { lenderLookupsPerMin: 50 });
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     await lending.passing();
     clock.t += MINUTE;
   }
@@ -125,6 +125,27 @@ test("with more lenders than lookups in a minute, all are read in turn and none 
   }
 
   assert.equal(new Set(solana.asked).size, 130);
+});
+
+test("machines moved to new wallets every minute don't keep a paused lender from being read again", async (t) => {
+  const [lender, newcomer] = [address(), address()];
+  const newWallets = () => Array.from({ length: 10 }, address);
+  const { lending, clock, solana, dataDir } = site(t, [lender], { lenderLookupsPerMin: 4 });
+  const link = (wallets: string[]) => fs.writeFileSync(path.join(dataDir, "lane-links.json"), JSON.stringify(linkedTo(wallets)["lane-links.json"]));
+  solana.held.set(lender, 0n);
+  assert.deepEqual(await lending.passing(), []);
+  for (const wallet of [lender, newcomer]) solana.held.set(wallet, ENOUGH);
+
+  link([...newWallets(), newcomer, lender]);
+  clock.t += MINUTE;
+  assert.deepEqual(await lending.passing(), [lender]);
+  for (let i = 0; i < 5; i++) {
+    link([...newWallets(), newcomer, lender]);
+    clock.t += MINUTE;
+    await lending.passing();
+  }
+
+  assert.deepEqual(await lending.passing(), [newcomer, lender]);
 });
 
 test("a wallet never read is not checked yet, and its machine doesn't work until it has been", async (t) => {
