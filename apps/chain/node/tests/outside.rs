@@ -3537,3 +3537,73 @@ fn a_corrupt_record_of_the_gates_last_word_starts_the_node_with_lending_paused_a
     assert!(node.gate(now + 1, [wallet.pubkey()].into(), now).is_ok());
     assert!(node.lists_at(&lender.pubkey(), now));
 }
+
+async fn lent(net: &Net, gate_key: &Keypair, machines: &[(&Keypair, &Keypair)]) {
+    for (machine, wallet) in machines {
+        assert_eq!(link_to(net, machine, wallet, 5).await.0, 200);
+        assert_eq!(join(net, machine).await.0, 200);
+    }
+    let wallets: Vec<&Keypair> = machines.iter().map(|(_, wallet)| *wallet).collect();
+    assert_eq!(gate_says(net, gate_key, &wallets, 1).await.0, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wallets_other_machine_is_never_given_its_answers_to_read_again() {
+    let (admin, gate_key) = (keypair(130), keypair(131));
+    let (writer, its_other, wallet) = (keypair(132), keypair(133), keypair(134));
+    let config = Some(lending(&admin, &gate_key));
+    let Some(mut net) = Net::open_levels("levels-one-owner", config, slow_to_give_up()).await
+    else {
+        return;
+    };
+    lent(
+        &net,
+        &gate_key,
+        &[(&writer, &wallet), (&its_other, &wallet)],
+    )
+    .await;
+    let honest = Honest::new(&net);
+    read_for(&net, &its_other, &honest, can_read(8)).await;
+
+    net.ask_at(0..4, Some(1));
+    let (pace, ended) = start(net.writer("writer-a", &writer, "processor").await);
+    net.answered(4).await;
+
+    let checks = net.node.lane().unwrap().look_status().checks;
+    assert_eq!(
+        (checks.by_machines, checks.by_node, checks.lapsed),
+        (0, 4, 0)
+    );
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_wallets_machine_reads_what_the_writers_other_machine_may_not() {
+    let (admin, gate_key) = (keypair(130), keypair(131));
+    let (writer, its_other, wallet) = (keypair(132), keypair(133), keypair(134));
+    let (stranger, strangers_wallet) = (keypair(135), keypair(136));
+    let config = Some(lending(&admin, &gate_key));
+    let Some(mut net) = Net::open_levels("levels-two-owners", config, slow_to_give_up()).await
+    else {
+        return;
+    };
+    let machines = [
+        (&writer, &wallet),
+        (&its_other, &wallet),
+        (&stranger, &strangers_wallet),
+    ];
+    lent(&net, &gate_key, &machines).await;
+    let honest = Honest::new(&net);
+    read_for(&net, &stranger, &honest, can_read(8)).await;
+
+    net.ask_at(0..4, Some(1));
+    let (pace, ended) = start(net.writer("writer-a", &writer, "processor").await);
+    until_all_are_with_checkers(&net, 4).await;
+
+    assert_eq!(read_for(&net, &its_other, &honest, can_read(8)).await.0, 0);
+    assert_eq!(read_for(&net, &stranger, &honest, can_read(8)).await.0, 4);
+    net.answered(4).await;
+    pace.send(Pace::Finish).unwrap();
+    ended.await.unwrap().unwrap();
+}

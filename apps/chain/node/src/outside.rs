@@ -953,6 +953,10 @@ impl Outside {
         lock(&self.links).get(machine).map(|row| row.wallet)
     }
 
+    fn owner_of(&self, machine: &Pubkey) -> Pubkey {
+        self.wallet_of(machine).unwrap_or(*machine)
+    }
+
     pub fn is_blocked(&self, wallet: &Pubkey) -> bool {
         lock(&self.blocked).contains(wallet)
     }
@@ -1428,11 +1432,15 @@ impl Operators for Outside {
         })
     }
 
+    fn have_one_owner(&self, one: &Pubkey, other: &Pubkey) -> bool {
+        self.owner_of(one) == self.owner_of(other)
+    }
+
     fn has_checker(&self, besides: Option<&Pubkey>) -> bool {
         let now = now_unix();
         let checking = lock(&self.checking).clone();
         checking.iter().any(|(key, at)| {
-            Some(key) != besides
+            besides.is_none_or(|writer| !self.have_one_owner(key, writer))
                 && now - at <= HOSTS_WITHIN_SECS
                 && self.lists(key)
                 && !self.is_out(key)

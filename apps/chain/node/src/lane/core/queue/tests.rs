@@ -717,8 +717,16 @@ fn offered(queue: &mut Queue, slot: u64, now: Instant) -> RequestKey {
     request
 }
 
+fn lend_to(queue: &mut Queue, key: &Pubkey, now: Instant) -> Vec<Check> {
+    let reader = Reader {
+        key,
+        shares_owner: &|writer| writer == key,
+    };
+    queue.hand_checks(&reader, 99, now, &|_| JOB)
+}
+
 fn checks_for(queue: &mut Queue, key: &Pubkey, now: Instant) -> Vec<(RequestKey, usize)> {
-    let checks = queue.hand_checks(key, 99, now, &|_| JOB);
+    let checks = lend_to(queue, key, now);
     let asked = checks
         .iter()
         .map(|c| ((c.conversation, c.request_slot), c.job.answer.tokens.len()));
@@ -731,9 +739,7 @@ fn an_offered_answer_is_handed_to_a_machine_that_did_not_write_it_and_never_to_i
     let now = Instant::now();
     let request = offered(&mut queue, 1, now);
     assert_eq!(statuses(&queue), [("checking", 5)]);
-    assert!(!queue.has_offered_to(&operator(1)));
     assert!(checks_for(&mut queue, &operator(1), now).is_empty());
-    assert!(queue.has_offered_to(&operator(2)));
     assert_eq!(checks_for(&mut queue, &operator(2), now), [(request, 3)]);
     assert!(
         checks_for(&mut queue, &operator(3), now).is_empty(),
@@ -787,7 +793,7 @@ fn an_offer_nobody_takes_and_a_check_that_runs_late_both_go_to_the_nodes_own_car
 
     let mut queue = Queue::default();
     let request = offered(&mut queue, 1, now);
-    queue.hand_checks(&operator(2), 9, now, &|_| JOB);
+    lend_to(&mut queue, &operator(2), now);
     assert_eq!(queue.next_deadline(now), Some(now + JOB));
     let lapsed = queue.lapse_checks(now + JOB);
     assert_eq!(lapsed[0].1.checker, Some(operator(2)));
@@ -800,7 +806,7 @@ fn a_machine_taken_out_gives_back_the_answers_it_was_to_read() {
     let mut queue = Queue::default();
     let now = Instant::now();
     offered(&mut queue, 1, now);
-    queue.hand_checks(&operator(2), 9, now, &|_| JOB);
+    lend_to(&mut queue, &operator(2), now);
     queue.take_back(&operator(2));
     assert_eq!(statuses(&queue), [("reading", 5)]);
 }

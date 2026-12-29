@@ -1,4 +1,5 @@
 use {
+    super::operators::Reader,
     crate::lane::core::request::RequestKey,
     neuron_sequencer::lane::{Answer, Conversation},
     solana_clock::Slot,
@@ -121,11 +122,12 @@ impl Entry {
         }
     }
 
-    pub fn offered_to(&self, key: &Pubkey) -> bool {
-        match &self.status {
-            Status::Offered { by, .. } => *by != By::Machine(*key) && !self.skipped.contains(key),
-            _ => false,
-        }
+    pub fn offered_to(&self, reader: &Reader) -> bool {
+        let Status::Offered { by, .. } = &self.status else {
+            return false;
+        };
+        let is_its_owners = matches!(by, By::Machine(writer) if (reader.shares_owner)(writer));
+        !is_its_owners && !self.skipped.contains(reader.key)
     }
 
     pub fn offered_state(&self) -> Option<Conversation> {
@@ -143,9 +145,6 @@ impl Entry {
     }
 
     pub fn lend(&mut self, checker: Pubkey, now: Instant, within: Duration) -> Option<CheckJob> {
-        if !self.offered_to(&checker) {
-            return None;
-        }
         self.change(|status| match status {
             Status::Offered {
                 state, answer, by, ..
