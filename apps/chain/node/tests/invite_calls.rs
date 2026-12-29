@@ -32,6 +32,7 @@ fn lending_to(keys: &[Pubkey]) -> OutsideConfig {
         late_recover: 2,
         invite_key: Some(keypair(50).pubkey().to_string()),
         gate_key: None,
+        site: None,
         open: false,
     }
 }
