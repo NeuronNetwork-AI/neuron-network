@@ -109,3 +109,33 @@ async fn a_writing_machines_folder_can_follow_the_chain_afterwards() {
     }
     assert_eq!(net.files_of(&options).await, [lane_model(), second_model()]);
 }
+
+fn told_to_delete(shown: &Output) -> Vec<String> {
+    let text = String::from_utf8(shown.stdout.clone()).unwrap();
+    let is_note = |line: &&str| line.contains("delete");
+    text.lines().filter(is_note).map(String::from).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_is_only_called_unused_once_its_model_is_not_the_owners_choice() {
+    let Some(net) = Net::open().await else { return };
+    let (kept, dropped) = (lane_model(), second_model());
+    let options = net.options(Some(vec![kept, dropped]));
+    assert_eq!(serves(&options).await, [kept, dropped]);
+    std::fs::remove_file(options.data_dir.join("chosen-models.json")).unwrap();
+
+    let undecided = run(&net, "models", &[]).await;
+    assert!(undecided.status.success(), "{undecided:?}");
+    assert!(told_to_delete(&undecided).is_empty(), "{undecided:?}");
+
+    let decided = run(&net, "models", &["--choose", &kept.to_string()]).await;
+    let file = options.data_dir.join(format!("models/{dropped}.nllm"));
+    assert!(file.is_file());
+    assert_eq!(
+        told_to_delete(&decided),
+        [format!(
+            "    not chosen, and its file still takes room: delete {} to free it",
+            file.display()
+        )]
+    );
+}
