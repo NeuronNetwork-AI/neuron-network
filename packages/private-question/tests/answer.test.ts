@@ -30,7 +30,7 @@ const readerOf = ({ nonce }: AnswerStream) => AnswerReader.open(found(asked.answ
 
 async function readAll(reader: AnswerReader, pieces: readonly Bytes[]): Promise<string> {
   let text = "";
-  for (const piece of pieces) text += await reader.read(piece);
+  for (const piece of pieces) text += (await reader.read(piece)).text;
   return text;
 }
 
@@ -41,13 +41,13 @@ test("the device reads what each of the two machines wrote, as they write it", a
     { machine: "machine-1", nonce: second.nonce },
   ]);
   first.write(textBytes("It is "));
-  assert.strictEqual(await one.read(found(await first.next())), "It is ");
-  assert.strictEqual(await one.read(found(await first.next())), "");
+  assert.strictEqual((await one.read(found(await first.next()))).text, "It is ");
+  assert.strictEqual((await one.read(found(await first.next()))).text, "");
   first.write(textBytes("not."));
   first.finish();
-  assert.strictEqual(await one.read(found(await first.next())), "not.");
+  assert.strictEqual((await one.read(found(await first.next()))).text, "not.");
   second.write(textBytes("Yes."));
-  assert.strictEqual(await other.read(found(await second.next())), "Yes.");
+  assert.strictEqual((await other.read(found(await second.next()))).text, "Yes.");
   assert.deepStrictEqual([one.complete, other.complete], [true, false]);
 });
 
@@ -56,9 +56,9 @@ test("a character split between two pieces is read whole", async () => {
   const [start, end] = [textBytes("🙂").slice(0, 2), textBytes("🙂").slice(2)];
   const reader = await readerOf(stream);
   stream.write(start);
-  assert.strictEqual(await reader.read(found(await stream.next())), "");
+  assert.strictEqual((await reader.read(found(await stream.next()))).text, "");
   stream.write(end);
-  assert.strictEqual(await reader.read(found(await stream.next())), "🙂");
+  assert.strictEqual((await reader.read(found(await stream.next()))).text, "🙂");
 });
 
 test("answers of different lengths look the same: equal pieces, and as many of them", async () => {
@@ -116,4 +116,27 @@ test("nothing can be added to a finished answer", async () => {
   const stream = await streamFrom(asked, 0);
   stream.finish();
   assert.throws(() => stream.write(textBytes("more")), /already finished/);
+});
+
+test("pieces that arrive together are read in order, and one that is refused doesn't spoil the rest", async () => {
+  const { stream, pieces } = await answerOf("a".repeat(600));
+  const reader = await readerOf(stream);
+  const [first, second, third] = [found(pieces[0]), found(pieces[1]), found(pieces[2])];
+
+  const read = await Promise.allSettled([reader.read(first), reader.read(third), reader.read(second), reader.read(third)]);
+
+  assert.deepStrictEqual(read.map((one) => (one.status === "fulfilled" ? one.value.text.length : "refused")), [254, "refused", 254, 92]);
+  assert.strictEqual(reader.complete, true);
+});
+
+test("the device sees exactly the bytes a machine wrote, also where they are no letters", async () => {
+  const [markFirst, notLetters] = [Uint8Array.from([0xef, 0xbb, 0xbf, 0x41]), Uint8Array.from([0x41, 0xff])];
+  const readBack = async (bytes: Bytes) => {
+    const stream = await streamFrom(asked, 0);
+    stream.write(bytes);
+    return (await readerOf(stream)).read(found(await stream.next()));
+  };
+
+  assert.deepStrictEqual(await readBack(markFirst), { bytes: markFirst, text: "\ufeffA" });
+  assert.deepStrictEqual((await readBack(notLetters)).bytes, notLetters);
 });

@@ -10,7 +10,7 @@ export type Refusal =
 
 const MEANING: Record<Refusal, string> = {
   "too-few-machines": "Not enough approved machines hold this model for a private question.",
-  "machine-listed-twice": "The list of approved machines names one machine twice.",
+  "machine-listed-twice": "The list of approved machines names one machine, or one key, twice.",
   "question-too-long": "This conversation is too long to send privately.",
   "unknown-suite": "This question is locked in a way this version doesn't know.",
   "not-for-this-machine": "This question isn't locked for this machine.",
