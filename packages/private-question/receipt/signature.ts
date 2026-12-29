@@ -1,4 +1,5 @@
-import { ed25519 } from "@noble/curves/ed25519";
+import { ed25519 } from "noble-curves-2/ed25519.js";
+import { hexToBytes } from "noble-curves-2/utils.js";
 import type { Bytes } from "../bytes.ts";
 import { joinBytes } from "../bytes.ts";
 import { labelFor } from "./hashes.ts";
@@ -9,7 +10,7 @@ export const signLeaf = (leaf: Bytes, machineKey: Bytes): Bytes => new Uint8Arra
 
 export function hasSigned(machine: string, words: Bytes, signature: Bytes): boolean {
   try {
-    return ed25519.verify(signature, words, machine, { zip215: false });
+    return ed25519.verify(signature, words, hexToBytes(machine), { zip215: false });
   } catch {
     return false;
   }
