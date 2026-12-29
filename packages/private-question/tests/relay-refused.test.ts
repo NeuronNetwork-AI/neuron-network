@@ -32,7 +32,7 @@ test("a machine that refuses what the other can read is marked late and replaced
   relay.ready(THIRD);
   relay.refused("q", ONE, NOW);
 
-  assert.deepStrictEqual(relay.written("q", OTHER, NOW), [{ do: "mark-late", machine: ONE }, answerBy(THIRD)]);
+  assert.deepStrictEqual(relay.written("q", OTHER, NOW), [{ do: "mark-late", question: "q", machine: ONE }, answerBy(THIRD)]);
   assert.deepStrictEqual(relay.written("q", THIRD, NOW + 5).map((order) => order.do === "sign" && [...order.machines].sort()), [[OTHER, THIRD].sort()]);
 });
 
@@ -48,6 +48,6 @@ test("when the other one stalls, a third machine decides whether the question ca
   relay.ready(THIRD);
   relay.refused("q", ONE, NOW);
 
-  assert.deepStrictEqual(relay.late("q", OTHER), [{ do: "stop", question: "q", machines: [OTHER] }, { do: "mark-late", machine: OTHER }, answerBy(THIRD)]);
+  assert.deepStrictEqual(relay.late("q", OTHER), [{ do: "stop", question: "q", machines: [OTHER] }, { do: "mark-late", question: "q", machine: OTHER }, answerBy(THIRD)]);
   assert.deepStrictEqual(relay.refused("q", THIRD, NOW), [unreadable]);
 });

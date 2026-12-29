@@ -11507,6 +11507,1830 @@
           }
         }
       }
+    },
+    "/feed/private/ask": {
+      "post": {
+        "summary": "Leaves a question that was locked on the asker's device, for two of the machines it names to answer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open"
+                  },
+                  "locked": {
+                    "type": "object",
+                    "properties": {
+                      "suite": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "openings": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "machine": {
+                              "type": "string",
+                              "pattern": "^[0-9a-f]{64}$",
+                              "description": "A machine's key, in hex"
+                            },
+                            "exchange": {
+                              "type": "string",
+                              "minLength": 1496,
+                              "maxLength": 1496,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            },
+                            "wrappedKey": {
+                              "type": "string",
+                              "minLength": 64,
+                              "maxLength": 64,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": [
+                            "machine",
+                            "exchange",
+                            "wrappedKey"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "fingerprint": {
+                        "type": "string",
+                        "minLength": 44,
+                        "maxLength": 44,
+                        "format": "byte",
+                        "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                        "description": "The question's fingerprint"
+                      },
+                      "body": {
+                        "type": "string",
+                        "format": "byte",
+                        "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                      }
+                    },
+                    "required": [
+                      "suite",
+                      "openings",
+                      "fingerprint",
+                      "body"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "key",
+                  "locked"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kept": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kept"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body",
+                        "group"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "asked"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "full"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/private/read": {
+      "post": {
+        "summary": "What has come in for a question since the last read. Waits up to 20 seconds for something new",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open"
+                  },
+                  "from": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "key",
+                  "from"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "told": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "started"
+                                ]
+                              },
+                              "machine": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$",
+                                "description": "A machine's key, in hex"
+                              },
+                              "nonce": {
+                                "type": "string",
+                                "minLength": 44,
+                                "maxLength": 44,
+                                "format": "byte",
+                                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                              }
+                            },
+                            "required": [
+                              "tell",
+                              "machine",
+                              "nonce"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "piece"
+                                ]
+                              },
+                              "machine": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$",
+                                "description": "A machine's key, in hex"
+                              },
+                              "piece": {
+                                "type": "string",
+                                "minLength": 364,
+                                "maxLength": 364,
+                                "format": "byte",
+                                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                              }
+                            },
+                            "required": [
+                              "tell",
+                              "machine",
+                              "piece"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "left"
+                                ]
+                              },
+                              "machine": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$",
+                                "description": "A machine's key, in hex"
+                              }
+                            },
+                            "required": [
+                              "tell",
+                              "machine"
+                            ],
+                            "additionalProperties": false,
+                            "description": "This machine's pieces no longer count. Another takes its place"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "checked-again"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "tell"
+                            ],
+                            "additionalProperties": false,
+                            "description": "The two answers differed, and two other machines start over"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "answered"
+                                ]
+                              },
+                              "at": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "signatures": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "machine": {
+                                      "type": "string",
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "description": "A machine's key, in hex"
+                                    },
+                                    "signature": {
+                                      "type": "string",
+                                      "minLength": 88,
+                                      "maxLength": 88,
+                                      "format": "byte",
+                                      "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                                    }
+                                  },
+                                  "required": [
+                                    "machine",
+                                    "signature"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              }
+                            },
+                            "required": [
+                              "tell",
+                              "at",
+                              "signatures"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "tell": {
+                                "type": "string",
+                                "enum": [
+                                  "no-answer"
+                                ]
+                              },
+                              "why": {
+                                "type": "string",
+                                "enum": [
+                                  "bad-group",
+                                  "line-full",
+                                  "no-machines-left",
+                                  "machines-disagree",
+                                  "unreadable"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "tell",
+                              "why"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    },
+                    "next": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Where the next read starts"
+                    },
+                    "ended": {
+                      "type": "boolean"
+                    },
+                    "ahead": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "How many questions are ahead in the line, or null once machines have it"
+                    }
+                  },
+                  "required": [
+                    "told",
+                    "next",
+                    "ended",
+                    "ahead"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed",
+                        "box"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/private/stop": {
+      "post": {
+        "summary": "Stops a question and forgets it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "stopped": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "stopped"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed",
+                        "box"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/private/machine/join": {
+      "post": {
+        "summary": "A machine that answers private questions says it is here, signed with its own key",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "machine": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "description": "A machine's key, in hex"
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "signature": {
+                    "type": "string",
+                    "minLength": 88,
+                    "maxLength": 88,
+                    "format": "byte",
+                    "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                  }
+                },
+                "required": [
+                  "machine",
+                  "at",
+                  "signature"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pass": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{43}$",
+                      "description": "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open"
+                    }
+                  },
+                  "required": [
+                    "pass"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "not-listed",
+                        "not-signed",
+                        "needs-a-test"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate",
+                        "resting"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/feed/private/machine/turn": {
+      "post": {
+        "summary": "What the machine did since its last turn, answered with what it does next. Waits up to 20 seconds when there is nothing to do. The same turn sent again gets the same answer",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pass": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{43}$",
+                    "description": "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open"
+                  },
+                  "turn": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "tells": {
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "started"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            },
+                            "nonce": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question",
+                            "nonce"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "piece"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            },
+                            "piece": {
+                              "type": "string",
+                              "minLength": 364,
+                              "maxLength": 364,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question",
+                            "piece"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "written"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "refused"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "not-signed"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tell": {
+                              "type": "string",
+                              "enum": [
+                                "signed"
+                              ]
+                            },
+                            "question": {
+                              "type": "string",
+                              "minLength": 44,
+                              "maxLength": 44,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                              "description": "The question's fingerprint"
+                            },
+                            "attempt": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "statement": {
+                              "type": "object",
+                              "properties": {
+                                "question": {
+                                  "type": "string",
+                                  "minLength": 44,
+                                  "maxLength": 44,
+                                  "format": "byte",
+                                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                                },
+                                "answer": {
+                                  "type": "string",
+                                  "minLength": 44,
+                                  "maxLength": 44,
+                                  "format": "byte",
+                                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                                },
+                                "rest": {
+                                  "type": "string",
+                                  "minLength": 44,
+                                  "maxLength": 44,
+                                  "format": "byte",
+                                  "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                                }
+                              },
+                              "required": [
+                                "question",
+                                "answer",
+                                "rest"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "signature": {
+                              "type": "string",
+                              "minLength": 88,
+                              "maxLength": 88,
+                              "format": "byte",
+                              "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$"
+                            }
+                          },
+                          "required": [
+                            "tell",
+                            "question",
+                            "attempt",
+                            "statement",
+                            "signature"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pass",
+                  "turn",
+                  "tells"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "do": {
+                                "type": "string",
+                                "enum": [
+                                  "answer"
+                                ]
+                              },
+                              "question": {
+                                "type": "string",
+                                "minLength": 44,
+                                "maxLength": 44,
+                                "format": "byte",
+                                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                                "description": "The question's fingerprint"
+                              },
+                              "locked": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "do",
+                              "question",
+                              "locked"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "do": {
+                                "type": "string",
+                                "enum": [
+                                  "sign"
+                                ]
+                              },
+                              "question": {
+                                "type": "string",
+                                "minLength": 44,
+                                "maxLength": 44,
+                                "format": "byte",
+                                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                                "description": "The question's fingerprint"
+                              },
+                              "attempt": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "machines": {
+                                "type": "array",
+                                "prefixItems": [
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "description": "A machine's key, in hex"
+                                  },
+                                  {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "description": "A machine's key, in hex"
+                                  }
+                                ],
+                                "items": false,
+                                "minItems": 2,
+                                "maxItems": 2
+                              },
+                              "at": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "do",
+                              "question",
+                              "attempt",
+                              "machines",
+                              "at"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "do": {
+                                "type": "string",
+                                "enum": [
+                                  "stop"
+                                ]
+                              },
+                              "question": {
+                                "type": "string",
+                                "minLength": 44,
+                                "maxLength": 44,
+                                "format": "byte",
+                                "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
+                                "description": "The question's fingerprint"
+                              }
+                            },
+                            "required": [
+                              "do",
+                              "question"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "orders"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "body"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "pass"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "closed"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "turn"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "size"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "server"
+                      ],
+                      "description": "What went wrong, for the page"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "What to tell the reader"
+                    },
+                    "retryIn": {
+                      "description": "Seconds until it is worth trying again",
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -7,10 +7,12 @@ const signedBytes = (leaf: Bytes): Bytes => joinBytes(labelFor("signature"), lea
 
 export const signLeaf = (leaf: Bytes, machineKey: Bytes): Bytes => new Uint8Array(ed25519.sign(signedBytes(leaf), machineKey));
 
-export function isSignedBy(machine: string, leaf: Bytes, signature: Bytes): boolean {
+export function hasSigned(machine: string, words: Bytes, signature: Bytes): boolean {
   try {
-    return ed25519.verify(signature, signedBytes(leaf), machine, { zip215: false });
+    return ed25519.verify(signature, words, machine, { zip215: false });
   } catch {
     return false;
   }
 }
+
+export const isSignedBy = (machine: string, leaf: Bytes, signature: Bytes): boolean => hasSigned(machine, signedBytes(leaf), signature);

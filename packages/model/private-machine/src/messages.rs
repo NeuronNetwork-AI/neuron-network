@@ -17,6 +17,10 @@ pub enum Order {
     Stop {
         question: String,
     },
+    Join {
+        site: String,
+        at: u64,
+    },
 }
 
 #[derive(Serialize)]
@@ -52,6 +56,11 @@ pub enum Tell<'a> {
         question: &'a str,
         attempt: u32,
         statement: &'a Statement,
+        #[serde(with = "as_base64")]
+        signature: &'a [u8],
+    },
+    Joined {
+        at: u64,
         #[serde(with = "as_base64")]
         signature: &'a [u8],
     },

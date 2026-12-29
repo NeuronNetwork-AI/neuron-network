@@ -1,5 +1,6 @@
 import { LARGEST_GROUP, SMALLEST_GROUP } from "../group.ts";
-import { isSignedBy, leafOf, pairOf } from "../receipt/index.ts";
+import { leafOf, pairOf } from "../receipt/receipt.ts";
+import { isSignedBy } from "../receipt/signature.ts";
 import type { Question } from "./case.ts";
 import { Case } from "./case.ts";
 import type { Start } from "./desk.ts";
@@ -74,7 +75,7 @@ export class PrivateRelay {
     if (!asked?.runs.has(machine)) return [];
     const stops = this.#stop(asked, [machine]);
     asked.leaveOut(machine);
-    return [...stops, { do: "mark-late", machine }, ...this.#findMachines(asked)];
+    return [...stops, { do: "mark-late", question, machine }, ...this.#findMachines(asked)];
   }
 
   cancel(question: string): Order[] {

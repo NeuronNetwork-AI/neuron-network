@@ -73,6 +73,10 @@ impl<'a, W: Write> Desk<'a, W> {
                 self.outbox
                     .tell(&Tell::signing(&question, attempt, &signed))
             }
+            Order::Join { site, at } => {
+                let signature = &self.machine.signer.join(&site, at);
+                self.outbox.tell(&Tell::Joined { at, signature })
+            }
             Order::Stop { question } => {
                 self.writing = self.writing.take().filter(|writing| writing.id != question);
                 Ok(())

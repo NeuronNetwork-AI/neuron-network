@@ -6,7 +6,7 @@ import { everyFeature } from "./features.ts";
 import type { WebParts } from "./features.ts";
 
 const SITE_ON_THIS_MACHINE = ["http://localhost:4173", "http://127.0.0.1:4173"];
-const POSTED_FROM_PAGES = new Set(["/rpc", "/feed/ask", "/feed/picks", "/feed/profile", "/feed/chat", "/feed/holder", "/feed/operators/link", "/feed/operators/mine", "/feed/operators/sign-in", "/feed/operators/sign-out"]);
+const POSTED_FROM_PAGES = new Set(["/rpc", "/feed/ask", "/feed/picks", "/feed/profile", "/feed/chat", "/feed/holder", "/feed/private/ask", "/feed/private/read", "/feed/private/stop", "/feed/operators/link", "/feed/operators/mine", "/feed/operators/sign-in", "/feed/operators/sign-out"]);
 const HEALTH = new Set(["/health", "/feed/health"]);
 const MAY_POST = { "Access-Control-Allow-Methods": "POST", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" };
 const HEALTH_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-cache" };

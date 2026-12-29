@@ -170,7 +170,7 @@ test("a stalled machine is marked late and replaced, and the other keeps what it
   asked.relay.written("q", found(NAMES[0]), NOW);
   const [slow, other, third] = [found(NAMES[1]), found(NAMES[0]), found(NAMES[2])];
 
-  assert.deepStrictEqual(asked.relay.late("q", slow), [{ do: "stop", question: "q", machines: [slow] }, { do: "mark-late", machine: slow }]);
+  assert.deepStrictEqual(asked.relay.late("q", slow), [{ do: "stop", question: "q", machines: [slow] }, { do: "mark-late", question: "q", machine: slow }]);
   assert.strictEqual(asked.relay.aheadOf("q"), 0);
   assert.deepStrictEqual(asked.relay.ready(slow), []);
   assert.deepStrictEqual(machinesAsked(asked.relay.ready(third)), [third]);
@@ -210,7 +210,7 @@ test("a signature that doesn't fit counts as no reply, and an old one is ignored
   asked.relay.written("q", found(NAMES[0]), NOW);
   asked.relay.written("q", found(NAMES[1]), NOW);
   const good = await saidBy(found(GROUP[0]), { answer: RIGHT });
-  assert.deepStrictEqual(await asked.sign(0, { ...good, machine: found(NAMES[1]) }), [{ do: "mark-late", machine: NAMES[1] }]);
+  assert.deepStrictEqual(await asked.sign(0, { ...good, machine: found(NAMES[1]) }), [{ do: "mark-late", question: "q", machine: NAMES[1] }]);
   assert.deepStrictEqual(await asked.sign(0, good), []);
   asked.relay.ready(found(NAMES[2]));
   asked.relay.written("q", found(NAMES[2]), NOW);

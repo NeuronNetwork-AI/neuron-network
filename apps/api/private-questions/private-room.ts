@@ -1,0 +1,135 @@
+import { fromBase64, PrivateRelay } from "../../../packages/private-question/relay/index.ts";
+import type { Join, LockedQuestion, WrongMark } from "../../../packages/private-question/relay/index.ts";
+import { AnswerBox } from "./answer-box.ts";
+import type { Reading } from "./answer-box.ts";
+import { Boxes } from "./boxes.ts";
+import { Courier } from "./courier.ts";
+import { Machines } from "./machines.ts";
+import { Owed } from "./owed.ts";
+import { PrivateRefusal } from "./refusals.ts";
+import type { FromMachine, ToMachine } from "./schemas.ts";
+
+const LARGEST_ANSWER = 16 * 1024 * 1024;
+const LONGEST_HOLD_MS = 20_000;
+const BETWEEN_PIECES_MS = 10_000;
+const SECOND_MS = 1000;
+
+export type PrivateRoomParts = { readonly listed: readonly string[]; readonly site: string; readonly mostBytes: number; readonly onWrong: (mark: WrongMark) => void };
+export type Turn = { readonly pass: string; readonly turn: number; readonly tells: readonly FromMachine[] };
+type Signing = Extract<FromMachine, { tell: "signed" }>;
+
+export class PrivateRoom {
+  readonly #relay: PrivateRelay;
+  readonly #boxes: Boxes;
+  readonly #owed = new Owed();
+  readonly #machines: Machines;
+  readonly #courier: Courier;
+
+  constructor({ listed, site, mostBytes, onWrong }: PrivateRoomParts) {
+    this.#relay = new PrivateRelay(mostBytes);
+    this.#boxes = new Boxes(mostBytes);
+    this.#machines = new Machines({ listed, site });
+    this.#courier = new Courier({ relay: this.#relay, boxes: this.#boxes, machines: this.#machines, owed: this.#owed, onWrong });
+  }
+
+  get machines(): number {
+    return this.#machines.count;
+  }
+
+  ask(key: string, locked: LockedQuestion): void {
+    const question = locked.fingerprint;
+    const [kept, known] = [this.#boxes.withKey(key), this.#boxes.about(question)];
+    if (kept !== undefined && kept === known) return;
+    if (kept !== undefined || known !== undefined) throw new PrivateRefusal("asked");
+    this.#boxes.makeRoom();
+    if (this.#boxes.isFull) throw new PrivateRefusal("full");
+    const group = locked.openings.map(({ machine }) => machine);
+    if (!this.#machines.areListed(group)) throw new PrivateRefusal("group");
+    const text = JSON.stringify(locked);
+    this.#boxes.open(new AnswerBox({ key, question, locked: text, now: Date.now() }));
+    this.#courier.follow(this.#relay.ask({ id: question, group, bytes: text.length }));
+  }
+
+  async read(key: string, from: number): Promise<Reading & { ahead: number | null }> {
+    const box = this.#boxOf(key);
+    box.readAt = Date.now();
+    const reading = await box.read(from, LONGEST_HOLD_MS);
+    return { ...reading, ahead: this.#relay.aheadOf(box.question) };
+  }
+
+  stop(key: string): void {
+    this.#drop(this.#boxOf(key));
+  }
+
+  join(join: Join): string {
+    const now = Date.now();
+    this.#machines.check(join, now);
+    this.#courier.leave(join.machine);
+    const { pass } = this.#machines.open(join.machine, now);
+    this.#courier.free(join.machine);
+    return pass;
+  }
+
+  async exchange({ pass, turn, tells }: Turn): Promise<ToMachine[]> {
+    const session = this.#machines.withPass(pass);
+    session.heardAt = Date.now();
+    return session.onTurn(turn, async () => {
+      for (const tell of tells) await this.#hear(session.machine, tell);
+      return session.nextOrders(this.#owed.owesAny(session.machine) ? 0 : LONGEST_HOLD_MS);
+    });
+  }
+
+  sweep(): void {
+    const now = Date.now();
+    for (const { machine, question } of this.#owed.overdue(now)) this.#late(machine, question);
+    for (const machine of this.#machines.silent(now)) this.#courier.leave(machine);
+    for (const box of this.#boxes.outOfTime(now)) this.#drop(box);
+  }
+
+  async #hear(machine: string, tell: FromMachine): Promise<void> {
+    const { question } = tell;
+    const owes = this.#owed.whatOwes({ machine, question });
+    if (owes === null) return;
+    if (tell.tell === "started" && owes === "start") return this.#pass(machine, question, { tell: "started", machine, nonce: tell.nonce });
+    if (tell.tell === "piece" && owes === "piece") return this.#pass(machine, question, { tell: "piece", machine, piece: tell.piece });
+    if (tell.tell === "written" && owes === "piece") return this.#ended(machine, question, "written");
+    if (tell.tell === "refused" && owes !== "signature") return this.#ended(machine, question, "refused");
+    if (tell.tell === "signed" && owes === "signature") return this.#signed(machine, tell);
+    this.#late(machine, question);
+  }
+
+  #pass(machine: string, question: string, told: Parameters<Boxes["tell"]>[1]): void {
+    const written = this.#boxes.about(question)?.bytes ?? 0;
+    if (written > LARGEST_ANSWER) return this.#late(machine, question);
+    this.#owed.expect({ machine, question }, "piece", Date.now() + BETWEEN_PIECES_MS);
+    this.#boxes.tell(question, told);
+  }
+
+  #ended(machine: string, question: string, how: "written" | "refused"): void {
+    this.#owed.settle({ machine, question });
+    this.#courier.follow(this.#relay[how](question, machine, Math.floor(Date.now() / SECOND_MS)));
+    this.#courier.free(machine);
+  }
+
+  async #signed(machine: string, { question, attempt, statement, signature }: Signing): Promise<void> {
+    this.#owed.settle({ machine, question });
+    const words = { question: fromBase64(statement.question), answer: fromBase64(statement.answer), rest: fromBase64(statement.rest) };
+    this.#courier.follow(await this.#relay.signed({ question, attempt, signed: { machine, statement: words, signature: fromBase64(signature) } }));
+  }
+
+  #late(machine: string, question: string): void {
+    this.#owed.settle({ machine, question });
+    this.#courier.follow(this.#relay.late(question, machine));
+  }
+
+  #boxOf(key: string): AnswerBox {
+    const box = this.#boxes.withKey(key);
+    if (box === undefined) throw new PrivateRefusal("box");
+    return box;
+  }
+
+  #drop(box: AnswerBox): void {
+    this.#courier.follow(this.#relay.cancel(box.question));
+    this.#boxes.forget(box);
+  }
+}

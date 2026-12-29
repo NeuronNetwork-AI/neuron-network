@@ -331,6 +331,16 @@ The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new o
 - Switched off, `/sync` answers 404. Operators' nodes wait and try again, and machines that write answers can't fetch the chain's files.
 - `TERMINAL_OPERATORS_ODD_AFTER` (3) is how many times a listed operator may stand alone about a block before it leaves the list. `TERMINAL_OPERATORS_MAX_MB` (1,024) is where the log stops taking reports.
 
+### Private questions
+
+Not for real people yet: [what has to be done first](../../../packages/private-question/README.md#what-was-decided-2026-12-29). To try it on a copy of the server that nobody else uses:
+
+1. Start eight machines or more ([how](../private-questions/README.md#run-a-machine)). Each prints its key, and tries again every 10 seconds until it is listed.
+2. Set `PRIVATE_MACHINES` to the keys, with commas between them, and `SITE_URL` to the address the machines join. A key lasts as long as its machine runs, so keep the machines on.
+3. `privateMachines` in `/feed/health` counts the ones that are here.
+
+To close it again, unset `PRIVATE_MACHINES`. Questions that are waiting are forgotten.
+
 ### Post-quantum keys
 
 `POST_QUANTUM_KEYS=1`. The story and its voices then sign with two keys each, and the chain checks both. **It can't be undone.**

@@ -114,6 +114,17 @@ fn the_receipt_and_its_signature_are_the_ones_the_device_works_out() {
     );
 }
 
+#[test]
+fn a_machine_joins_a_site_with_the_signature_the_server_checks() {
+    let exchange = exchange();
+    let signer = Signer::from_secret(&secret(&exchange, "signerSecret"));
+    let join = &exchange["join"];
+
+    let signature = signer.join(text(join, "site"), join["at"].as_u64().unwrap());
+
+    assert_eq!(hex::encode(signature), text(join, "signature"));
+}
+
 fn with_first_letter_changed(value: &Value) -> Value {
     let (first, rest) = value.as_str().unwrap().split_at(1);
     json!(format!("{}{rest}", if first == "A" { "B" } else { "A" }))

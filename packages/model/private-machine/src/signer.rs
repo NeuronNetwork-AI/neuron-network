@@ -4,6 +4,7 @@ use crate::{
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 
+const JOIN_LABEL: &[u8] = b"neuron-private-machine-v1 join";
 const CLOCKS_APART_SECONDS: u64 = 60;
 
 pub struct Signer {
@@ -42,6 +43,11 @@ impl Signer {
 
     pub fn machine(&self) -> String {
         hex::encode(self.key.verifying_key().to_bytes())
+    }
+
+    pub fn join(&self, site: &str, at: u64) -> [u8; 64] {
+        let signed = [JOIN_LABEL, &at.to_le_bytes(), site.as_bytes()].concat();
+        self.key.sign(&signed).to_bytes()
     }
 
     pub fn sign(

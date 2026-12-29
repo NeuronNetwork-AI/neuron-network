@@ -1,0 +1,50 @@
+# Private questions
+
+Passes locked questions to sealed machines and their locked answers back, and can read neither ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **It is off, and no page uses it.** It opens only when `PRIVATE_MACHINES` lists the machines, and no real person's question may go through it before the conditions in [the lock's README](../../../packages/private-question/README.md#what-was-decided-2026-12-29) are met.
+
+Which machine answers what, and what happens when two answers differ, is decided by the [relay](../../../packages/private-question/pair/README.md). This folder carries its orders out.
+
+| Address | For |
+|---|---|
+| `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up |
+| `/feed/private/read` | What has come in for that key since the last read |
+| `/feed/private/stop` | Stops the question and forgets it |
+| `/feed/private/machine/join` | A machine says it is here, and gets a pass |
+| `/feed/private/machine/turn` | What the machine did, answered with what to do next |
+
+## What it sees and keeps
+
+- That a question arrived, for which group of machines, which two answered, and the locked bytes in their fixed sizes. Never a word, a wallet or an account.
+- Everything is in memory. A finished answer is kept for an hour, and so is a question nobody comes back for. A restart forgets both, and the device asks again.
+- The one thing written to disk is `private-marks.jsonl`: the three signatures that prove a machine wrong. They hold salted fingerprints, not words.
+- The log and `/health` say how many machines are here, never how many questions there are.
+
+## What may surprise you
+
+- **Reads and turns wait.** When there is nothing new, the answer comes after up to 20 seconds. That is what lets a page or a machine hear at once without asking all the time.
+- **A turn sent again gets the same answer.** So a machine whose connection broke sends its last turn again, and nothing is lost or counted twice.
+- **A machine proves who it is by signing the site's address and the time.** `SITE_URL` has to be the address machines are told to join. A signature works once, for one site, within a minute.
+- **A machine is late** when it hasn't started within 30 seconds, sends no piece for 10, doesn't sign within 10, or sends something it wasn't asked for. Another takes its place, and it can join again after a minute.
+- **A machine whose answer differed from its partner's gets no more questions** until the server starts again. The test that would let it back in isn't built.
+- Reading costs none of the calls a visitor is allowed, because only somebody who asked has the key. A wrong key does.
+
+## Run a machine
+
+```bash
+cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-private-machine
+node packages/private-question/machine-link/run.ts https://your-site \
+  packages/model/target/release/neuron-private-machine MODEL.nllm --chat FOLDER
+```
+
+It prints the machine's key and joins, or tries again every 10 seconds until it is listed. The keys are new at every start, so the list in `PRIVATE_MACHINES` only suits a trial. Real machines will be read from the list on Solana (#113).
+
+## Still to do
+
+- Anonymous tokens (#132). Until then only the limit by address stops one visitor from filling the line.
+- The way in through independent forwarders, so this server doesn't see the asker's address. It sees one today, as it does for every request.
+- Reading the approved machines from Solana (#113), and the test for a machine that was wrong (#108).
+
+## Must not
+
+- Say a question's number, key or size in a log.
+- Decide which machine is right. The signatures do.

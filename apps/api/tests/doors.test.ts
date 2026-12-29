@@ -10,6 +10,7 @@ const SOURCE = /\.(cjs|mjs|js|cts|mts|ts|tsx)$/;
 const AROUND = new Set(["tests", "scripts", "deploy"]);
 const SHARED = new Set(["contract", "http", "signatures", "moderation", "append-log"]);
 const PACKAGES = ["packages/lane-client/", "packages/model-client/"];
+const PACKAGE_DOORS = new Set(["packages/private-question/relay/index.ts"]);
 const SKIPPED = new Set(["node_modules", "target", ".git", "dist", "weights"]);
 const GAP = String.raw`(?:\s|\/\*[^*]*\*\/)*`;
 const LOADS = new RegExp(String.raw`(?:\b(?:require|require\.resolve|import)${GAP}\(${GAP}|\bfrom${GAP}|\bimport${GAP})["'\x60](\.\.?\/[^"'\x60]+)["'\x60]`, "g");
@@ -26,6 +27,7 @@ const isDoor = (target: string, feature: string) => target === `${HOME}/${featur
 
 const isServerCode = (file: string) => file.startsWith(`${HOME}/`) && !file.includes("/tests/");
 const reachesPastStandIns = (file: string, target: string) => isServerCode(file) && PACKAGES.some((p) => `${target}/`.startsWith(p)) && !Object.hasOwn(REPLACED, target);
+const isInAPackage = (target: string) => PACKAGE_DOORS.has(target) || PACKAGES.some((p) => target.startsWith(p));
 const isTestHelper = (file: string, target: string) => file.includes("/tests/") && target.startsWith("tests/shared/");
 
 function brokenLoads(file: string, source: string): string[] {
@@ -35,7 +37,7 @@ function brokenLoads(file: string, source: string): string[] {
     const target = path.posix.join(path.posix.dirname(file), loaded);
     const to = loadedFeature(target);
     if (to && to !== from && !isDoor(target, to)) broken.push(`${file} loads ${target}: load the index file of ${HOME}/${to}`);
-    if (from && !isTest(file) && to === null && !isTestHelper(file, target) && !PACKAGES.some((p) => target.startsWith(p))) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
+    if (from && !isTest(file) && to === null && !isTestHelper(file, target) && !isInAPackage(target)) broken.push(`${file} loads ${target}: a feature loads only its own files, other doors and packages`);
     if (reachesPastStandIns(file, target)) broken.push(`${file} loads ${target}: the server's tests have a stand-in only for ${Object.keys(REPLACED).join(" and ")}`);
     if (from && SHARED.has(from) && to && to !== from && !SHARED.has(to)) broken.push(`${file} loads ${target}: shared code knows no feature`);
   }

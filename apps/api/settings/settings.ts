@@ -7,6 +7,8 @@ import { laneAndLending } from "./lane.ts";
 import type { LendingSettings } from "./lane.ts";
 import { Options } from "./options.ts";
 import type { Env } from "./options.ts";
+import type { PrivateSettings } from "../private-questions/index.ts";
+import { privateOf } from "./private.ts";
 import { modelOf, storyOf } from "./story.ts";
 import type { StorySettings } from "./story.ts";
 import { webOf } from "./web.ts";
@@ -30,6 +32,7 @@ export type Settings = {
   reports: { maxBytes: number; oddAfter: number };
   gate: { env: Env; mint: string; priceUrl: string };
   lending: LendingSettings | null;
+  privateQuestions: PrivateSettings | null;
   site: string;
 };
 
@@ -71,6 +74,7 @@ export function settingsFrom(argv: readonly string[], env: Env): Settings {
     reports,
     gate: { env: options.named(GATE_VARIABLES), mint: options.variable("HOLDERS_MINT") ?? NEURON_MINT, priceUrl: options.variable("HOLDERS_PRICE_URL") ?? PRICE_URL },
     lending,
+    privateQuestions: privateOf(options),
     site,
   };
 }

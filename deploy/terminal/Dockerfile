@@ -64,6 +64,7 @@ COPY LICENSES LICENSES
 COPY apps/api/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
 COPY apps/api apps/api
 COPY packages/model-client packages/model-client
+COPY packages/private-question packages/private-question
 COPY packages/model/scripts packages/model/scripts
 RUN mkdir deploy llm \
  && ln -s api apps/terminal \

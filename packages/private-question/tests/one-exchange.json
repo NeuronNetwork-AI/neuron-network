@@ -68,5 +68,10 @@
       "rest": "kx88XqVvsGJ+OJdOKxeb/n/PSq5EhiDiY5OexJ0dszM="
     },
     "signature": "00804d07710482488149a5984ca98e3e85fc80d10cecaa83070a075b4fc3260c46f4c151deafa24355dbcdd0005b2e1b41daa826e3b791f97538858fde2b0e00"
+  },
+  "join": {
+    "site": "https://neuronnetwork.dev",
+    "at": 1800000000,
+    "signature": "3bf655434e29850f3761a21290dc7eb4e8c50a808a991b5cc8ed62ceac75a3b8e2e0b18f73a4979a77a92f5cef8f1cf3b2ccec21fc6a3bc3c32502f5aa53d004"
   }
 }
