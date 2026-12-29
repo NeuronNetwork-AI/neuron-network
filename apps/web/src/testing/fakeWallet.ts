@@ -8,7 +8,7 @@ type FakeWalletOptions = {
   readonly name?: string;
   readonly icon?: string;
   readonly refuses?: boolean;
-  readonly signs?: (message: Uint8Array) => Uint8Array;
+  readonly signs?: (message: Uint8Array) => Uint8Array | Promise<Uint8Array>;
   readonly signIn?: SignIn;
 };
 
@@ -32,7 +32,7 @@ export function fakeWallet(options: FakeWalletOptions = {}): FakeWallet {
       },
       "solana:signMessage": {
         signMessage: async ({ message }) => [
-          { signedMessage: signs(message), signature: new Uint8Array([9, 8, 7]) },
+          { signedMessage: await signs(message), signature: new Uint8Array([9, 8, 7]) },
         ],
       },
       ...(signIn && { "solana:signIn": { signIn } }),

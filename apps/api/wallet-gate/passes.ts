@@ -75,6 +75,11 @@ export class Passes {
     return { pass, wallet, until };
   }
 
+  endAllOf(wallet: string): void {
+    for (const [hash, held] of this.#byHash) if (held.wallet === wallet) this.#byHash.delete(hash);
+    this.#save();
+  }
+
   #makeRoomFor(wallet: string): void {
     const own = [...this.#byHash].filter(([, held]) => held.wallet === wallet).map(([hash]) => hash);
     const over = own.length - this.#limits.perWallet + 1;

@@ -13,7 +13,7 @@ import type { Model } from "../models/model.ts";
 import { dollars } from "../words.ts";
 import { postHolder } from "./holderAnswer.ts";
 import { listWallets } from "./listWallets.ts";
-import type { Pass } from "./pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 import { inWindow, readPass, renderWallet, say, settlePass } from "./passes.ts";
 
 const APPROVE = "Approve the message in your wallet. Signing it is free and moves no funds.";

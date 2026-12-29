@@ -1,5 +1,6 @@
 import type { Keypair } from "@solana/web3.js";
 import { newWords, type WordsToSign, wordsToSign } from "../../signatures/index.ts";
+import { WalletSignIn } from "../../wallet-gate/index.ts";
 import { isAddress } from "./address.ts";
 import { signedGate } from "./gate.ts";
 import { machineRows } from "./machines.ts";
@@ -7,6 +8,7 @@ import type { Machine } from "./machines.ts";
 import { readInvited, readLinks, readRequests, readStanding, wordsOf } from "./node-files.ts";
 
 const WALLET_MAX_AGE_MS = 60_000;
+const SEE_MACHINES = "See my machines. This shows that the wallet is yours. Signing costs nothing and moves no funds.";
 
 export const linkStatement = (machine: string): string => `Link machine ${machine} to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.`;
 
@@ -19,17 +21,20 @@ export type LendingParts = {
   site: string;
   chain: () => string;
   key: Keypair;
+  passesFile?: string | null;
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
   now?: () => number;
   log?: (line: string) => void;
 };
 
 export class Lending {
+  readonly signIns: WalletSignIn;
   readonly #parts: Required<LendingParts>;
   #lastAt = 0;
 
-  constructor({ first = [], fetch = globalThis.fetch, now = Date.now, log = () => {}, ...parts }: LendingParts) {
-    this.#parts = { first, fetch, now, log, ...parts };
+  constructor({ first = [], passesFile = null, fetch = globalThis.fetch, now = Date.now, log = () => {}, ...parts }: LendingParts) {
+    this.#parts = { first, passesFile, fetch, now, log, ...parts };
+    this.signIns = new WalletSignIn({ site: parts.site, chain: parts.chain, statement: SEE_MACHINES, file: passesFile, now, log });
   }
 
   linkedWallets(): string[] {

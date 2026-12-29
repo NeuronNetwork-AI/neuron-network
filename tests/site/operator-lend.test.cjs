@@ -8,6 +8,7 @@ const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";
 const machine = (over = {}) => ({ key: MACHINE, status: "trial", written: 12, wrong: 1, ...over });
 const wallet = (address, sign = async () => new Uint8Array([9, 8, 7])) => ({ address, sign });
 const machines = (...rows) => () => reply(200, { machines: rows });
+const signIn = (body) => reply(200, body.wallet ? { sign: `sign in ${body.wallet}` } : { pass: body.message.replace("sign in", "pass of") });
 const prepared = () => reply(200, { sign: "the words", signIn: { uri: "https://neuronnetwork.dev" } });
 
 async function opened({ connected = wallet("WalletA"), mine = machines(), link = prepared, walletScriptLate = false } = {}) {
@@ -17,7 +18,11 @@ async function opened({ connected = wallet("WalletA"), mine = machines(), link =
     html: "operators/index.html",
     scripts: ["operators/lend.js"],
     url: "https://neuronnetwork.dev/operators/",
-    fetch: (url) => (url.startsWith("/feed/operators/mine") ? mine(url) : link(url)),
+    fetch: (url, { body }) => {
+      const posted = JSON.parse(body);
+      if (url.endsWith("/sign-in")) return signIn(posted);
+      return url.endsWith("/mine") ? mine(posted.pass) : link(url);
+    },
     globals: { NeuronWallet: walletScriptLate ? undefined : NeuronWallet },
   });
   await page.settle();
@@ -85,7 +90,7 @@ test("machines already shown stay when a later look fails", async () => {
 });
 
 test("another wallet whose machines don't load isn't shown the first wallet's", async () => {
-  const page = await opened({ mine: (url) => (url.endsWith("WalletA") ? reply(200, { machines: [machine()] }) : reply(503, {})) });
+  const page = await opened({ mine: (pass) => (pass === "pass of WalletA" ? reply(200, { machines: [machine()] }) : reply(503, {})) });
 
   await page.switchTo(wallet("WalletB"));
 
@@ -96,7 +101,7 @@ const lateList = "lend.js shows whichever list arrives last, even when it is for
 test("a slow list for the wallet before doesn't replace the connected wallet's", failsUntilFixed(lateList, async () => {
   let answerFirst;
   const first = new Promise((resolve) => (answerFirst = resolve));
-  const page = await opened({ mine: (url) => (url.endsWith("WalletA") ? first : reply(200, { machines: [machine({ written: 200 })] })) });
+  const page = await opened({ mine: (pass) => (pass === "pass of WalletA" ? first : reply(200, { machines: [machine({ written: 200 })] })) });
   await page.switchTo(wallet("WalletB"));
 
   answerFirst(reply(200, { machines: [machine({ written: 7 })] }));
@@ -116,12 +121,14 @@ test("a signed link shows the command with the site, the signed words and the si
 
   await page.linkMachine(`  ${MACHINE}  `);
 
-  assert.equal(page.requests.at(-1).url, `/feed/operators/link?wallet=WalletA&machine=${MACHINE}`);
+  assert.equal(page.requests.at(-1).url, "/feed/operators/link");
+  assert.equal(page.requests.some(({ url }) => url.includes("WalletA")), false);
   assert.equal(page.$("[data-link-cmd-text]").textContent, 'neuron-node link --to https://neuronnetwork.dev --data-dir "<the folder you gave --data-dir>" --words dGhlIHdvcmRz --signature CQgH');
   assert.equal(page.$("[data-link-cmd]").hidden, false);
 });
 
-const refused = async () => {
+const refused = async (message) => {
+  if (new TextDecoder().decode(message) !== "the words") return new Uint8Array([1]);
   throw new Error("User rejected the request");
 };
 const notLinked = [

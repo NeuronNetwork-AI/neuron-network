@@ -2,23 +2,24 @@ import { newWords, readWords, verifySignature, type WalletWords, walletBytes, WO
 import { HolderError } from "./holder-error.ts";
 import { type Limits, MINUTE_MS } from "./limits.ts";
 
-export const SIGN_IN = "Sign in as a NEURON holder. This shows that the wallet is yours. Signing costs nothing and moves no funds.";
 const CLIENT_WINDOW_MS = 10 * MINUTE_MS;
 
 export type SignedMessage = { message?: unknown; signature?: unknown };
-type SignInsOptions = { site: string; chain: () => string; now: () => number; limits: Limits };
+type SignInsOptions = { site: string; statement: string; chain: () => string; now: () => number; limits: Limits };
 
 export class SignIns {
   readonly used = new Map<string, number>();
   readonly byClient = new Map<string, number[]>();
   #site: string;
+  #statement: string;
   #chain: () => string;
   #now: () => number;
   #limits: Limits;
   #since: number;
 
-  constructor({ site, chain, now, limits }: SignInsOptions) {
+  constructor({ site, statement, chain, now, limits }: SignInsOptions) {
     this.#site = site;
+    this.#statement = statement;
     this.#chain = chain;
     this.#now = now;
     this.#limits = limits;
@@ -27,7 +28,7 @@ export class SignIns {
 
   wordsFor(wallet: unknown): WordsToSign {
     if (typeof wallet !== "string" || !walletBytes(wallet)) throw new HolderError("wallet", 400, "That isn't a Solana wallet address.");
-    return wordsToSign(newWords({ site: this.#site, wallet, statement: SIGN_IN, chain: this.#chain(), now: this.#now() }));
+    return wordsToSign(newWords({ site: this.#site, wallet, statement: this.#statement, chain: this.#chain(), now: this.#now() }));
   }
 
   walletThatSigned({ message, signature }: SignedMessage, client: string): string {
@@ -42,7 +43,7 @@ export class SignIns {
 
   #checkIsOurs({ site, statement, chain }: WalletWords): void {
     if (site !== this.#site) throw new HolderError("site", 400, "That sign-in was made for another site. Try again.");
-    if (statement !== SIGN_IN) throw new HolderError("action", 400, "Those words were signed for something else. Try again.");
+    if (statement !== this.#statement) throw new HolderError("action", 400, "Those words were signed for something else. Try again.");
     if (chain !== this.#chain()) throw new HolderError("chain", 400, "That sign-in was made for another chain. Try again.");
   }
 

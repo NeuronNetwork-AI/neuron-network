@@ -24,7 +24,7 @@ const EVERYTHING_OPEN: WebParts = {
     startedAt: 0,
     lastAsked: null,
     reports: { file: "", take: unused, list: unused, pending: unused },
-    lending: { prepareLink: unused, mine: unused },
+    lending: { prepareLink: unused, mine: unused, signIns: { prepare: unused, signIn: unused, walletOf: unused, signOut: unused } },
   },
   story: { files: { asks: null, story: null, pages: null }, asks: { prepare: unused, submit: unused }, feed: { follow: unused, keepOpen: () => {} }, hello: unused },
   profile: { file: null, site: "", profiles: { prepare: unused, submit: unused, get: unused, page: unused, card: unused } },

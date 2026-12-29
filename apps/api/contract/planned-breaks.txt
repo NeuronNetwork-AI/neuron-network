@@ -1,7 +1,5 @@
 in API POST /feed/holder added the new `action` enum value to the `error` response property for the response status `400`
 in API POST /feed/holder added the new `site` enum value to the `error` response property for the response status `400`
-in API GET /feed/operators/link added the required property `sign` to the response with the `200` status
-in API GET /feed/operators/link added the required property `signIn` to the response with the `200` status
-in API GET /feed/operators/link removed the required property `at` from the response with the `200` status
-in API GET /feed/operators/link removed the required property `message` from the response with the `200` status
 in API POST /feed/holder added `subschema #1: The words to sign` to the response body `anyOf` list for the response status `200`
+in API GET /feed/operators/link API removed without deprecation
+in API GET /feed/operators/mine API removed without deprecation

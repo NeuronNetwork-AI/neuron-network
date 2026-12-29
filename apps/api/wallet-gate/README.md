@@ -13,6 +13,7 @@ The page readers see is [apps/site/terminal](../../site/terminal). The rule and 
 - While Solana can't be reached, an unknown balance isn't a low one, and nobody new gets in. A passing wallet that is followed live keeps its access for as long as that lasts. Any other keeps it for an hour after its balance was due to be read again.
 - An older block's balance never replaces a newer one. That settles two providers that disagree.
 - A wallet that holds none is answered 200 with `none`, not 403, because a browser writes a 403 into its console as an error.
+- `WalletSignIn` is the same sign-in without the balance, for the Operators page: a wallet that holds nothing may see its own machines. It reads no balance and follows no wallet. Its passes are no use for the models, and the holders' passes are no use there.
 - Passes are kept by their hash, so the file opens nothing for whoever reads it.
 - `tests/fixtures/` holds files as an older version wrote them. The live server has such files, so every version must read them.
 

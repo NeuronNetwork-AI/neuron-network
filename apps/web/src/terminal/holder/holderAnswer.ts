@@ -3,8 +3,8 @@ import { isRecord } from "../../server/records.ts";
 import { parseWords } from "../../wallet/wordsToSign.ts";
 import type { WordsToSign } from "../../wallet/wordsToSign.ts";
 import { textOr } from "../conversation/reply.ts";
-import { passFrom } from "./pass.ts";
-import type { Pass } from "./pass.ts";
+import { passFrom } from "../../wallet/pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 
 const UNREACHABLE = "The terminal can't be reached. Check your connection and try again.";
 const NOT_OPEN = "Signing in isn't open right now.";

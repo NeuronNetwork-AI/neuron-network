@@ -15,12 +15,15 @@ import type { OperatorsParts } from "../index.ts";
 import { REFUSALS } from "../reports/refusals.ts";
 import { OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
 import { WordsToSign } from "../../signatures/index.ts";
+import { passOf } from "./fixtures/signed-in.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const WRITTEN_BEFORE = path.join(import.meta.dirname, "fixtures/written-by-the-first-version.jsonl");
 const BLOCK = { blockhash: Keypair.generate().publicKey.toBase58(), stateRoot: "ab".repeat(32) };
 const address = () => Keypair.generate().publicKey.toBase58();
-const [WALLET, WRITING, SHARED, LINKED, ASKED] = [address(), address(), address(), address(), address()];
+const LENDER = Keypair.generate();
+const WALLET = LENDER.publicKey.toBase58();
+const [WRITING, SHARED, LINKED, ASKED] = [address(), address(), address(), address()];
 const KEPT_BY_THE_NODE = {
   "lane-operators.json": { [WRITING]: { written: 120, late: 2, wrong: 1, behind: 0 } },
   "lane-invited.json": { keys: [SHARED, WRITING], at: 5 },
@@ -53,8 +56,8 @@ async function everythingOpen(t: TestContext): Promise<OperatorsParts> {
   return { allowed: () => true, nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: Date.now(), lastAsked: null, reports, lending };
 }
 
-async function asking(t: TestContext) {
-  const parts = await everythingOpen(t);
+async function asking(t: TestContext, given?: OperatorsParts) {
+  const parts = given ?? (await everythingOpen(t));
   const api = createApi({ features: [operatorsRoutes(parts)], log: () => {} });
   await api.ready();
   const url = await listening(t, (req, res) => api.answer(req, res));
@@ -86,11 +89,13 @@ test("contract and answers agree on a report that is taken, and on one that is r
 });
 
 test("contract and answers agree on where a machine stands, a link and a wallet's machines", async (t) => {
-  const ask = await asking(t);
+  const parts = await everythingOpen(t);
+  const ask = await asking(t, parts);
+  assert.ok(parts.lending);
 
   assert.equal(Status.parse(await ask(`/feed/operators/status?key=${ASKED}`)).state, "waiting");
-  assert.match(WordsToSign.parse(await ask(`/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`)).sign, new RegExp(LINKED));
-  assert.deepEqual(WalletMachines.parse(await ask(`/feed/operators/mine?wallet=${WALLET}`)).machines.map(({ status }) => status), ["working", "waiting for its card check"]);
+  assert.match(WordsToSign.parse(await ask("/feed/operators/link", { wallet: WALLET, machine: LINKED })).sign, new RegExp(LINKED));
+  assert.deepEqual(WalletMachines.parse(await ask("/feed/operators/mine", { pass: passOf(parts.lending, LENDER) })).machines.map(({ status }) => status), ["working", "waiting for its card check"]);
 });
 
 test("catalogue and contract hold the same refusals of a report, each under its own status", () => {
@@ -107,9 +112,7 @@ test("the contract lists every address that operators' programs and pages ask", 
     Object.entries(paths).flatMap(([at, methods]) => Object.keys(methods).map((method) => `${method} ${at}`)).sort(),
     [
       "get /feed/operators",
-      "get /feed/operators/link",
       "get /feed/operators/list",
-      "get /feed/operators/mine",
       "get /feed/operators/status",
       "get /sync",
       "get /sync/blocks",
@@ -118,6 +121,10 @@ test("the contract lists every address that operators' programs and pages ask", 
       "get /sync/genesis.json",
       "get /sync/snapshot/{slot}",
       "post /feed/operators",
+      "post /feed/operators/link",
+      "post /feed/operators/mine",
+      "post /feed/operators/sign-in",
+      "post /feed/operators/sign-out",
       "post /sync/work/answers",
       "post /sync/work/checked",
       "post /sync/work/invite",

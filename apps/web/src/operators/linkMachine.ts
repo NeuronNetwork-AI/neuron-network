@@ -35,10 +35,9 @@ function parseToSign(isOk: boolean, made: unknown): ToSign {
 }
 
 async function askForWords(server: Server, wallet: string, machine: string): Promise<ToSign> {
-  const query = `wallet=${encodeURIComponent(wallet)}&machine=${encodeURIComponent(machine)}`;
   try {
-    const call = { path: `/feed/operators/link?${query}`, timeoutMs: TIMEOUT_MS };
-    const response = await server.read(call);
+    const call = { path: "/feed/operators/link", timeoutMs: TIMEOUT_MS };
+    const response = await server.send(call, { wallet, machine });
     return parseToSign(response.ok, await response.json());
   } catch {
     return { kind: "not-linked", answer: NO_WORDS };

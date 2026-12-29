@@ -104,11 +104,15 @@ function reportsOf({ settings, chain }: Pick<Running, "settings" | "chain">): Re
   }
 }
 
+function besideState({ files }: Settings, name: string): string | null {
+  return files.state ? path.join(path.dirname(files.state), name) : null;
+}
+
 function lendingOf({ settings, chain }: Pick<Running, "settings" | "chain">, { access, holders }: WalletGate): Lending | null {
   if (!settings.lending) return null;
   if (!holders) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
   const { key, everyMs, first } = settings.lending;
-  const lending = new Lending({ dataDir: dataDirOf(settings.chain), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
+  const lending = new Lending({ dataDir: dataDirOf(settings.chain), passesFile: besideState(settings, "machine-passes.json"), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
   lending.keepTelling({ nodeUrl: () => chain.url, everyMs });
   return lending;
 }

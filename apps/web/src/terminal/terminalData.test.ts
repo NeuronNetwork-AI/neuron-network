@@ -3,7 +3,7 @@ import { parseChatEvent } from "./conversation/parseEvent.ts";
 import { added, changeTurn, NEW_CONVERSATION } from "./conversation/conversation.ts";
 import { newTurn, working } from "./conversation/turn.ts";
 import { recall } from "./composer/history.ts";
-import { usablePass } from "./holder/pass.ts";
+import { usablePass } from "../wallet/pass.ts";
 import { parseRecents } from "./memory/recents.ts";
 import { parseTyped } from "./memory/typed.ts";
 

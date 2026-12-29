@@ -4,11 +4,13 @@ import { Keypair } from "@solana/web3.js";
 import { newWords, type WalletWords, wordsToSign } from "../../signatures/index.ts";
 import { CHAIN, MINUTE, newWallet, SITE, START, signatureOf } from "./holders-bench.ts";
 import { LIMITS } from "../limits.ts";
-import { SIGN_IN, SignIns } from "../sign-ins.ts";
+import { SignIns } from "../sign-ins.ts";
+
+const SIGN_IN = "Sign in as a NEURON holder.";
 
 function setup() {
   const clock = { t: START };
-  const opened = () => new SignIns({ site: SITE, chain: () => CHAIN, now: () => clock.t, limits: LIMITS });
+  const opened = () => new SignIns({ site: SITE, statement: SIGN_IN, chain: () => CHAIN, now: () => clock.t, limits: LIMITS });
   const keypair = Keypair.generate();
   const wallet = keypair.publicKey.toBase58();
   const signed = (message: string) => ({ message, signature: signatureOf(keypair, message) });

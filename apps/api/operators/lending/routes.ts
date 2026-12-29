@@ -1,53 +1,67 @@
 import type { FastifyRequest } from "fastify";
-import { typed } from "../../contract/index.ts";
+import { documented, typed } from "../../contract/index.ts";
 import type { Feature } from "../../contract/index.ts";
-import { clientOf } from "../../http/index.ts";
 import type { Allowed } from "../../http/index.ts";
-import { LinkAnswers, LinkAsked, MineAnswers, MineAsked, StatusAnswers, StatusAsked } from "../schemas.ts";
-import { READ_CALLS, TOO_MANY } from "../too-many.ts";
+import { refuseSignIn, type WalletSignIn } from "../../wallet-gate/index.ts";
+import { LinkAnswers, LinkPosted, MineAnswers, PassPosted, StatusAnswers, StatusAsked } from "../schemas.ts";
+import { READ_CALLS } from "../too-many.ts";
 import { isAddress } from "./address.ts";
 import type { Lending } from "./lending.ts";
 import { joinStatus } from "./machines.ts";
 import { wordsOf } from "./node-files.ts";
+import { signInRoutes } from "./sign-in-routes.ts";
+import { slowDown } from "./slow-down.ts";
 
 const NO_JOINING = { error: "lane", message: "This chain doesn't take requests to join." } as const;
 const NO_LENDING = { error: "lend", message: "Lending a graphics card isn't open here." } as const;
 const NOT_A_MACHINE = { error: "key", message: "That isn't a machine's address." } as const;
-const NOT_A_WALLET = { error: "wallet", message: "That isn't a Solana wallet address." } as const;
+const SIGN_IN_FIRST = { error: "sign-in", message: "Sign in with your wallet to see its machines." } as const;
 const CANT_LIST = { error: "read", message: "The machines couldn't be listed just now." } as const;
+const LENDING_PATHS = ["link", "mine", "sign-in", "sign-out"].map((name) => `/feed/operators/${name}`);
 
 export type LendingLists = { dataDir: string; first: string[]; chances: number };
-export type OpenLending = Pick<Lending, "prepareLink" | "mine">;
+export type OpenLending = Pick<Lending, "prepareLink" | "mine"> & { signIns: Pick<WalletSignIn, "prepare" | "signIn" | "walletOf" | "signOut"> };
 type LendingParts = { allowed: Allowed; lists: LendingLists | null; lending: OpenLending | null; log: (line: string) => void };
+export type OpenLendingParts = Pick<LendingParts, "allowed" | "log"> & { lending: OpenLending };
 
 const queryOf = ({ raw }: FastifyRequest): URLSearchParams => new URL(raw.url ?? "", "http://x").searchParams;
+const textIn = (value: unknown): string => (typeof value === "string" ? value : "");
 
-export function lendingRoutes({ allowed, lists, lending, log }: LendingParts): Feature {
+function joiningRoute({ allowed, lists, log }: LendingParts): Feature {
   return async (app) => {
-    typed(app).get("/feed/operators/status", { schema: { summary: "Whether a machine that asked to join is let in", querystring: StatusAsked, response: StatusAnswers } }, async (request, reply) => {
+    typed(app).get("/feed/operators/status", {
+      schema: { summary: "Whether a machine that asked to join is let in", querystring: StatusAsked, response: StatusAnswers },
+      onRequest: async (request, reply) => (lists ? slowDown(allowed, READ_CALLS)(request, reply) : reply.code(404).send(NO_JOINING)),
+    }, async (request, reply) => {
       if (!lists) return reply.code(404).send(NO_JOINING);
-      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
       const key = queryOf(request).get("key");
       if (!isAddress(key)) return reply.code(400).send(NOT_A_MACHINE);
       return { state: joinStatus({ ...lists, key, log }) };
     });
+  };
+}
 
-    typed(app).get("/feed/operators/link", { schema: { summary: "The words a wallet signs to link a machine to it", querystring: LinkAsked, response: LinkAnswers } }, async (request, reply) => {
-      if (!lending) return reply.code(404).send(NO_LENDING);
-      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
-      const asked = queryOf(request);
+function machineRoutes({ allowed, lending, log }: OpenLendingParts): Feature {
+  return async (app) => {
+    typed(app).post("/feed/operators/link", {
+      schema: { summary: "The words a wallet signs to link a machine to it", body: documented(LinkPosted), response: LinkAnswers },
+      onRequest: slowDown(allowed, READ_CALLS),
+      errorHandler: (error, _request, reply) => refuseSignIn(error, reply),
+    }, async ({ body }, reply) => {
       try {
-        return lending.prepareLink({ wallet: asked.get("wallet") ?? "", machine: asked.get("machine") ?? "" });
+        return lending.prepareLink({ wallet: textIn(body["wallet"]), machine: textIn(body["machine"]) });
       } catch (e) {
-        return reply.code(400).send({ error: "address", message: wordsOf(e) });
+        return reply.code(400).send({ error: "address" as const, message: wordsOf(e) });
       }
     });
 
-    typed(app).get("/feed/operators/mine", { schema: { summary: "A wallet's machines and where each stands", querystring: MineAsked, response: MineAnswers } }, async (request, reply) => {
-      if (!lending) return reply.code(404).send(NO_LENDING);
-      if (!allowed(clientOf(request.raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
-      const wallet = queryOf(request).get("wallet");
-      if (!isAddress(wallet)) return reply.code(400).send(NOT_A_WALLET);
+    typed(app).post("/feed/operators/mine", {
+      schema: { summary: "The machines of the wallet that signed in, and where each stands", body: documented(PassPosted), response: MineAnswers },
+      onRequest: slowDown(allowed, READ_CALLS),
+      errorHandler: (error, _request, reply) => refuseSignIn(error, reply),
+    }, async ({ body }, reply) => {
+      const wallet = lending.signIns.walletOf(body["pass"]);
+      if (!wallet) return reply.code(401).send(SIGN_IN_FIRST);
       try {
         return { machines: await lending.mine(wallet) };
       } catch (e) {
@@ -55,5 +69,18 @@ export function lendingRoutes({ allowed, lists, lending, log }: LendingParts): F
         return reply.code(500).send(CANT_LIST);
       }
     });
+  };
+}
+
+const closedRoutes: Feature = async (app) => {
+  for (const path of LENDING_PATHS) app.post(path, { schema: { hide: true }, onRequest: async (_request, reply) => reply.code(404).send(NO_LENDING) }, async () => NO_LENDING);
+};
+
+export function lendingRoutes(parts: LendingParts): Feature {
+  const { allowed, lending, log } = parts;
+  return async (app) => {
+    app.register(joiningRoute(parts));
+    app.register(lending ? machineRoutes({ allowed, lending, log }) : closedRoutes);
+    if (lending) app.register(signInRoutes({ allowed, lending, log }));
   };
 }

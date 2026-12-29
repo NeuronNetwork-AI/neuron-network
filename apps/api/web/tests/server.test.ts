@@ -17,7 +17,7 @@ const MODEL = "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU";
 const CHAIN = "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B";
 const OUR_PAGE = "http://localhost:4173";
 const ANY_METHOD = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-const ASKED_FIRST = ["/rpc", "/feed/ask", "/feed/picks", "/feed/profile", "/feed/chat", "/feed/holder"];
+const ASKED_FIRST = ["/rpc", "/feed/ask", "/feed/picks", "/feed/profile", "/feed/chat", "/feed/holder", "/feed/operators/link", "/feed/operators/mine", "/feed/operators/sign-in", "/feed/operators/sign-out"];
 
 const from = (name: string) => async (): Promise<object> => ({ from: name });
 const OPEN: Given = {
@@ -51,7 +51,7 @@ const REACHED: [name: string, call: Call][] = [
   ["chats", post("/feed/chat", { text: "hello" })],
   ["reports", post("/feed/operators")],
   ["models", get("/feed/models")],
-  ["lending", get("/feed/operators/link")],
+  ["lending", post("/feed/operators/link")],
 ];
 
 test("every feature answers at its own address", LIMIT, async (t) => {
@@ -67,7 +67,7 @@ const HANDED_ON = [
   { at: "/feed/models", error: "closed" },
   { method: "POST", at: "/feed/holder", error: "closed" },
   { at: "/feed/operators/list", error: "closed" },
-  { at: "/feed/operators/link", error: "lend" },
+  { method: "POST", at: "/feed/operators/link", error: "lend" },
   { at: "/sync/genesis.json", error: "closed" },
   { at: "/sync/upload/short", error: "closed" },
   { at: `/sync/upload/%34${MODEL.slice(1)}`, error: "closed" },

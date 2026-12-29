@@ -46,6 +46,22 @@
     return tr;
   }
 
+  const post = (path, body) => fetch(`${BASE}/feed/operators/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(10_000) });
+  const signed = async (wallet, text) => base64(await wallet.sign(new TextEncoder().encode(text)));
+
+  let signIn = { address: null, answer: null };
+  async function askForPass(me) {
+    const first = await post("sign-in", { wallet: me.address });
+    if (!first.ok) return first;
+    const { sign: message } = await first.json();
+    const second = await post("sign-in", { message, signature: await signed(me, message) });
+    return second.ok ? (await second.json()).pass : second;
+  }
+  function passOf(me) {
+    if (signIn.address !== me.address) signIn = { address: me.address, answer: askForPass(me) };
+    return signIn.answer;
+  }
+
   let shown = null;
   async function load() {
     const me = currentWallet();
@@ -58,7 +74,8 @@
     ui.form.hidden = false;
     let res;
     try {
-      res = await fetch(`${BASE}/feed/operators/mine?wallet=${encodeURIComponent(me.address)}`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
+      const pass = await passOf(me);
+      res = typeof pass === "string" ? await post("mine", { pass }) : pass;
     } catch {
       res = null;
     }
@@ -83,7 +100,7 @@
     if (!me) return "Connect your wallet first.";
     let made;
     try {
-      const res = await fetch(`${BASE}/feed/operators/link?wallet=${encodeURIComponent(me.address)}&machine=${encodeURIComponent(machine)}`, { cache: "no-store", signal: AbortSignal.timeout?.(10_000) });
+      const res = await post("link", { wallet: me.address, machine });
       made = await res.json();
       if (!res.ok) return made.message || "That machine can't be linked here.";
     } catch {
@@ -92,11 +109,11 @@
     say(ui.answer, "Approve the message in your wallet. Signing it is free and moves no funds.");
     let signature;
     try {
-      signature = await me.sign(new TextEncoder().encode(made.sign));
+      signature = await signed(me, made.sign);
     } catch {
       return "Nothing was linked, because the wallet didn't sign.";
     }
-    ui.cmdText.textContent = `neuron-node link --to ${made.signIn.uri} --data-dir "<the folder you gave --data-dir>" --words ${base64(new TextEncoder().encode(made.sign))} --signature ${base64(signature)}`;
+    ui.cmdText.textContent = `neuron-node link --to ${made.signIn.uri} --data-dir "<the folder you gave --data-dir>" --words ${base64(new TextEncoder().encode(made.sign))} --signature ${signature}`;
     ui.cmd.hidden = false;
     return "Signed. Now run this on the machine, within five minutes. The machine signs too, and the link counts only when both have.";
   }

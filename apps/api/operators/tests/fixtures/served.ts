@@ -8,7 +8,7 @@ import type { TestContext } from "node:test";
 import { createApi, logOf } from "../../../contract/index.ts";
 import { operatorsRoutes } from "../../index.ts";
 import type { OperatorsParts } from "../../index.ts";
-import { DownloadAnswers, LinkAnswers, ListAnswers, MineAnswers, ReportAnswers, StatusAnswers, WorkAnswers } from "../../schemas.ts";
+import { DownloadAnswers, LinkAnswers, ListAnswers, MachinesSignInAnswers, MineAnswers, ReportAnswers, SignOutAnswers, StatusAnswers, WorkAnswers } from "../../schemas.ts";
 
 type Ending = Pick<TestContext, "after">;
 type Answers = Record<number, { parse: (body: unknown) => unknown }>;
@@ -23,8 +23,10 @@ const ANSWERS: [method: string, at: RegExp, answers: unknown][] = [
   ["POST", /^\/feed\/operators$/, ReportAnswers],
   ["GET", /^\/feed\/operators\/list$/, ListAnswers],
   ["GET", /^\/feed\/operators\/status$/, StatusAnswers],
-  ["GET", /^\/feed\/operators\/link$/, LinkAnswers],
-  ["GET", /^\/feed\/operators\/mine$/, MineAnswers],
+  ["POST", /^\/feed\/operators\/link$/, LinkAnswers],
+  ["POST", /^\/feed\/operators\/mine$/, MineAnswers],
+  ["POST", /^\/feed\/operators\/sign-in$/, MachinesSignInAnswers],
+  ["POST", /^\/feed\/operators\/sign-out$/, SignOutAnswers],
   ["POST", /^\/sync\/work\//, WorkAnswers],
   ["GET", /^\/sync(\/|$)/, DownloadAnswers],
 ];

@@ -171,13 +171,24 @@ Someone who lends a card can link the machine to their wallet and be let in with
 - **Escaping.** A machine that is out, or whose wallet is blocked, can't be linked to another wallet. A machine the team listed before it linked stays the team's: taking it off the list is not undone by the gate.
 - **The team.** The team can take any machine off the list with `neuron-node invite --remove`. A machine it removed, or listed itself, is not let in again by the gate.
 - **An older `neuron-node write`.** It knows nothing of links. A paused machine's call is refused with the reason, `paused`, and the older program logs the reason and asks again every 30 seconds, so nothing hangs, and it writes again once its wallet passes.
-- **The Operators page** lists each linked machine of the connected wallet with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
+- **The Operators page** lists each linked machine of the wallet that [signed in](#signing-in-to-see-your-machines) with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
 - **The trial.** A linked machine is given a quarter of a full share of requests until it has 100 correct answers, then a full share.
 - **A wallet that keeps losing machines.** Wrong answers take out that one machine. Once three machines linked to a wallet are out, the wallet is blocked: none of its machines gets work (refused with `blocked`) and it can't link new ones. The team lets it lend again with `neuron-node invite --unblock WALLET`, which gives those machines their chances back.
 
+### Signing in to see your machines
+
+Which machines a wallet runs is told to that wallet alone. A wallet's address is public, so knowing it is not enough: the wallet signs [words](#the-words-a-wallet-signs) with the action `See my machines. This shows that the wallet is yours. Signing costs nothing and moves no funds.`
+
+- **One signature lasts a day,** for every tab of that browser. The page asks for it when the reader connects a wallet there. A wallet that comes back by itself is not asked: the page shows a button instead.
+- **It is a sign-in of its own.** The holders' sign-in turns away a wallet that holds too little, and the owner of a paused machine is exactly who needs to see why. Neither sign-in works in place of the other.
+- **Without a sign-in every answer is the same,** a 401 with the same words, for a wallet with machines, a wallet without and no wallet at all.
+- **The page keeps a pass, not a cookie.** The site sets no cookies, and another site can't make a browser send the pass. It is in the browser's `localStorage`. The server keeps only its hash, in `machine-passes.json`, so a restart signs nobody out and the file opens nothing.
+- **Disconnecting the wallet** on any page of the site ends all of that wallet's sign-ins, in other browsers too.
+- **No wallet's address is in a web address,** so it is in no access log. Linking a machine sends it in the body too.
+
 ## The words a wallet signs
 
-Linking a machine and signing in as a holder use one form, the text of [Sign In With Solana](https://github.com/phantom/sign-in-with-solana), always with these twelve lines:
+Linking a machine, signing in to see your machines and signing in as a holder use one form, the text of [Sign In With Solana](https://github.com/phantom/sign-in-with-solana), always with these twelve lines:
 
 ```
 neuronnetwork.dev wants you to sign in with your Solana account:

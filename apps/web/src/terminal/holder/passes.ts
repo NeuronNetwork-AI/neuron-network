@@ -1,7 +1,7 @@
 import type { Desk } from "../desk/Desk.ts";
 import { PASS_KEY } from "../memory/keys.ts";
-import { usablePass } from "./pass.ts";
-import type { Pass } from "./pass.ts";
+import { usablePass } from "../../wallet/pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 import type { WalletWindow } from "./walletWindow.ts";
 
 export const readPass = (desk: Desk) => usablePass(desk.tab.read(PASS_KEY), Date.now());

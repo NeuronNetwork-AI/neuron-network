@@ -13,6 +13,7 @@ import type { Price } from "./token-price.ts";
 import { type TestDay, testDayVerdict, type Verdict, whyTurnedAway } from "./verdict.ts";
 
 const NEURON_DECIMALS = 6;
+export const HOLDER_SIGN_IN = "Sign in as a NEURON holder. This shows that the wallet is yours. Signing costs nothing and moves no funds.";
 
 export type SignedIn = GivenPass & { minUsd: number | null };
 export type HoldersRule = { minUsd?: number; minFrom?: string | null };
@@ -77,7 +78,7 @@ export class Holders {
     this.#onWatch = onWatch;
     this.#onChange = onChange;
     const shared = { now, limits: this.#limits, log };
-    this.#signIns = new SignIns({ ...shared, site, chain: typeof chain === "function" ? chain : () => chain });
+    this.#signIns = new SignIns({ ...shared, site, statement: HOLDER_SIGN_IN, chain: typeof chain === "function" ? chain : () => chain });
     this.#firstSignIns = new FirstSignIns({ file: seenFile, most: seenMax, log });
     this.#passes = new Passes({ ...shared, file: passesFile });
     this.#locks = new Locks({ ...shared, file: locksFile });

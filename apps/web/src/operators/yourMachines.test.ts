@@ -2,7 +2,7 @@ import { expect, test } from "vite-plus/test";
 import { afterLook } from "./yourMachines.ts";
 
 const machine = { key: "Machine", status: "trial", written: 1, wrong: 0 };
-const shownForA = { shownFor: "WalletA", note: null, machines: [machine] };
+const shownForA = { shownFor: "WalletA", note: null, machines: [machine], asksToSignIn: false };
 
 test("another wallet whose machines don't load isn't shown the first wallet's", () => {
   const view = afterLook(shownForA, { kind: "failed", wallet: "WalletB" });

@@ -9,10 +9,13 @@ import { LastAsked, Lending } from "../../index.ts";
 import type { ShownMachines } from "../../reconnecting.ts";
 import { address, CALLER, COLLECTING, dataDirWith, served } from "../../tests/fixtures/served.ts";
 import type { Given } from "../../tests/fixtures/served.ts";
+import { passOf } from "../../tests/fixtures/signed-in.ts";
 import type { LendingParts } from "../lending.ts";
 
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
-const [WALLET, OTHER, WRITING, SHARED, LINKED, ASKED, GONE] = [address(), address(), address(), address(), address(), address(), address()];
+const LENDER = Keypair.generate();
+const WALLET = LENDER.publicKey.toBase58();
+const [OTHER, WRITING, SHARED, LINKED, ASKED, GONE] = [address(), address(), address(), address(), address(), address()];
 const SECONDS = Math.floor(Date.now() / 1000);
 const FORTNIGHT = 14 * 24 * 60 * 60;
 const KEPT_BY_THE_NODE = {
@@ -38,8 +41,11 @@ function lendingOn(dataDir: string, { ok = true, ...given }: Lent = {}): Lending
 
 async function lendingServer(t: TestContext, { files = KEPT_BY_THE_NODE, ok, ...parts }: LendingServer = {}) {
   const dataDir = dataDirWith(t, files);
-  const server = await served(t, { reports: COLLECTING, lists: { dataDir, first: [], chances: 3 }, lending: lendingOn(dataDir, { ok }), ...parts });
-  return { dataDir, ...server };
+  const lending = lendingOn(dataDir, { ok });
+  const server = await served(t, { reports: COLLECTING, lists: { dataDir, first: [], chances: 3 }, lending, ...parts });
+  const post = (name: string, body: object) => server.ask("POST", `/feed/operators/${name}`, { body: JSON.stringify(body) });
+  const mine = () => post("mine", { pass: passOf(lending, LENDER) });
+  return { dataDir, ...server, post, mine };
 }
 
 test("the list shows the machines that write from the files the node keeps, those with most answers first", async (t) => {
@@ -133,9 +139,9 @@ test("the first of two keys is the one asked about", async (t) => {
 });
 
 test("a wallet is given the words to sign, as text and as fields", async (t) => {
-  const { ask } = await lendingServer(t);
+  const { post } = await lendingServer(t);
 
-  const { status, body } = await ask("GET", `/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`);
+  const { status, body } = await post("link", { wallet: WALLET, machine: LINKED });
 
   assert.deepEqual([status, Object.keys(body)], [200, ["sign", "signIn"]]);
   assert.ok(Math.abs(Date.parse(body.signIn.issuedAt) - Date.now()) < 60_000);
@@ -143,35 +149,32 @@ test("a wallet is given the words to sign, as text and as fields", async (t) => 
   assert.ok(body.sign.includes(`\n\nLink machine ${LINKED} to my wallet. `));
 });
 
-for (const [what, query, message] of [
-  ["wallet", `?machine=${LINKED}`, "That isn't a Solana wallet address."],
-  ["machine", `?wallet=${WALLET}&machine=x`, "That isn't a machine's address."],
-]) {
+for (const [what, asked, message] of [
+  ["wallet", { machine: LINKED }, "That isn't a Solana wallet address."],
+  ["machine", { wallet: WALLET, machine: "x" }, "That isn't a machine's address."],
+] as const) {
   test(`words to sign without a real ${what} are refused`, async (t) => {
-    const { ask } = await lendingServer(t);
+    const { post } = await lendingServer(t);
 
-    const { status, body } = await ask("GET", `/feed/operators/link${query}`);
+    const { status, body } = await post("link", asked);
 
     assert.deepEqual([status, body], [400, { error: "address", message }]);
   });
 }
 
 test("a wallet sees its own machines and where each stands", async (t) => {
-  const { ask, costs } = await lendingServer(t);
+  const { mine, costs } = await lendingServer(t);
 
-  const { status, body } = await ask("GET", `/feed/operators/mine?wallet=${WALLET}`);
+  const { status, body } = await mine();
 
   assert.deepEqual([status, body, costs], [200, { machines: [{ key: WRITING, status: "working", written: 120, wrong: 1 }, { key: LINKED, status: "waiting for its card check", written: 0, wrong: 0 }] }, [[CALLER, 2]]]);
 });
 
-test("a wallet that isn't one, and machines that can't be read, are answered in plain words", async (t) => {
-  const open = await lendingServer(t);
-  const broken = await lendingServer(t, { files: { "lane-links.json": "{ cut" } });
+test("machines that can't be read are answered in plain words", async (t) => {
+  const { mine } = await lendingServer(t, { files: { "lane-links.json": "{ cut" } });
 
-  const wrong = await open.ask("GET", "/feed/operators/mine?wallet=x");
-  const unread = await broken.ask("GET", `/feed/operators/mine?wallet=${WALLET}`);
+  const unread = await mine();
 
-  assert.deepEqual([wrong.status, wrong.body], [400, { error: "wallet", message: "That isn't a Solana wallet address." }]);
   assert.deepEqual([unread.status, unread.body], [500, { error: "read", message: "The machines couldn't be listed just now." }]);
 });
 
@@ -179,17 +182,19 @@ test("closed lending and a chain that takes no requests say so for free", async 
   const { ask, costs } = await served(t);
   const lend = { error: "lend", message: "Lending a graphics card isn't open here." };
 
-  const answers = [await ask("GET", "/feed/operators/link"), await ask("GET", "/feed/operators/mine"), await ask("GET", "/feed/operators/status")];
+  const answers = [];
+  for (const name of ["link", "mine", "sign-in", "sign-out"]) answers.push(await ask("POST", `/feed/operators/${name}`, { body: "{}" }));
+  answers.push(await ask("GET", "/feed/operators/status"));
 
-  assert.deepEqual(answers.map(({ status, body }) => [status, body]), [[404, lend], [404, lend], [404, { error: "lane", message: "This chain doesn't take requests to join." }]]);
+  assert.deepEqual(answers.map(({ status, body }) => [status, body]), [[404, lend], [404, lend], [404, lend], [404, lend], [404, { error: "lane", message: "This chain doesn't take requests to join." }]]);
   assert.deepEqual(costs, []);
 });
 
 test("a viewer past the allowance is told so at every lending address", async (t) => {
   const { ask } = await lendingServer(t, { allowed: () => false });
 
-  for (const at of ["link", "mine", "status"]) {
-    const { status, body } = await ask("GET", `/feed/operators/${at}?wallet=${WALLET}&machine=${LINKED}&key=${LINKED}`);
+  for (const [method, at] of [["POST", "link"], ["POST", "mine"], ["POST", "sign-in"], ["POST", "sign-out"], ["GET", "status"]] as const) {
+    const { status, body } = await ask(method, `/feed/operators/${at}`, method === "POST" ? { body: "{}" } : {});
     assert.deepEqual([status, body], [429, { error: "rate", message: "Too many requests; try again in a few seconds" }], at);
   }
 });
