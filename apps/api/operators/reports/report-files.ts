@@ -8,11 +8,12 @@ import type { Fact, Kept, ReportEntry } from "./facts.ts";
 export const KEPT_DAYS = 30;
 
 export type ReportPaths = { published: string; waiting: string };
+export type PathsBeside = ReportPaths & { dayEnds: string };
 type KeptLog = { log: AppendLog; kept: Kept[] };
 
-export const pathsBeside = (oldLog: string): ReportPaths => {
+export const pathsBeside = (oldLog: string): PathsBeside => {
   const start = oldLog.replace(/\.jsonl$/, "");
-  return { published: `${start}-by-day.jsonl`, waiting: `${start}-today.jsonl` };
+  return { published: `${start}-by-day.jsonl`, waiting: `${start}-today.jsonl`, dayEnds: `${start}-day-ends.json` };
 };
 
 function readKept(file: string): Kept[] {

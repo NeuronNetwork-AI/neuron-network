@@ -1,4 +1,4 @@
-import { dayOf } from "./days.ts";
+import { dayOf, daysBefore, startOf } from "./days.ts";
 import type { Day } from "./days.ts";
 import { differsAt, keptOf } from "./facts.ts";
 import type { Fact, ReportEntry } from "./facts.ts";
@@ -11,7 +11,11 @@ import type { ReportPaths } from "./report-files.ts";
 
 const HOUR_MS = 3600_000;
 const PER_HOUR = 1200;
+const DIFFERENCES_A_DAY = 8;
+const TOO_MANY_DIFFERENCES = "This machine has reported as many differing blocks today as are taken.";
 const NOT_SAVED = "The report couldn't be saved just now. The next one will do.";
+
+const secondsLeft = (day: Day, now: number): number => Math.max(1, Math.ceil((startOf(daysBefore(day, -1)) - now) / 1000));
 
 export type KeptRules = { chain: string; oddAfter: number; maxBytes: number; now: () => number };
 
@@ -92,16 +96,16 @@ export class KeptReports {
   }
 
   #isKnown(fact: Fact): boolean {
-    const isSameDay = (f: Fact): boolean => f.at === fact.at && differsAt(f) === null && differsAt(fact) === null;
-    return this.#ofKey(fact).some((f) => f.id === fact.id || isSameDay(f));
+    return this.#ofKey(fact).some((f) => f.at === fact.at && differsAt(f) === differsAt(fact));
   }
 
   #refuseTooMany(fact: Fact, client: string): void {
     const now = this.#rules.now();
     const own = this.#ofKey(fact);
-    const isAnotherDifference = differsAt(fact) !== null && own.some((f) => f.at === fact.at && differsAt(f) !== null);
+    const differences = differsAt(fact) === null ? 0 : own.filter((f) => f.at === fact.at && differsAt(f) !== null).length;
+    if (differences >= DIFFERENCES_A_DAY) throw new OperatorError("hour", { message: TOO_MANY_DIFFERENCES, retryIn: secondsLeft(fact.at, now) });
     this.#lastHour = this.#lastHour.filter((at) => now - at < HOUR_MS);
-    const isLimited = own.length === 0 || isAnotherDifference;
+    const isLimited = own.length === 0 || differences > 0;
     const oldest = this.#lastHour[0] ?? now;
     if (isLimited && this.#lastHour.length >= PER_HOUR) throw new OperatorError("hour", { retryIn: Math.ceil((oldest + HOUR_MS - now) / 1000) });
     if (own.length === 0) this.#newKeys.count(client, { now, known: this.#knownKeys() });

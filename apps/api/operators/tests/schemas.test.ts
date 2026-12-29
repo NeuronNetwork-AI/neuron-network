@@ -41,14 +41,14 @@ async function listening(t: TestContext, handler: http.RequestListener): Promise
 }
 
 async function reportsOfEveryKind(t: TestContext) {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const [odd, picking, stopped, wrong] = [machine(), machine(), machine(), machine()];
   await takes(reports, odd.daily("2026-12-28"), stopped.daily("2026-12-28"), wrong.daily("2026-12-28"));
   await takes(reports, picking.daily("2026-12-28", { solana: 3887, answers: { mode: "picked", from: 1100, seen: 81200, run: 4060, taken: 3, recorded: [MODEL] } }));
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   await takes(reports, odd.differing("2026-12-29", 3700), wrong.differing("2026-12-29", 4080), stopped.daily("2026-12-29", { fault: { reason: "no-card", model: MODEL } }));
   await reports.take(machine().daily("2026-12-29"), "8.8.8.8");
-  clock.t = at("2026-12-30T09:00").t;
+  await until("2026-12-30T09:00");
   await reports.take(machine().daily("2026-12-30"), "8.8.8.8");
   return reports;
 }

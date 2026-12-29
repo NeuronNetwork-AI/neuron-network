@@ -11,16 +11,16 @@ const linesOf = (file: string): Record<string, string>[] => textOf(file).split("
 const isPublic = (reports: OpenReports) => ({ log: textOf(reports.file()), list: reports.list(), info: reports.info() });
 
 test("a report taken today changes nothing in the public log, the list or the counts until the day is over", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const known = machine();
   await takes(reports, known.daily("2026-12-28"));
-  clock.t = at("2026-12-29T00:10").t;
+  await until("2026-12-29T00:10");
   const before = isPublic(reports);
 
   await takes(reports, known.daily("2026-12-29"));
-  clock.t = at("2026-12-29T23:59").t;
+  await until("2026-12-29T23:59");
   const sameDay = isPublic(reports);
-  clock.t = at("2026-12-30T00:00").t;
+  await until("2026-12-30T00:00");
 
   assert.deepEqual(sameDay, before);
   assert.deepEqual(before.list.map(({ key, last, reports: count }) => [key, last, count]), [[known.key, "2026-12-28", 1]]);
@@ -29,18 +29,18 @@ test("a report taken today changes nothing in the public log, the list or the co
 
 test("the public log doesn't show who reported before whom", async (t) => {
   const machines = [machine(), machine(), machine(), machine()].sort((a, b) => b.key.localeCompare(a.key));
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   await takes(reports, ...machines.map((m) => m.daily("2026-12-28")));
 
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   assert.deepEqual(linesOf(reports.file()).map(({ key }) => key), machines.map(({ key }) => key).reverse());
 });
 
 test("nothing public holds a time finer than a day", async (t) => {
-  const { reports, clock } = await keeping(t, { clock: at("2026-12-28T09:37") });
+  const { reports, clock, until } = await keeping(t, { clock: at("2026-12-28T09:37") });
   await takes(reports, machine().daily("2026-12-28"), machine().old(clock.t), machine().differing("2026-12-28", 3900));
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   const shown = textOf(reports.file()) + JSON.stringify([reports.list(), reports.pending()]);
 
@@ -59,10 +59,10 @@ test("a block that differs is public at once", async (t) => {
 });
 
 test("a block that differs shows in the list at once, and counts once however often it is sent", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const odd = machine();
   await takes(reports, odd.daily("2026-12-28"));
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   assert.deepEqual(reports.list().map(({ disagrees }) => disagrees), [null]);
   const sent = odd.differing("2026-12-29", 4050);
 
@@ -71,38 +71,51 @@ test("a block that differs shows in the list at once, and counts once however of
   assert.deepEqual(reports.list().map(({ disagrees, disagreed }) => [disagrees, disagreed]), [[4050, 1]]);
 });
 
+test("someone else can't send a machine's public report again under another spelling of its signature", async (t) => {
+  const { reports } = await keeping(t);
+  const sent = machine().differing("2026-12-28", 3900);
+  await takes(reports, sent);
+  const once = textOf(reports.file());
+
+  for (const signature of [`${sent.signature} `, sent.signature.replace(/==$/, ""), ` ${sent.signature}`]) {
+    await assert.rejects(reports.take({ message: sent.message, signature }, "8.8.8.8"), { code: "signature" });
+  }
+
+  assert.equal(textOf(reports.file()), once);
+});
+
 test("a report is kept for thirty days and then gone from the log and the list", async (t) => {
-  const { reports, clock, byDay, today } = await keeping(t);
+  const { reports, until, byDay, today } = await keeping(t);
   await takes(reports, machine().daily("2026-12-28"));
 
-  clock.t = at("2027-01-27T12:00").t;
+  await until("2027-01-27T12:00");
   const onTheThirtieth = [linesOf(reports.file()).length, reports.list().length];
-  clock.t = at("2027-01-28T00:00").t;
+  await until("2027-01-28T00:00");
 
   assert.deepEqual([onTheThirtieth, reports.list(), linesOf(reports.file())], [[1, 1], [], []]);
   assert.deepEqual([textOf(byDay), textOf(today)], ["", ""]);
 });
 
 test("when a day's reports are deleted, those of the day after stay", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const who = machine();
   await takes(reports, who.daily("2026-12-28"));
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   await takes(reports, who.daily("2026-12-29"));
 
-  clock.t = at("2027-01-28T00:00").t;
+  await until("2027-01-28T00:00");
 
   assert.deepEqual(linesOf(reports.file()).map(({ at: day }) => day), ["2026-12-29"]);
   assert.equal(reports.list()[0]?.reports, 1);
 });
 
 test("every line of the public log checks by itself, and the list follows from the public log", async (t) => {
-  const { reports, clock, file } = await keeping(t);
+  const { reports, clock, until, file } = await keeping(t);
   const [a, b] = [machine(), machine()];
   await takes(reports, a.daily("2026-12-28"), b.daily("2026-12-28"));
-  clock.t = at("2026-12-29T08:00").t;
+  await until("2026-12-29T08:00");
   await takes(reports, a.daily("2026-12-29"), b.differing("2026-12-29", 3700));
-  clock.t = at("2026-12-30T08:00").t;
+  await until("2026-12-30T08:00");
   const list = reports.list();
 
   const copy = await keeping(t, { clock, file: `${file}.copy.jsonl` });
@@ -119,22 +132,22 @@ test("every line of the public log checks by itself, and the list follows from t
 });
 
 test("a restart in the middle of the day loses no report and shows none early", async (t) => {
-  const { reports, clock, reopened } = await keeping(t);
+  const { reports, until, reopened } = await keeping(t);
   const known = machine();
   await takes(reports, known.daily("2026-12-28"));
 
   const after = await reopened();
   assert.deepEqual([after.list(), after.pending().map(({ key }) => key)], [[], [known.key]]);
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   assert.deepEqual(after.list().map(({ key }) => key), [known.key]);
 });
 
 test("a server that stopped halfway through publishing a day publishes the rest once", async (t) => {
-  const { reports, clock, byDay, today, reopened } = await keeping(t);
+  const { reports, until, byDay, today, reopened } = await keeping(t);
   await takes(reports, machine().daily("2026-12-28"), machine().daily("2026-12-28"));
   const waiting = textOf(today);
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
   reports.list();
   const whole = textOf(byDay);
   fs.writeFileSync(byDay, `${whole.split("\n")[0]}\n`);
