@@ -3727,6 +3727,137 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sync/work/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A machine's call to the node: cards */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What the chain's node answered, passed on. It can also answer with statuses and errors of its own */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": unknown;
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "lane";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "down";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/work/invite": {
         parameters: {
             query?: never;

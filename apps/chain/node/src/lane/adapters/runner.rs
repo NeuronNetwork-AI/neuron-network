@@ -5,6 +5,7 @@ use {
         copies::Copies,
     },
     crate::{
+        card_reports::NamedCard,
         config::LaneConfig,
         genesis::Genesis,
         lane::{
@@ -79,6 +80,23 @@ impl Runner {
     /// The memory of the cards this machine writes on, as it tells its node.
     pub fn cards_memory(&self) -> Option<memory::CardsMemory> {
         self.copies.cards_memory()
+    }
+
+    pub fn places(&self) -> usize {
+        self.copies.places()
+    }
+
+    pub fn is_offered(&self, place: usize) -> bool {
+        self.copies.is_offered(place)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_card(&self, card: Option<NamedCard>) {
+        self.copies.fake_card(card);
+    }
+
+    pub fn named_cards(&self, place: usize) -> Vec<NamedCard> {
+        self.copies.named_cards(place)
     }
 
     pub fn check_wait(&self) -> std::time::Duration {

@@ -84,6 +84,7 @@ impl Net {
             fake_free_memory: None,
             fake_cards_memory: None,
             fake_disk: None,
+            fake_card: None,
         }
     }
 

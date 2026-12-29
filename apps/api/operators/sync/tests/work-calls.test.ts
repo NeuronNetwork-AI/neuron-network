@@ -4,7 +4,7 @@ import type { ServerResponse } from "node:http";
 import { address, CALLER, served } from "../../tests/fixtures/served.ts";
 
 const KB = 1024;
-const MOST = { take: 64 * KB, words: 4096 * KB, answers: 4096 * KB, checked: 4096 * KB, invite: 64 * KB, join: KB, requests: KB, link: 2 * KB, unblock: 64 * KB };
+const MOST = { take: 64 * KB, words: 4096 * KB, answers: 4096 * KB, checked: 4096 * KB, cards: 64 * KB, invite: 64 * KB, join: KB, requests: KB, link: 2 * KB, unblock: 64 * KB };
 const RATE = { error: "rate", message: "Too many requests; try again in a few seconds" };
 const JOINS = { error: "rate", message: "This address has asked to join a few times already. Try again in an hour." };
 

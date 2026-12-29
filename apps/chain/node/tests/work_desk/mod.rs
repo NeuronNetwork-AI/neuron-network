@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use {
     super::{common::*, scratch::Scratch},
     neuron_node::{

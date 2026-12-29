@@ -822,6 +822,8 @@ fn writer_options(node: &str, data_dir: PathBuf, cards: Option<String>) -> Write
         fake_cards_memory: None,
         #[cfg(feature = "test-hooks")]
         fake_disk: None,
+        #[cfg(feature = "test-hooks")]
+        fake_card: None,
     }
 }
 

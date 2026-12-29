@@ -4,6 +4,7 @@
 //! answers for another node's model lane.
 
 pub mod bridge;
+pub mod card_reports;
 pub mod chain;
 pub mod check_answer;
 pub mod config;

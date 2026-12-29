@@ -22,17 +22,20 @@
 //!   node it holds nothing, so that a request it never got goes to another card at once. A
 //!   machine that just stops says nothing: what it had goes to another card when its time is up.
 
+mod card_telling;
 mod choice;
 mod downloads;
 mod listing;
 mod on_chain;
 
 use {
+    self::card_telling::{report_of, tell_once, CardTelling},
     self::{
         downloads::{get_chosen, Got},
         on_chain::live_models,
     },
     crate::{
+        card_reports::CardReport,
         config::LaneConfig,
         disk,
         follow::{self, keep_genesis, operator_key, read_genesis, ModelFiles, Source, KEY_FILE},
@@ -114,6 +117,8 @@ pub struct WriteOptions {
     pub fake_cards_memory: Option<CardsMemory>,
     #[cfg(feature = "test-hooks")]
     pub fake_disk: Option<u64>,
+    #[cfg(feature = "test-hooks")]
+    pub fake_card: Option<crate::card_reports::NamedCard>,
 }
 
 impl WriteOptions {
@@ -459,6 +464,7 @@ fn say_what_is_not_chosen(left_out: &[ChainModel], chosen: &[Pubkey], live: &[Ch
 pub struct Writer {
     client: Arc<Client>,
     runner: Arc<Runner>,
+    card_report: CardReport,
     /// The models it holds and has started.
     models: Vec<Pubkey>,
     left_out: Vec<ChainModel>,
@@ -506,6 +512,8 @@ impl Writer {
                 (genesis.clone(), data_dir.clone(), options.lane.clone());
             tokio::task::spawn_blocking(move || Runner::new(&genesis, &data_dir, lane)).await??
         };
+        #[cfg(feature = "test-hooks")]
+        runner.fake_card(options.fake_card.clone());
         let runner = Arc::new(runner);
         let places = places(options)?;
         let mut models = Vec::new();
@@ -549,7 +557,11 @@ impl Writer {
         })
         .await?
         .map_err(|e| anyhow!(e))?;
+        let card_report = report_of(&offered.verdicts, |place| runner.named_cards(place));
+        let writes_for = source.base().to_string();
+        let client = Arc::new(Client::new(source, key, &genesis.genesis_blockhash));
         if offered.models.is_empty() {
+            tell_once(&client, &card_report).await;
             bail!(
                 "no card of this machine passed its check, so it asks for no work: {}",
                 offered.failed.join("; ")
@@ -558,14 +570,15 @@ impl Writer {
         let models = offered.models;
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",
-            source.base(),
-            key.pubkey(),
+            writes_for,
+            client.key(),
             models.len(),
             runner.copies()
         );
         Ok(Writer {
-            client: Arc::new(Client::new(source, key, &genesis.genesis_blockhash)),
+            client,
             runner,
+            card_report,
             models,
             left_out,
             standing: Mutex::new(None),
@@ -587,6 +600,17 @@ impl Writer {
     /// Where the card check got model `model`'s right answers.
     pub fn answers_from(&self, model: &Pubkey) -> Option<AnswersFrom> {
         self.answers_from.get(model).copied()
+    }
+
+    fn card_telling(&self, free_cards: &Arc<Semaphore>) -> CardTelling {
+        CardTelling {
+            client: self.client.clone(),
+            runner: self.runner.clone(),
+            report: self.card_report.clone(),
+            free_cards: free_cards.clone(),
+            asked_again: self.unlisted_every,
+            was_heard: true,
+        }
     }
 
     /// How often to ask a node that doesn't list this machine's key yet.
@@ -636,6 +660,14 @@ impl Writer {
         let (notes, heard) = mpsc::unbounded_channel();
         let sender = tokio::spawn(send(self.client.clone(), heard, holding.clone()));
         let mut batches = JoinSet::new();
+        let mut card_telling = self.card_telling(&cards);
+        let told_again = tokio::select! {
+            biased;
+            _ = told(&mut pace, |p| *p != Pace::Write) => self.unlisted_every,
+            wait = card_telling.tell_now() => wait,
+        };
+        let mut telling = JoinSet::new();
+        telling.spawn(card_telling.keep_telling(told_again));
         // What the log has said of the node, so that it says it once and not with every try.
         let (mut unlisted, mut unreached, mut asked_to_join) = (false, false, false);
         let (mut paused, mut blocked) = (false, false);
@@ -650,7 +682,10 @@ impl Writer {
             let mut free: Vec<OwnedSemaphorePermit> = tokio::select! {
                 biased;
                 _ = told(&mut pace, |p| *p != Pace::Write) => break Ok(()),
-                card = cards.clone().acquire_owned() => vec![card.expect("never closed")],
+                card = cards.clone().acquire_owned() => match card {
+                    Ok(card) => vec![card],
+                    Err(_) => break Err(anyhow!("the network doesn't use any of this machine's cards, so it asks for no work")),
+                },
             };
             while let Ok(card) = cards.clone().try_acquire_owned() {
                 free.push(card);

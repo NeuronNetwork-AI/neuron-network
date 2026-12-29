@@ -7,6 +7,7 @@ const CALL_MAX = {
   words: 4096 * KB,
   answers: 4096 * KB,
   checked: 4096 * KB,
+  cards: 64 * KB,
   invite: 64 * KB,
   join: KB,
   requests: KB,
