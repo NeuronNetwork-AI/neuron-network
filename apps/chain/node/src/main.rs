@@ -21,7 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
-        write::{list_models, Pace, WriteOptions, Writer},
+        write::{list_models, NoneChosen, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -72,6 +72,10 @@ enum Command {
     /// when it asks, reads every answer again on its own cards before a block holds it, and has
     /// to list this machine's key first (`[lane.outside] keys`). Needs no copy of the chain.
     Write(WriteArgs),
+    #[command(
+        about = "Show the chain's models, with what each needs on this machine, and choose the ones it writes answers with"
+    )]
+    Models(ModelsArgs),
     /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
     /// with the key the node's `[lane.outside] invite_key` names. Prints the list as it is now.
     Invite(InviteArgs),
@@ -306,18 +310,48 @@ struct WriteArgs {
     /// `processor` in one built without.
     #[arg(long, value_name = "LIST")]
     cards: Option<String>,
-    /// The most a new data dir may download, and the largest model fetched later.
-    #[arg(long, default_value_t = 8192)]
+    #[arg(
+        long,
+        default_value_t = 8192,
+        help = "The most the files of all chosen models may take together"
+    )]
     max_download_mb: u64,
-    /// The models this machine hosts, as addresses separated by commas. It downloads and offers
-    /// these and no others, and a model the chain adds later waits until it is added here and the
-    /// machine is restarted. Default: every model the chain has when it starts.
-    #[arg(long, value_delimiter = ',', value_name = "LIST")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "LIST",
+        help = "The models this machine writes answers with, as addresses separated by commas. It downloads and serves these and no others, and keeps the choice in its data dir for every later start"
+    )]
     models: Option<Vec<String>>,
     /// Print the chain's models with the size of each download, the memory each needs on this
     /// machine and on each card, and whether it fits, and leave.
     #[arg(long)]
     list_models: bool,
+}
+
+#[derive(Args)]
+struct ModelsArgs {
+    #[arg(
+        long = "for",
+        value_name = "URL",
+        help = "The node the machine writes for, or a site that passes /sync and /rpc on to it"
+    )]
+    node: String,
+    #[arg(long, help = "The machine's data dir, where its choice is kept")]
+    data_dir: PathBuf,
+    #[arg(
+        long,
+        value_name = "LIST",
+        help = "The cards it writes on, as for `write`"
+    )]
+    cards: Option<String>,
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "LIST",
+        help = "Choose these models, as addresses separated by commas, in place of the ones chosen before. The machine takes it on at its next start"
+    )]
+    choose: Option<Vec<String>>,
 }
 
 #[derive(Args)]
@@ -420,6 +454,7 @@ fn main() {
         Some(Command::Run(args)) => run(args),
         Some(Command::Follow(args)) => follow(args),
         Some(Command::Write(args)) => write(args),
+        Some(Command::Models(args)) => show_models(args),
         Some(Command::Invite(args)) => invite(args),
         Some(Command::Link(args)) => link(args),
         Some(Command::Replay { data_dir, lane }) => replay(data_dir, lane),
@@ -754,53 +789,73 @@ fn link(args: LinkArgs) -> Result<()> {
     Ok(())
 }
 
-fn write(args: WriteArgs) -> Result<()> {
-    let models = args
-        .models
-        .map(|list| {
-            list.iter()
-                .map(|m| {
-                    Pubkey::from_str(m.trim())
-                        .map_err(|_| anyhow::anyhow!("{m:?} isn't a model address"))
-                })
-                .collect::<Result<Vec<_>>>()
+fn model_addresses(list: &[String]) -> Result<Vec<Pubkey>> {
+    list.iter()
+        .map(|m| {
+            Pubkey::from_str(m.trim()).map_err(|_| anyhow::anyhow!("{m:?} isn't a model address"))
         })
-        .transpose()?;
-    let options = WriteOptions {
-        from: args.node.trim_end_matches('/').to_string(),
+        .collect()
+}
+
+fn writer_options(node: &str, data_dir: PathBuf, cards: Option<String>) -> WriteOptions {
+    let every_card = if cfg!(feature = "gpu") {
+        "all"
+    } else {
+        "processor"
+    };
+    WriteOptions {
+        from: node.trim_end_matches('/').to_string(),
         token: std::env::var("NEURON_FOLLOW_TOKEN")
             .ok()
             .filter(|t| !t.is_empty()),
-        data_dir: args.data_dir,
-        key: args.key,
-        max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        data_dir,
+        key: None,
+        max_download_bytes: 0,
         lane: LaneConfig {
-            cards: Some(args.cards.unwrap_or_else(|| {
-                if cfg!(feature = "gpu") {
-                    "all".into()
-                } else {
-                    "processor".into()
-                }
-            })),
+            cards: Some(cards.unwrap_or_else(|| every_card.into())),
             ..LaneConfig::default()
         },
-        models,
+        models: None,
         #[cfg(feature = "test-hooks")]
         fake_free_memory: None,
         #[cfg(feature = "test-hooks")]
         fake_cards_memory: None,
+        #[cfg(feature = "test-hooks")]
+        fake_free_disk: None,
+    }
+}
+
+async fn print_models(options: &WriteOptions) -> Result<()> {
+    for listed in list_models(options).await? {
+        println!("{}", listed.lines().join("\n"));
+    }
+    Ok(())
+}
+
+fn show_models(args: ModelsArgs) -> Result<()> {
+    let mut options = writer_options(&args.node, args.data_dir, args.cards);
+    options.models = args.choose.as_deref().map(model_addresses).transpose()?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(print_models(&options))?;
+    if options.models.is_some() {
+        println!("Kept. The machine takes it on at its next start.");
+    }
+    Ok(())
+}
+
+fn write(args: WriteArgs) -> Result<()> {
+    let listing = writer_options(&args.node, args.data_dir, args.cards);
+    let options = WriteOptions {
+        key: args.key,
+        max_download_bytes: args.max_download_mb.saturating_mul(1 << 20),
+        models: args.models.as_deref().map(model_addresses).transpose()?,
+        ..listing.clone()
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     if args.list_models {
-        for (m, needs) in runtime.block_on(list_models(&options))? {
-            println!("{}  {}", m.model, m.size());
-            for line in needs.lines() {
-                println!("    {line}");
-            }
-        }
-        return Ok(());
+        return runtime.block_on(print_models(&listing));
     }
     let (pace, paced) = tokio::sync::watch::channel(Pace::Write);
     // The first signal finishes what is in hand, and a second one leaves at once.
@@ -813,10 +868,13 @@ fn write(args: WriteArgs) -> Result<()> {
     let ended = runtime.block_on(async {
         let mut stopped = paced.clone();
         let writer = tokio::select! {
-            opened = Writer::open(&options) => opened?,
+            opened = Writer::open(&options) => opened,
             _ = stopped.wait_for(|p| *p != Pace::Write) => return Ok(()),
         };
-        writer.run(paced).await
+        if writer.as_ref().is_err_and(|e| e.is::<NoneChosen>()) {
+            print_models(&listing).await?;
+        }
+        writer?.run(paced).await
     });
     // A card's thread still writing isn't waited for: the node gives its requests to another.
     runtime.shutdown_background();

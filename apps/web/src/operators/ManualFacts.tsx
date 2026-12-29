@@ -2,9 +2,10 @@ export function ManualFacts() {
   return (
     <ul className="facts">
       <li>
-        <b>Your models.</b> A machine that writes answers hosts the models picked above. With all of
-        them picked, the command needs no <code>--models</code>. <code>--list-models</code> shows
-        the chain&apos;s models with the size of each download.
+        <b>Your models.</b> A machine that writes answers downloads and hosts the models picked
+        above, and no others. A model the chain adds later waits until you choose it: stop the
+        machine and start it with a new <code>--models</code>. <code>--list-models</code> shows the
+        chain&apos;s models with the size of each download.
       </li>
       <li>
         <b>Checking the chain.</b> The first start downloads the chain&apos;s programs, the model

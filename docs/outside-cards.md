@@ -23,12 +23,12 @@ Making blocks is a separate job: the sequencer makes them and decides what goes 
 ## What an operator's machine runs
 
 ```
-neuron-node write --for https://neuronnetwork.dev --data-dir D [--cards all]
+neuron-node write --for https://neuronnetwork.dev --data-dir D --models A,B [--cards all]
 ```
 
 - **It calls the node, never the other way round.** The machine asks the node for work over the chain's public address and holds the request open until there is some, as a following node does for blocks. So it works from behind a home router, with no port opened.
 - **It uses the operator's key,** the one a following node makes on its first start (`operator-key.json`). Everything it sends is signed with it: who it is, each request for work, each answer. The node checks the signature before it reads anything else, as it does for a model's upload.
-- **It gets the models from the chain.** Each file is downloaded once and has to match the hash the chain holds for it, as for a following node. Qwen3-4B is 4 GB.
+- **It gets the models its operator chose, and no others.** Each file is downloaded once and has to match the hash the chain holds for it, as for a following node. Neither the chain nor the node it writes for can make it download another. Qwen3-4B is 4 GB.
 - **It proves its cards before it offers them.** The engine's own check (`neuron-llm lane --check`) runs on every card at the start, and a card that fails is held back. A card that crashes or stops responding during the check counts as failed. If none passes, the machine stops and asks for no work.
 - **It takes work when a card is free,** up to 16 questions for a card, the engine's batch. Nobody has to guess how fast a machine is: a slow one asks less often.
 - **It keeps each conversation's working memory,** as the node does, so a follow-up question reads the new words. The node offers a conversation's next question first to the operator's key that wrote its last answer. Anyone else, the node's own cards included, is held off for `follow_ms` (2 seconds unless set) from the first time the question is held, and after that anyone takes it. The wait doesn't apply to a first question, to a writer whose key is out, or to a writer whose latest call doesn't name the question's model. The node remembers the last writer of up to 4,096 conversations, the oldest dropped first, and nothing survives a restart.

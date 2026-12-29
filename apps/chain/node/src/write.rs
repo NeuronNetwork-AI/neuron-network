@@ -22,25 +22,33 @@
 //!   node it holds nothing, so that a request it never got goes to another card at once. A
 //!   machine that just stops says nothing: what it had goes to another card when its time is up.
 
+mod choice;
+mod downloads;
+mod listing;
+mod on_chain;
+
 use {
+    self::{
+        choice::Choice,
+        downloads::{get_chosen, Got},
+        on_chain::live_models,
+    },
     crate::{
         config::LaneConfig,
-        follow::{self, fetch_genesis, operator_key, ModelFiles, Source, KEY_FILE},
-        genesis::{Genesis, MODELS_DIR},
+        disk,
+        follow::{self, keep_genesis, operator_key, read_genesis, ModelFiles, Source, KEY_FILE},
+        genesis::Genesis,
         lane::{card_reference, ModelCopy, Request, RequestKey, Runner, MAX_BATCH},
         memory::{self, CardsMemory, Needs},
-        models::ModelFile,
         outside::{
             Answers, CheckRecord, Checked, CheckedRecord, Given, Join, Joined, Named, Received,
             Seen, Signed, Standing, Take, Words, WordsRecord, ANSWERS, CHECKED, JOIN, KEY_HEADER,
             MAX_WAIT_MS, SIGNATURE_HEADER, TAKE, WORDS,
         },
         store::AnswerRecord,
-        util::parse_hex32,
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{debug, error, info, warn},
-    neuron_llm_core::layout::MODEL_HEADER,
     neuron_llm_engine::{
         card_check::RunsModel,
         check::Spec,
@@ -48,16 +56,14 @@ use {
         reference::Reference,
         Options,
     },
-    neuron_sequencer::{added::model_address, lane::Answer},
+    neuron_sequencer::lane::Answer,
     serde::{de::DeserializeOwned, Deserialize, Serialize},
-    serde_json::json,
     solana_keypair::Keypair,
     solana_pubkey::Pubkey,
     solana_signer::Signer,
     std::{
         collections::{BTreeMap, HashSet},
         path::{Path, PathBuf},
-        str::FromStr,
         sync::{Arc, Mutex},
         time::{Duration, Instant},
     },
@@ -65,6 +71,12 @@ use {
         sync::{mpsc, watch, OwnedSemaphorePermit, Semaphore},
         task::JoinSet,
     },
+};
+
+pub use self::{
+    choice::NoneChosen,
+    listing::{list_models, ListedModel},
+    on_chain::ChainModel,
 };
 
 /// How often the words written since the last time go to the node.
@@ -92,7 +104,6 @@ pub struct WriteOptions {
     /// The operator's keypair. `None`: `operator-key.json` in the data dir, made on the first
     /// start.
     pub key: Option<PathBuf>,
-    /// The most a new data dir may download, and the largest model fetched later.
     pub max_download_bytes: u64,
     /// Where this machine's engine runs, as `[lane]` says it for a node.
     pub lane: LaneConfig,
@@ -102,9 +113,19 @@ pub struct WriteOptions {
     pub fake_free_memory: Option<u64>,
     #[cfg(feature = "test-hooks")]
     pub fake_cards_memory: Option<CardsMemory>,
+    #[cfg(feature = "test-hooks")]
+    pub fake_free_disk: Option<u64>,
 }
 
 impl WriteOptions {
+    fn free_disk(&self) -> Option<u64> {
+        #[cfg(feature = "test-hooks")]
+        if let Some(free) = self.fake_free_disk {
+            return Some(free);
+        }
+        disk::free(&self.data_dir)
+    }
+
     fn free_memory(&self) -> Option<u64> {
         #[cfg(feature = "test-hooks")]
         if let Some(free) = self.fake_free_memory {
@@ -131,122 +152,10 @@ pub enum AnswersFrom {
     Here,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChainModel {
-    pub model: Pubkey,
-    pub bytes: Option<u64>,
-    /// Where its file is in a data dir, and under the node's `/sync/file/`.
-    pub path: String,
-    file: Option<ModelFile>,
-}
-
-fn choose<'a>(
-    live: &'a [ChainModel],
-    named: Option<&[Pubkey]>,
-) -> Result<(Vec<&'a ChainModel>, Vec<&'a ChainModel>)> {
-    let Some(named) = named else {
-        return Ok((live.iter().collect(), Vec::new()));
-    };
-    let missing: Vec<String> = named
-        .iter()
-        .filter(|n| !live.iter().any(|m| m.model == **n))
-        .map(|n| n.to_string())
-        .collect();
-    if !missing.is_empty() {
-        bail!(
-            "not models of this chain: {} (the chain has {})",
-            missing.join(", "),
-            live.iter()
-                .map(|m| m.model.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
-    }
-    Ok(live.iter().partition(|m| named.contains(&m.model)))
-}
-
-async fn live_models(source: &Source, genesis: &Genesis) -> Result<Vec<ChainModel>> {
-    let live = source
-        .rpc("getLaneModels", json!([]), MAX_REPLY_BYTES)
-        .await
-        .context("asking the node for the chain's models")?;
-    #[derive(Deserialize)]
-    struct Live {
-        model: String,
-        sha256: Option<String>,
-        length: Option<u64>,
-    }
-    let live: Vec<Live> = serde_json::from_value(live["value"]["live"].clone())
-        .context("the node's list of models")?;
-    let mut models = Vec::new();
-    for m in &live {
-        let model =
-            Pubkey::from_str(&m.model).map_err(|_| anyhow!("{:?} isn't a model", m.model))?;
-        if let (Some(sha256), Some(length)) = (&m.sha256, m.length) {
-            let sha256 = parse_hex32(sha256)?;
-            if model_address(&sha256) != model {
-                bail!("the node says model {model} has a file whose hash gives another address");
-            }
-            models.push(ChainModel {
-                model,
-                bytes: Some(length),
-                path: format!("{MODELS_DIR}/{model}.nllm"),
-                file: Some(ModelFile {
-                    model,
-                    sha256,
-                    length,
-                }),
-            });
-        } else {
-            let at_genesis = genesis.models.iter().find(|g| g.address == m.model);
-            let bytes = at_genesis
-                .map(|g| g.parts.iter().map(|p| *p as u64).sum::<u64>())
-                .filter(|total| *total > 0);
-            models.push(ChainModel {
-                model,
-                bytes,
-                path: at_genesis.map_or(format!("{MODELS_DIR}/{model}.nllm"), |g| g.file.clone()),
-                file: None,
-            });
-        }
-    }
-    Ok(models)
-}
-
 pub async fn chain_models(options: &WriteOptions) -> Result<Vec<ChainModel>> {
     let source = Source::new(&options.from, options.token.clone())?;
-    let (genesis, _) = reach(&source, options).await?;
+    let genesis = reach(&source, options).await?;
     live_models(&source, &genesis).await
-}
-
-/// The first bytes of a model's file: from the data dir when it is there, else from the node.
-async fn header(source: &Source, data_dir: &Path, m: &ChainModel) -> Option<Vec<u8>> {
-    let local = memory::header_of(&data_dir.join(&m.path));
-    if local.is_some() {
-        return local;
-    }
-    let path = format!("/sync/file/{}", m.path);
-    source.first_bytes(&path, MODEL_HEADER).await.ok()
-}
-
-/// Every model of the chain, with what it needs on this machine (`--list-models`).
-pub async fn list_models(options: &WriteOptions) -> Result<Vec<(ChainModel, Needs)>> {
-    let source = Source::new(&options.from, options.token.clone())?;
-    let (genesis, _) = reach(&source, options).await?;
-    let places = places(options)?;
-    let mut listed = Vec::new();
-    for m in live_models(&source, &genesis).await? {
-        let header = header(&source, &options.data_dir, &m).await;
-        let needs = memory::needs(
-            m.bytes.unwrap_or(0),
-            header.as_deref(),
-            &places,
-            options.engine_options(),
-            options.free_memory(),
-        );
-        listed.push((m, needs));
-    }
-    Ok(listed)
 }
 
 fn places(options: &WriteOptions) -> Result<Vec<Place>> {
@@ -354,18 +263,12 @@ async fn right_answers(
     Ok((reference, from))
 }
 
-async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)> {
+async fn reach(source: &Source, options: &WriteOptions) -> Result<Genesis> {
     let info = source.info().await?;
     let data_dir = options.data_dir.clone();
-    let mut budget = options.max_download_bytes;
     if !Genesis::path(&data_dir).exists() {
-        info!(
-            "new data dir {}: getting the genesis of chain {} from {}",
-            data_dir.display(),
-            info.genesis.blockhash,
-            source.base()
-        );
-        fetch_genesis(source, &info, &data_dir, &mut budget).await?;
+        let (_, text) = read_genesis(source, &info).await?;
+        keep_genesis(&data_dir, &text).await?;
     }
     let genesis = Genesis::load(&data_dir)?.context("the data dir has no genesis file")?;
     if genesis.genesis_blockhash != info.genesis.blockhash {
@@ -377,15 +280,7 @@ async fn reach(source: &Source, options: &WriteOptions) -> Result<(Genesis, u64)
             info.genesis.blockhash
         );
     }
-    Ok((genesis, budget))
-}
-
-impl ChainModel {
-    pub fn size(&self) -> String {
-        self.bytes.map_or("size unknown".to_string(), |b| {
-            format!("{:.1} MB", b as f64 / 1e6)
-        })
-    }
+    Ok(genesis)
 }
 
 /// What a writer is asked to do.
@@ -546,6 +441,20 @@ enum Note {
     Checked(Vec<CheckedRecord>),
 }
 
+fn say_what_is_not_chosen(left_out: &[ChainModel], choice: &Choice, live: &[ChainModel]) {
+    for m in left_out {
+        info!(
+            "model {} ({}) is on the chain and isn't chosen for this machine: choose it with `neuron-node models` to serve it",
+            m.model,
+            m.size()
+        );
+    }
+    let is_live = |model: &&Pubkey| live.iter().any(|m| m.model == **model);
+    for model in choice.models.iter().filter(|model| !is_live(model)) {
+        warn!("model {model} is chosen for this machine and the chain no longer has it");
+    }
+}
+
 /// An operator's machine, ready to write for a node.
 pub struct Writer {
     client: Arc<Client>,
@@ -572,7 +481,7 @@ impl Writer {
     ) -> Result<Writer> {
         let source = Source::new(&options.from, options.token.clone())?;
         let data_dir = options.data_dir.clone();
-        let (genesis, _) = reach(&source, options).await?;
+        let genesis = reach(&source, options).await?;
         let key = operator_key(
             &options
                 .key
@@ -581,33 +490,16 @@ impl Writer {
         )?;
 
         let live = live_models(&source, &genesis).await?;
-        let named = options.models.as_deref();
-        let (chosen, left) = choose(&live, named)?;
-        let left_out: Vec<ChainModel> = left.into_iter().cloned().collect();
-        for m in &left_out {
-            info!(
-                "model {} ({}) is on the chain and this machine doesn't offer it: add it to --models and restart to host it",
-                m.model,
-                m.size()
-            );
-        }
         let files = ModelFiles::new(source.clone(), data_dir.clone(), options.max_download_bytes);
-        let mut held: Vec<&ChainModel> = Vec::new();
-        for m in chosen {
-            if let Some(file) = &m.file {
-                if let Err(e) = files
-                    .get(file, &mut options.max_download_bytes.clone())
-                    .await
-                {
-                    if named.is_some() {
-                        bail!("model {} can't be fetched: {e:#}", m.model);
-                    }
-                    warn!("model {} isn't offered: {e:#}", m.model);
-                    continue;
-                }
-            }
-            held.push(m);
-        }
+        let choice = choice::settle(options, &files, &live).await?;
+        let (chosen, left): (Vec<&ChainModel>, Vec<&ChainModel>) =
+            live.iter().partition(|m| choice.models.contains(&m.model));
+        let left_out: Vec<ChainModel> = left.into_iter().cloned().collect();
+        say_what_is_not_chosen(&left_out, &choice, &live);
+        let Got {
+            models: held,
+            left: mut unserved,
+        } = get_chosen(options, &files, chosen).await?;
 
         let runner = {
             let (genesis, data_dir, lane) =
@@ -620,17 +512,13 @@ impl Writer {
         for m in held {
             let model = m.model;
             if let Some(short) = needs_here(options, &places, m).short(&model) {
-                if named.is_some() {
-                    bail!("{short}");
-                }
-                warn!("{short}");
+                unserved.push(short);
                 continue;
             }
             let runner = runner.clone();
             match tokio::task::spawn_blocking(move || runner.warm(&model)).await? {
                 Ok(()) => models.push(model),
-                Err(e) if named.is_some() => bail!("model {model} can't run on this machine: {e}"),
-                Err(e) => warn!("model {model} isn't offered: {e}"),
+                Err(e) => unserved.push(format!("model {model} isn't offered: {e}")),
             }
         }
         let mut checked_against = Vec::new();
@@ -641,18 +529,18 @@ impl Writer {
                     checked_against.push((model, Arc::new(reference)));
                     answers_from.insert(model, from);
                 }
-                Err(why) if named.is_some() => {
-                    bail!("model {model} can't be checked on this machine: {why}")
-                }
-                Err(why) => {
-                    warn!("model {model} isn't offered: its card check can't be run: {why}")
-                }
+                Err(why) => unserved.push(format!(
+                    "model {model} isn't offered: its card check can't be run: {why}"
+                )),
             }
+        }
+        for why in &unserved {
+            warn!("{why}");
         }
         if checked_against.is_empty() {
             bail!(
-                "none of the chain's {} models runs on this machine",
-                live.len()
+                "none of the models chosen for this machine runs on it: {}",
+                unserved.join("; ")
             );
         }
         let checked = runner.clone();
@@ -668,19 +556,9 @@ impl Writer {
             );
         }
         let models = offered.models;
-        if let Some(named) = named {
-            let dropped: Vec<String> = named
-                .iter()
-                .filter(|n| !models.contains(n))
-                .map(|n| n.to_string())
-                .collect();
-            if !dropped.is_empty() {
-                bail!(
-                    "no card of this machine can run {}: {}",
-                    dropped.join(", "),
-                    offered.failed.join("; ")
-                );
-            }
+        if !choice.is_kept {
+            choice::keep(&data_dir, &models)?;
+            info!("this machine goes on with the {} models it already served, kept as its choice: change it with `neuron-node models`", models.len());
         }
         info!(
             "writing for {} with the operator's key {}: {} models on {} copies",

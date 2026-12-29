@@ -11,11 +11,15 @@ Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](ht
 ```bash
 sha256sum --check neuron-node-<version>-linux-x86_64.tar.gz.sha256
 tar -xzf neuron-node-<version>-linux-x86_64.tar.gz
-./neuron-node-<version>-linux-x86_64/neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator
+cd neuron-node-<version>-linux-x86_64
+./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --list-models
+./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --models <address>,<address>
 ```
 
+The first `neuron-node` command shows the chain's models and whether each fits. The machine downloads and serves the ones you name in the second, and no others ([more](../../README.md#on-the-machine-that-writes)).
+
 - **On a Mac,** check with `shasum -a 256 --check`.
-- **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"` runs it.
+- **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator" --models <address>,<address>` runs it.
 - **The card's driver** has to be installed. Linux also needs the Vulkan loader (`libvulkan1` on Debian and Ubuntu), and for an AMD card `mesa-vulkan-drivers`.
 - Qwen3-4B takes about 4 GB of disk, and a card with room for it.
 
@@ -25,20 +29,15 @@ An NVIDIA card needs NVIDIA's driver and the NVIDIA Container Toolkit. For an AM
 
 ```bash
 docker build -t neuron-operator -f apps/chain/deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
-docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
+docker run --rm --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --list-models
+docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --models <address>,<address>
 docker logs neuron-operator
 ```
 
-- **Keep the `neuron-operator` volume.** It holds the machine's key and the models. To update, build again and start a new container with the same volume.
+- **Keep the `neuron-operator` volume.** It holds the machine's key, the models and which ones you chose. To update, build again and start a new container with the same volume.
 - **If no card passes the check at the start,** the program stops and Docker starts it again, over and over. Look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
-- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To see the chain's models, then host some of them:
-
-  ```bash
-  docker run --rm --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --list-models
-  docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --models <address>,<address>
-  ```
-
-  To change the list, stop and remove the container, and start it again with the new list on the same volume. For another chain, give its node's address to `--for`, and use another volume.
+- **Name the models the first time.** With no choice kept in the volume, the program shows the list and stops, and Docker starts it again, over and over. A container from before choices were kept carries on with the models in its volume.
+- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To change the models, stop and remove the container, and start it again with other `--models` on the same volume. For another chain, give its node's address to `--for`, and use another volume.
 
 ## Being let in
 
@@ -69,7 +68,7 @@ You need Git, Rust with the GNU setup, and MinGW-w64 (the UCRT build from winlib
 git clone https://github.com/NeuronNetwork-AI/neuron-network.git
 cd neuron-network\apps\chain
 cargo build --release --locked -p neuron-node --features gpu
-.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
+.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator" --models <address>,<address>
 ```
 
 These steps use Rust's GNU setup, the one that has been built on Windows.

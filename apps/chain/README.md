@@ -83,7 +83,7 @@ If a model doesn't fit in the machine's free memory, or on its cards, its answer
 | `this copy was away too long` | The other node no longer has the blocks it needs. Start again in a new data dir |
 | `registered for the chain with genesis …` | Check `--from` and `--chain-id`, then start again in a new data dir |
 | A model `which this neuron-node can't run` | Update `neuron-node` and start again |
-| `more than this node may download`, or `more than is left of the download limit` | Raise `--max-download-mb`. A model's file can also be put where the log says |
+| `more than this node may download`, or `more than is left of the download limit` | Raise `--max-download-mb`. On a writing machine it covers all chosen models together. A model's file can also be put where the log says |
 
 `--accept-upgrades` takes on every rule the followed chain has set to start later, now and while it runs. It can't be undone in that copy. Each time, connections to the copy's RPC are closed.
 
@@ -124,16 +124,22 @@ A node that makes blocks can let other people's machines write its answers. The 
 ### On the machine that writes
 
 ```bash
-neuron-node write --for https://neuronnetwork.dev --data-dir D
+neuron-node models --for https://neuronnetwork.dev --data-dir D   # the chain's models, and what fits here
+neuron-node write --for https://neuronnetwork.dev --data-dir D --models A,B
 ```
 
-It needs the chain's models and no copy of the chain. It calls the node, so it needs no open port. For a node with an `rpc_auth_token`, put the token in the environment as `NEURON_FOLLOW_TOKEN`.
+It needs the models it writes with, and no copy of the chain. It calls the node, so it needs no open port. For a node with an `rpc_auth_token`, put the token in the environment as `NEURON_FOLLOW_TOKEN`.
 
 - **Its key.** The first start makes `operator-key.json` in the data dir (or give one with `--key`) and prints its address. Keep the data dir: the node knows this machine by that key. A following node's data dir works too.
 - **Being let in.** The machine asks to join, with nothing but its address, and asks for work every 30 seconds until it is let in. A node that takes no machines says so, and the machine stops.
 - **What it says about your machine.** Each call for work also says how many cards it writes on and their memory. On a Mac that is the machine's own memory. The public Operators page shows this beside the key, and it is used for nothing else.
 - **Which cards.** `--cards` is `all`, a list such as `0,2`, or `processor`. The default is `all` in a build with `--features gpu` and `processor` in one without. A card on the list that the machine doesn't have stops it at the start.
-- **Which models.** `--list-models` prints the chain's models with their addresses, their sizes and whether each fits here. `--models A,B` offers those and no others, and the machine stops if one of them can't be run. The models in the chain's first block are downloaded in any case, also by `--list-models`. Without it, the machine takes every model the chain has when it starts, and leaves out what doesn't fit, with the reason in the log. A model the chain adds later waits for the next start, and for its address on your list if you use one. Nothing is downloaded twice.
+- **Which models.** You choose them, and the machine downloads and serves those and no others, whatever the node lists.
+  - `neuron-node models` shows the chain's models with their addresses, their sizes, whether each fits here and which are chosen. `--choose A,B` puts these in place of the ones chosen before. `write --models A,B` does the same as it starts, and `write --list-models` shows the same list.
+  - The choice is kept in `chosen-models.json` in the data dir, and is taken on at the next start. A model the chain adds later is named in the log at each start, and never downloaded until you choose it.
+  - A new machine with no choice shows the list and stops, having downloaded no model.
+  - A machine from before choices were kept goes on with the models it already holds and can run, and keeps those as its choice. There is nothing to do.
+- **What it may download.** The files of all chosen models together may take 8 GB (`--max-download-mb`), and 2 GB of the disk stay free. A file is put in its place only once its hash is checked. A chosen model that is over either, doesn't fit in memory, or that the chain no longer has, is left out with the reason in the log, and the machine serves the others. It stops when none is left. The file of a model you no longer choose stays on the disk until you delete it from `models/`.
 - **The check at the start.** Every card is checked with every model, on each start, against right answers from the node ([how](../../packages/model/engine/README.md#checking-each-card-on-its-own)). A card that fails with one model is used for none. The log names it and what didn't match. If none passes, the machine stops. This can take minutes for a big model: the node may be working the answers out, and with an older node the machine works them out itself.
 - **Stopping.** Ctrl-C finishes and sends what it is writing. A second one leaves at once.
 

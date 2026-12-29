@@ -6,9 +6,9 @@ const KEEP =
   "$50 of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.";
 const FROM = "2026-12-22T14:00:00.000Z";
 
-test("the write command names the models only when some are left out", () => {
-  expect(writeCommand("write", ["A", "B"], ["A", "B"])).toBe("write");
-  expect(writeCommand("write", ["A", "C"], ["A", "B", "C"])).toBe("write --models A,C");
+test("the write command names every model picked, and stays whole when none is known", () => {
+  expect(writeCommand("write", ["A", "C"])).toBe("write --models A,C");
+  expect(writeCommand("write", [])).toBe("write");
 });
 
 test.for([

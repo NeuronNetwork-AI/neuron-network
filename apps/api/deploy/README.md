@@ -397,7 +397,7 @@ Other people's machines can write answers on the lane. The node reads each answe
 
 **Set it up.** Set `LANE_INVITE_KEY` to the address of a key made for this alone. That key can't take work itself. `LANE_OPERATORS` can hold the first machines' addresses. It is read until the node has a list of its own.
 
-**Let a machine in, or take it out.** Its owner starts it with `neuron-node write --for https://neuronnetwork.dev --data-dir D`, which prints its address and asks to join. From your own computer, with no restart:
+**Let a machine in, or take it out.** Its owner starts it with `neuron-node write --for https://neuronnetwork.dev --data-dir D --models A,B`, which prints its address and asks to join. From your own computer, with no restart:
 
 ```bash
 neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --requests

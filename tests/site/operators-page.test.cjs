@@ -42,9 +42,10 @@ test("only the jobs chosen are in the setup", () => {
 test("both jobs keep their copies in different folders", () => {
   for (const computer of J.computers) {
     const text = J.prompt({ write: true, check: true, computer, background: false });
-    const dirs = [...text.matchAll(/--data-dir (\S+)/g)].map((m) => m[1]);
-    assert.equal(dirs.length, 2, computer);
-    assert.notEqual(dirs[0], dirs[1], computer);
+    const dirsOf = (job) => new Set([...text.matchAll(new RegExp(` ${job} .*--data-dir (\\S+)`, "g"))].map((m) => m[1]));
+    const [writing, following] = [dirsOf("write"), dirsOf("follow")];
+    assert.deepEqual([writing.size, following.size], [1, 1], computer);
+    assert.notDeepEqual(writing, following, computer);
   }
 });
 
@@ -145,11 +146,10 @@ test("the list is shown in pages of 25, and a page past either end shows the nea
 
 const H = require("../../apps/site/operators/hosting.js");
 
-test("the write command hosts every model without --models, and only the ones picked with it", () => {
+test("the write command names every model picked, and stays whole when none is known", () => {
   const base = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator";
-  assert.equal(H.command(base, ["A", "B"], ["A", "B"]), base);
-  assert.equal(H.command(base, ["B"], ["A", "B"]), `${base} --models B`);
-  assert.equal(H.command(base, ["A", "C"], ["A", "B", "C"]), `${base} --models A,C`);
+  assert.equal(H.command(base, []), base);
+  assert.equal(H.command(base, ["A", "C"]), `${base} --models A,C`);
 });
 
 test("a wallet's minimum is any NEURON, a dollar amount, or a dollar amount from a time to come", () => {

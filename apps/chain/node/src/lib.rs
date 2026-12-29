@@ -9,6 +9,7 @@ pub mod check_answer;
 pub mod config;
 pub mod date;
 pub mod difference;
+pub mod disk;
 pub mod fault;
 pub mod follow;
 pub mod genesis;

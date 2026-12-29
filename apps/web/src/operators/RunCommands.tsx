@@ -13,12 +13,11 @@ export type RunCommandsProps = {
 
 export function RunCommands({ pick, write, follow, children }: RunCommandsProps) {
   const address = useServerAddress();
-  const all = pick.models.map((model) => model.address);
   return (
     <>
       <h3>Write answers</h3>
       {children}
-      <Command text={writeCommand(onOwnChain(write, address), pick.picked, all)} />
+      <Command text={writeCommand(onOwnChain(write, address), pick.picked)} />
       <h3>Check the chain</h3>
       <Command text={onOwnChain(follow, address)} />
     </>
