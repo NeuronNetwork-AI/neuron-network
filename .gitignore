@@ -7,6 +7,7 @@ test-ledger
 .yarn
 
 packages/agent-plugin/dist
+apps/extension/dist
 
 # Local secrets (e.g. HELIUS_API_KEY)
 .env*
