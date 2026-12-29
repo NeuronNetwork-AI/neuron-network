@@ -1,39 +1,41 @@
 import fs from "node:fs";
 import { AppendLog, eachEntry } from "../../append-log/index.ts";
 import { dayOf, daysBefore } from "./days.ts";
-import type { Day, DayEnds } from "./days.ts";
+import type { Day } from "./days.ts";
 import { toldOf } from "./facts.ts";
 import type { ReportEntry } from "./facts.ts";
+import { slotsAtMidnight } from "./midnights.ts";
 import { parseOldReport } from "./old-report.ts";
 import type { OldReport } from "./old-report.ts";
 import { KEPT_DAYS } from "./report-files.ts";
 
-type Logged = { report: OldReport; at: Day; agrees: boolean | null };
-type Moving = { from: string; to: string; chain: string; today: Day; dayEnds: DayEnds };
+type Logged = { report: OldReport; at: number; agrees: boolean | null };
+type Moving = { from: string; to: string; chain: string; today: Day };
 
-function reportsIn(file: string, { chain, first }: { chain: string; first: Day }): Logged[] {
+function reportsIn(file: string, chain: string): Logged[] {
   const found: Logged[] = [];
   eachEntry(file, ({ type, at, agrees, message }) => {
     const report = type === "report" ? parseOldReport(message) : null;
-    const day = typeof at === "string" ? dayOf(Date.parse(at)) : "";
-    if (report?.genesis === chain && day >= first) found.push({ report, at: day, agrees: agrees === true || agrees === false ? agrees : null });
+    const arrived = typeof at === "string" ? Date.parse(at) : Number.NaN;
+    if (report?.genesis === chain && !Number.isNaN(arrived)) found.push({ report, at: arrived, agrees: agrees === true || agrees === false ? agrees : null });
   });
   return found;
 }
 
-async function toldByDay(logged: Logged[], dayEnds: DayEnds): Promise<ReportEntry[]> {
+function toldByDay(logged: readonly Logged[], first: Day): ReportEntry[] {
+  const slotAtMidnight = slotsAtMidnight(logged.filter(({ agrees }) => agrees === true).map(({ report, at }) => ({ at, slot: report.slot })));
   const told = new Map<string, ReportEntry>();
-  for (const { report, at, agrees } of logged) {
-    const dayEnd = await dayEnds.lastBefore(at);
-    const entry = dayEnd === null ? null : toldOf(report, { at, agrees, dayEnd });
+  for (const { report, at: arrived, agrees } of logged) {
+    const at = dayOf(arrived);
+    const entry = at >= first ? toldOf(report, { at, agrees, dayEnd: slotAtMidnight(at) }) : null;
     if (entry) told.set(entry.id, entry);
   }
   return [...told.values()].sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key) || a.id.localeCompare(b.id));
 }
 
-export async function moveOldLog({ from, to, chain, today, dayEnds }: Moving): Promise<void> {
+export function moveOldLog({ from, to, chain, today }: Moving): void {
   if (!fs.existsSync(from) || fs.existsSync(to)) return;
-  const entries = await toldByDay(reportsIn(from, { chain, first: daysBefore(today, KEPT_DAYS) }), dayEnds);
+  const entries = toldByDay(reportsIn(from, chain), daysBefore(today, KEPT_DAYS));
   const next = `${to}.next`;
   fs.writeFileSync(next, "");
   const log = new AppendLog(next);

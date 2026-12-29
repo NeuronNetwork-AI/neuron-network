@@ -33,7 +33,7 @@ const REFUSED: [what: string, made: (who: Machine, now: number) => { message: st
   ["is past our newest block", (who) => who.daily(TODAY, { slot: 3943 }), "ahead"],
   ["is about a block in the middle of the day", (who) => who.daily(TODAY, { slot: 3900 }), "day"],
   ["is about an earlier day's end", (who) => who.daily(TODAY, { slot: 3743 }), "day"],
-  ["can't check since the middle of a day", (who) => who.daily(TODAY, { slot: 3800, ...ANSWER_FAULT }), "day"],
+  ["can't check since the middle of a day", (who) => who.daily(TODAY, { slot: 3900, ...ANSWER_FAULT }), "day"],
   ["is an older one from eleven minutes ago", (who, now) => who.old(now - 11 * 60_000), "stale"],
   ["is an older one from three minutes ahead", (who, now) => who.old(now + 3 * 60_000), "stale"],
   ["is an older one that says why in words", (who, now) => who.old(now, { disagrees: { slot: 3901, details: ["/Users/someone"] } }), "old"],
@@ -52,11 +52,12 @@ for (const [what, made, code] of REFUSED) {
 const TAKEN: [what: string, said: Said][] = [
   ["starts in the middle of the day, before it has run a block", { slot: 3900, from: 3900 }],
   ["can't check since the end of an earlier day", { slot: 3743, ...ANSWER_FAULT }],
+  ["stopped before this server began to note where days end", { slot: 3500, ...ANSWER_FAULT }],
   ["can't check since the end of the day before", ANSWER_FAULT],
 ];
 for (const [what, said] of TAKEN) {
   test(`a report of a machine that ${what} is taken`, async (t) => {
-    const { reports } = await keeping(t);
+    const { reports } = await keeping(t, { since: "2026-12-27T00:05" });
 
     await takes(reports, machine().daily(TODAY, said));
 
@@ -65,37 +66,37 @@ for (const [what, said] of TAKEN) {
 }
 
 test("around midnight a report is taken for the day that ended ten minutes ago and the one that begins in two", async (t) => {
-  const { reports, clock } = await keeping(t, { clock: at("2026-12-29T00:10") });
+  const { reports, clock, until } = await keeping(t, { clock: at("2026-12-29T00:10"), since: "2026-12-28T00:05" });
   clock.t -= 1;
   await takes(reports, machine().daily(TODAY));
   clock.t += 1;
   await assert.rejects(reports.take(machine().daily(TODAY), CALLER), refusedAs("stale", 400));
 
-  clock.t = at("2026-12-29T23:58").t;
+  await until("2026-12-29T23:58");
   await takes(reports, machine().daily("2026-12-30", { slot: 4100, from: 4100 }));
   clock.t -= 1;
   await assert.rejects(reports.take(machine().daily("2026-12-30", { slot: 4100, from: 4100 }), CALLER), refusedAs("stale", 400));
 });
 
 test("the same report twice, and another for the same day, are answered and kept once", async (t) => {
-  const { reports, clock, reopened } = await keeping(t);
+  const { reports, until, reopened } = await keeping(t);
   const who = machine();
   const sent = who.daily(TODAY);
 
   const [once, twice] = await takes(reports, sent, sent, who.daily(TODAY, { since: "2026-12-08" }));
   await takes(await reopened(), sent);
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   assert.deepEqual(once, twice);
   assert.deepEqual((await reopened()).list().map(({ reports: count, first }) => [count, first]), [[1, "2026-12-07"]]);
 });
 
 test("a machine that said a block differs may still send its report for that day", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const who = machine();
   await takes(reports, who.differing(TODAY, 3900), who.daily(TODAY));
 
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   assert.deepEqual(reports.list().map(({ reports: count, disagrees }) => [count, disagrees]), [[2, 3900]]);
 });
@@ -110,14 +111,14 @@ test("a report whose block isn't ours is taken, says so, and is public at once",
 });
 
 test("one place may bring five new machines a day, and the ones it brought keep reporting", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   const brought = Array.from({ length: 5 }, () => machine());
   await takes(reports, ...brought.map((who) => who.daily(TODAY)));
 
   await assert.rejects(reports.take(machine().daily(TODAY), CALLER), refusedAs("rate", 429));
 
   await reports.take(machine().daily(TODAY), "8.8.8.8");
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   await takes(reports, ...brought.map((who) => who.daily("2026-12-29")), machine().daily("2026-12-29"));
 });
 
@@ -147,9 +148,9 @@ test("a node that doesn't answer turns a report down for now", async (t) => {
 });
 
 test("after a new chain starts, only reports for that chain are taken, and the list begins again", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   await takes(reports, machine().daily(TODAY));
-  clock.t = at("2026-12-29T09:00").t;
+  await until("2026-12-29T09:00");
   assert.equal(reports.list().length, 1);
   const next = Keypair.generate().publicKey.toBase58();
 
@@ -157,15 +158,18 @@ test("after a new chain starts, only reports for that chain are taken, and the l
 
   assert.deepEqual(reports.list(), []);
   await assert.rejects(reports.take(machine().daily("2026-12-29"), CALLER), refusedAs("chain", 400));
-  assert.equal((await reports.take(machine().daily("2026-12-29", { genesis: next }), CALLER)).ok, true);
+  await assert.rejects(reports.take(machine().daily("2026-12-29", { genesis: next }), CALLER), refusedAs("down", 503));
+  await takes(reports, machine().daily("2026-12-29", { genesis: next, slot: 4080, from: 4080 }));
+  await until("2026-12-30T09:00");
+  await takes(reports, machine().daily("2026-12-30", { genesis: next }));
 });
 
 test("the server's status holds the counts and the public log's own record", async (t) => {
-  const { reports, clock } = await keeping(t);
+  const { reports, until } = await keeping(t);
   await takes(reports, machine().daily(TODAY));
   assert.deepEqual(reports.info(), { operators: 0, active: 0, reports: 0, record: { bytes: 0, head: null } });
 
-  clock.t = at("2026-12-29T00:00").t;
+  await until("2026-12-29T00:00");
 
   const { record, ...counts } = reports.info();
   assert.deepEqual([counts, record.bytes], [{ operators: 1, active: 1, reports: 1 }, fs.statSync(reports.file()).size]);
