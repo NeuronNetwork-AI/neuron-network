@@ -86,6 +86,32 @@ test("the older log is removed once nothing in it is from the last thirty days",
   assert.deepEqual([onTheThirtieth, fs.existsSync(file)], [true, false]);
 });
 
+test("an older log that can't be removed is said once a day, and reports are taken all the same", async (t) => {
+  const file = path.join(dataDirWith(t), "operators.jsonl");
+  const { reports, until, said } = await keeping(t, { file });
+  fs.mkdirSync(file);
+  fs.utimesSync(file, new Date("2026-11-01T00:00:00Z"), new Date("2026-11-01T00:00:00Z"));
+
+  await until("2026-12-29T09:00");
+  const [taken] = await takes(reports, machine().daily("2026-12-29"), machine().daily("2026-12-29"));
+
+  assert.equal(taken?.ok, true);
+  assert.deepEqual(said.map((line) => line.replace(/\(.*\)/, "(why)")), ["operators' reports: the older log couldn't be removed (why); trying again tomorrow"]);
+});
+
+test("what agreed in today's part of the older log waits for the day to end like any other report", async (t) => {
+  const [who, again] = [machine(), machine()];
+  const file = fileWith(dataDirWith(t), [arrived(who, "2026-12-26T12:00", { slot: 3672 }), arrived(who, "2026-12-27T21:40", { slot: 3870 }), arrived(again, "2026-12-28T02:20", { slot: 3898 }), arrived(who, "2026-12-28T02:20", { slot: 3898 })]);
+  const { reports, clock, byDay, until } = await keeping(t, { file });
+  await takes(reports, again.old(clock.t));
+  const before = linesOf(byDay).map(({ at: day }) => day);
+
+  await until("2026-12-29T00:00");
+
+  assert.deepEqual(before, ["2026-12-27"]);
+  assert.deepEqual(linesOf(reports.file()).slice(1).map(({ at: day, key }) => [day, key]), [who.key, again.key].sort().map((key) => ["2026-12-28", key]));
+});
+
 test("a start while the chain doesn't answer reads the older log all the same", async (t) => {
   const who = machine();
   const file = fileWith(dataDirWith(t), [arrived(who, "2026-12-26T12:00", { slot: 3672 }), arrived(who, "2026-12-27T21:40", { slot: 3870 })]);

@@ -184,24 +184,20 @@ test("a machine that can't read a question its partner wrote is replaced, and ge
   assert.deepEqual((await here.told(KEY)).at(-1), { tell: "left", machine: other.machine });
 });
 
-test("a machine that refuses five questions in a row rests, and one it writes starts the count again", async (t) => {
+test("somebody who locks junk over and over can't put a machine out, or keep it from the next real question", async (t) => {
   const here = new ARoom(t).join(2);
-  const ends = async (letter: string, tell: "refused" | "written") => {
+  for (const letter of "abcdefghijlm") {
     const { fingerprint } = aLockedQuestion(letter);
     here.room.ask(askersKey(letter), aLockedQuestion(letter));
-    const writers = await here.writersOf(fingerprint);
-    if (tell === "written") await answer(writers, fingerprint, ["a", "a"]);
-    else for (const machine of writers) machine.say({ tell, question: fingerprint });
+    for (const machine of await here.writersOf(fingerprint)) machine.say({ tell: "refused", question: fingerprint });
     for (const machine of here.machines) machine.say();
     await new Promise(setImmediate);
-  };
-  for (const letter of "abcd") await ends(letter, "refused");
-  await ends("e", "written");
-  for (const letter of "fghi") await ends(letter, "refused");
-  const before = here.room.machines;
-  await ends("j", "refused");
+  }
+  here.room.ask(KEY, QUESTION);
+  await answer(await here.writersOf(ID), ID, ["a", "a"]);
 
-  assert.deepEqual([before, here.room.machines], [2, 0]);
+  assert.equal(here.room.machines, 2);
+  assert.equal((await here.whole(KEY)).at(-1)?.tell, "answered");
 });
 
 test("what is left of a stopped answer isn't held against a machine that got the same question again", async (t) => {

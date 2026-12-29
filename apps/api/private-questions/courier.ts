@@ -36,11 +36,6 @@ export class Courier {
     this.follow(relay.gone(machine));
   }
 
-  rest(machine: string): void {
-    this.#carried.machines.rest(machine, Date.now());
-    this.leave(machine);
-  }
-
   #carryOut(order: Order): void {
     const { boxes, machines, onWrong } = this.#carried;
     switch (order.do) {
@@ -99,9 +94,10 @@ export class Courier {
   }
 
   #dropLate({ question, machine }: Extract<Order, { do: "mark-late" }>): void {
-    const { boxes, owed } = this.#carried;
+    const { boxes, machines, owed } = this.#carried;
     owed.settle({ machine, question });
     boxes.tell(question, { tell: "left", machine });
-    this.rest(machine);
+    machines.rest(machine, Date.now());
+    this.leave(machine);
   }
 }
