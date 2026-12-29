@@ -132,10 +132,17 @@ impl Runner {
         memory::free()
     }
 
-    /// Whether model `model`'s recorded answers can be run again here. The first time, a model
-    /// not yet read has to fit in the memory free then and on the lane's cards. One that doesn't
-    /// is said once in the log, and its answers are taken as recorded until the node starts
-    /// again, rather than read into memory the machine doesn't have.
+    fn promised(&self, room: &BTreeMap<Pubkey, bool>) -> Vec<memory::Needs> {
+        let accepted = room
+            .iter()
+            .filter(|(_, fits)| **fits)
+            .map(|(model, _)| model);
+        accepted
+            .filter(|model| self.copies.model_in_memory(model).is_none())
+            .map(|model| self.copies.needs(model, None))
+            .collect()
+    }
+
     pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
         let mut room = lock(&self.room);
         if let Some(&fits) = room.get(model) {
@@ -143,7 +150,11 @@ impl Runner {
         }
         let lacks = match self.copies.model_in_memory(model) {
             Some(_) => None,
-            None => self.copies.needs(model, self.free_memory()).lacks(model),
+            None => self
+                .copies
+                .needs(model, self.free_memory())
+                .beside(&self.promised(&room))
+                .lacks(model),
         };
         if let Some(why) = &lacks {
             warn!("{why}; its answers are taken as recorded, not run again, until this node starts again");

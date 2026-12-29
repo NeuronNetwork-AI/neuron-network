@@ -7,7 +7,7 @@ import type { Turn } from "./parseTurn.ts";
 export type CastMember = {
   readonly id: string;
   readonly name: string;
-  readonly session: string;
+  readonly session: string | undefined;
   readonly lines: number;
   readonly linesOnChain: number | undefined;
   readonly signer: string | undefined;
@@ -35,7 +35,7 @@ function parseMember(member: unknown): CastMember | null {
   const shape = {
     id: parseText(member["id"]),
     name: parseText(member["name"]),
-    session: parseText(member["session"]),
+    session: textOr(member["session"], undefined),
     lines: naturalOr(member["lines"], 0),
     linesOnChain: naturalOr(member["linesOnChain"], undefined),
     signer: textOr(member["signer"], undefined),
