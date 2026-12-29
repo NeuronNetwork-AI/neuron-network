@@ -40,7 +40,7 @@ A new nonce for each answer matters: a machine asked twice would otherwise lock 
 
 - **The hybrid key exchange.** MLKEM768-X25519, also called X-Wing, is the one to name. It has a fixed number in the HPKE working group's draft ([draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)). Neither that draft nor [X-Wing's](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is a finished standard, so the name in `suite` may have to change. The number and the exchange agree with version 05 of the first: a test opens the worked example in its appendix A.5.
 - **Libraries.** [`hpke`](https://github.com/panva/hpke) in TypeScript, with `@noble/post-quantum`, and the [`hpke`](https://crates.io/crates/hpke) crate in Rust. `@noble/post-quantum` says it was not independently audited, and so does the `x-wing` crate behind the Rust one. We found no audited library for this exchange in a browser, which the ticket asked for.
-- **They agree.** By hand, a Rust program using that crate made a machine key, opened a question locked here, and locked a piece the device read. No test repeats this yet. It belongs with the sealed machine's own code.
+- **They agree.** The [machine's own program](../model/private-machine/README.md) uses the Rust crate. A test there opens a question locked here, and `tests/real-machines.test.ts` starts two of those programs and reads their answer.
 - **In a browser.** In Chrome on an Apple laptop, locking a question for 20 machines took 11 ms. It was 54 KB to send, and the device's side adds 26 KB to a page, compressed.
 
 ## What was decided, 2026-12-29
@@ -55,10 +55,9 @@ The rest of the first version:
 
 - **The sizes stay as they are.** The smallest question is 16 KB because the group's openings alone are about 32 KB, so a smaller size would save little and show more. A short answer takes 10 seconds to send at its steady pace, which is the price of not showing its length.
 - **Eight machines at least, and 20 at most,** as the ticket has it.
-- **Libraries without an audit are fine to build and test with, and not for a real person's question.** No private question is opened to anyone until all of this is done:
+- **Libraries without an audit are fine to build and test with, and not for a real person's question.** No private question is opened to anyone until both of these are done:
   1. Somebody outside the team has reviewed this folder, and the libraries' key exchange with it.
   2. The draft standards are compared again with the library in use. If the name or the number changed, `suite` changes with them.
-  3. The sealed machine's own code repeats the check that was made by hand (above) as a test.
 
 Left to the tickets they belong to: how a Solana request names its public result (#127), and how a saved conversation is locked (#107).
 

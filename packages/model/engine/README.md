@@ -30,6 +30,8 @@ Qwen3-4B on a laptop with an M4 Pro and 24 GB of memory. `--bench` measures any 
 
 On the local chain the Step path takes 760 seconds for that question and 12 words. A small model writes more slowly on this card than on the processor, because every word is a trip to the card.
 
+A run can be cut short: `Engine::run_while` asks before each word whether to go on, which is how a stopped answer frees the machine.
+
 ## Checking an answer in one pass
 
 Writing goes a word at a time, but a finished answer can go through the model in one pass, like a question. At each word, the model's pick has to be the word in the text. When something differs, the check names the first place and what the model does there ([`src/reread.rs`](src/reread.rs)).

@@ -25,7 +25,7 @@ const lockedQuestion = z.object({
 });
 
 const conversation = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["user", "model"]), text: z.string().refine((text) => text.isWellFormed()) })).min(1) }),
+  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["system", "user", "model"]), text: z.string().refine((text) => text.isWellFormed()) })).min(1) }),
   z.object({ kind: z.literal("tokens"), tokens: z.array(count).min(1) }),
 ]);
 

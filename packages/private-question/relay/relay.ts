@@ -50,15 +50,11 @@ export class PrivateRelay {
   }
 
   written(question: string, machine: string, now: number): Order[] {
-    const asked = this.#cases.get(question);
-    const run = asked?.runs.get(machine);
-    if (!asked || !run || run.written) return [];
-    run.written = true;
-    this.#writing.delete(machine);
-    if (!asked.isWritten) return [];
-    asked.askedToSignAt = now;
-    const [one = "", other = ""] = asked.runs.keys();
-    return [{ do: "sign", question, attempt: asked.attempt, machines: pairOf(one, other), at: now }];
+    return this.#ended(question, machine, "written", now);
+  }
+
+  refused(question: string, machine: string, now: number): Order[] {
+    return this.#ended(question, machine, "refused", now);
   }
 
   async signed({ question, attempt, signed }: SignedAnswer): Promise<Order[]> {
@@ -89,6 +85,25 @@ export class PrivateRelay {
   aheadOf(question: string): number | null {
     const waiting = this.#cases.get(question)?.waiting;
     return waiting ? this.#desk.aheadOf(waiting) : null;
+  }
+
+  #ended(question: string, machine: string, how: "written" | "refused", now: number): Order[] {
+    const asked = this.#cases.get(question);
+    const run = asked?.runs.get(machine);
+    if (!asked || !run || run.ended !== null) return [];
+    run.ended = how;
+    this.#writing.delete(machine);
+    return asked.hasEnded ? this.#compare(asked, now) : [];
+  }
+
+  #compare(asked: Case, now: number): Order[] {
+    const { id } = asked.question;
+    const [refusing, alsoRefusing] = asked.refusing;
+    if (alsoRefusing !== undefined) return [...this.#close(asked), noAnswer(id, "unreadable")];
+    if (refusing !== undefined) return this.late(id, refusing);
+    asked.askedToSignAt = now;
+    const [one = "", other = ""] = asked.runs.keys();
+    return [{ do: "sign", question: id, attempt: asked.attempt, machines: pairOf(one, other), at: now }];
   }
 
   #dropWritingOf(machine: string): Order[] {

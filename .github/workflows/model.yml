@@ -10,6 +10,8 @@ on:
       - "packages/model/cli/**"
       - "packages/model/core/**"
       - "packages/model/engine/**"
+      - "packages/model/private-machine/**"
+      - "packages/private-question/tests/one-exchange.json"
       - "packages/model/Cargo.toml"
       - "packages/model/Cargo.lock"
       - "packages/model/scripts/fetch.sh"

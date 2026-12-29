@@ -58,4 +58,3 @@ Where this differs from the ticket:
 - Running a shown question again, with `neuron-node check-answer` and by nodes that follow.
 - The receipt page, storing the file encrypted, and the proof a Solana program gets.
 - Records of answers proven wrong (#137) and deposits (#138).
-- The machines' own code, in Rust. Its tests must give the values in `tests/receipt-shown.test.ts`, which a separate program worked out.

@@ -48,6 +48,7 @@ use neuron_llm_core::{
     host::{
         balance::{self, Balance},
         bpe::Bpe,
+        chat::reply_opening,
         convert::{convert, part_lens},
         decode,
         eval::{float_bits, int_bits, story_stats},
@@ -546,16 +547,9 @@ fn chat_format(dir: &str, bos_piece: &[u8]) -> (String, String) {
     } else {
         "<|im_start|>system\n"
     };
-    let thinks = std::fs::read_to_string(weights(dir).join("tokenizer_config.json"))
-        .map_or(false, |t| t.contains("enable_thinking"));
-    (
-        first.into(),
-        if thinks {
-            "<think>\n\n</think>\n\n".into()
-        } else {
-            String::new()
-        },
-    )
+    let settings = std::fs::read_to_string(weights(dir).join("tokenizer_config.json"));
+    let reply = reply_opening(&settings.unwrap_or_default());
+    (first.into(), reply.into())
 }
 
 /// `chat --script FILE.json`: `{"system": "...", "turns": ["...", ...], "max_new": 48, "temp": 0.7,

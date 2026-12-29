@@ -371,7 +371,16 @@ impl<'a> Engine<'a> {
         sessions: &mut [&mut [u8]],
         on_pick: impl FnMut(Pick) + Send,
     ) -> Result<Stats, EngineError> {
-        self.in_pool(|| self.run_in_pool(sessions, on_pick))
+        self.run_while(sessions, on_pick, || true)
+    }
+
+    pub fn run_while(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+        goes_on: impl Fn() -> bool + Sync,
+    ) -> Result<Stats, EngineError> {
+        self.in_pool(|| self.run_in_pool(sessions, on_pick, &goes_on))
     }
 
     /// `f` on one of the engine's threads. A parallel step started from there is shared out by
@@ -389,6 +398,7 @@ impl<'a> Engine<'a> {
         &self,
         sessions: &mut [&mut [u8]],
         mut on_pick: impl FnMut(Pick),
+        goes_on: &(impl Fn() -> bool + Sync),
     ) -> Result<Stats, EngineError> {
         let cfg = self.model.cfg;
         let mut lays = Vec::with_capacity(sessions.len());
@@ -410,7 +420,8 @@ impl<'a> Engine<'a> {
         let mut stats = Stats::default();
         loop {
             let (rows, waiting) = self.plan(sessions);
-            if rows.is_empty() && waiting.is_empty() {
+            let is_done = rows.is_empty() && waiting.is_empty();
+            if is_done || !goes_on() {
                 #[cfg(feature = "gpu")]
                 for g in &self.gpu {
                     g.end(sessions, &lays);

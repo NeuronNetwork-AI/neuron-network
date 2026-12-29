@@ -107,6 +107,7 @@ Then run the suites your change touches:
 | `apps/chain/`, `packages/model/core/`, `packages/model/engine/` or `packages/model/cli/` | `npm run chain:test` and `npm run model:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
 | `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/tests/pq.chain.test.ts`, which runs that build |
+| `packages/private-question/` or `packages/model/private-machine/` | `cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-private-machine`, then `npm run api:test`, which asks two of that program a question |
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 

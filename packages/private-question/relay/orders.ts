@@ -4,7 +4,7 @@ export type SignedBy = Signed & { readonly machine: string };
 export type TwoSigned = readonly [SignedBy, SignedBy];
 export type WrongMark = { readonly wrong: SignedBy; readonly agreed: TwoSigned };
 
-export type NoAnswer = "bad-group" | "line-full" | "no-machines-left" | "machines-disagree";
+export type NoAnswer = "bad-group" | "line-full" | "no-machines-left" | "machines-disagree" | "unreadable";
 
 export type Order =
   | { readonly do: "answer"; readonly question: string; readonly machines: readonly string[] }

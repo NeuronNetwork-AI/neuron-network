@@ -1,7 +1,7 @@
 import type { Bytes } from "./bytes.ts";
 import { textBytes, toBase64 } from "./bytes.ts";
 
-export type Turn = { readonly from: "user" | "model"; readonly text: string };
+export type Turn = { readonly from: "system" | "user" | "model"; readonly text: string };
 export type Conversation = { readonly kind: "text"; readonly turns: readonly Turn[] } | { readonly kind: "tokens"; readonly tokens: readonly number[] };
 export type Sampling = { readonly temp: number; readonly minP: number; readonly repeat: number; readonly repeatWindow: number };
 

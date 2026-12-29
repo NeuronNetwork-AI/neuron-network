@@ -1,11 +1,11 @@
 # Two machines for each private question
 
-Two sealed machines, picked at random, write the answer to each private question, and it counts only when both wrote the same one ([#108](https://github.com/NeuronNetwork-AI/neuron-network/issues/108)). **Nothing uses this yet.** It is built with stand-in machines, next to the [lock](../README.md) and the [receipt](../receipt/README.md) it needs. This folder is for the asker's device and the machines. [`relay/`](../relay/) is for whoever passes questions on.
+Two sealed machines, picked at random, write the answer to each private question, and it counts only when both wrote the same one ([#108](https://github.com/NeuronNetwork-AI/neuron-network/issues/108)). **Nothing uses this yet.** It is tested with stand-in machines and with the [real program](../../model/private-machine/README.md), next to the [lock](../README.md) and the [receipt](../receipt/README.md) it needs. This folder is for the asker's device and the machines. [`relay/`](../relay/) is for whoever passes questions on.
 
 ```ts
 const relay = new PrivateRelay(mostBytes); // each call below returns orders to carry out
 relay.ready(machine); relay.gone(machine); relay.ask({ id, group, bytes }); relay.cancel(id); relay.aheadOf(id);
-relay.written(id, machine, now); await relay.signed({ question: id, attempt, signed }); relay.late(id, machine);
+relay.refused(id, machine, now); relay.written(id, machine, now); await relay.signed({ question: id, attempt, signed }); relay.late(id, machine);
 
 const signed = await signAnswer({ machine, key, group }, { fingerprints, model }, { machines, at }, now); // in a machine
 const answer = new AgreedAnswer(answerKeys, [start, start]); // on the device
@@ -31,6 +31,8 @@ await acceptAnswer(asked, answer, delivered, registry); // "good", or what is wr
 | No fresh pair agrees | The person is told. Every machine involved is re-tested, and nobody is marked |
 | A machine stops sending, leaves, or signs badly | It is marked late, and another free machine writes the answer from the start. The other one doesn't write again |
 | Too few machines are free | The question waits, and the person can see how many are ahead. It never goes to one machine alone |
+| Both machines say they can't read the question | The person is told, and nobody is marked. The device locked something no machine can answer |
+| One says so and the other writes an answer | The one that refused is marked late, and another writes in its place |
 | The group has too few machines left | The person is told |
 | The person stops it | Both machines stop, and nobody is marked. There is no receipt for a stopped answer |
 
@@ -72,4 +74,4 @@ A machine that is free only looks at the questions that name it. What is held is
 
 - The server's routes and the page, keeping an answer for somebody who closed the page, and a limit on how long a question waits.
 - Counting marks on Solana (#106), and the questions with known answers for a re-test. **Three signatures alone must not take a machine off the list.** Two bad machines and a bad asker could sign them without the relay. Somebody has to be able to run the question again before a mark counts for good (#137).
-- The machines' own code in Rust, and the same tests on real sealed machines of each kind (#118, #119).
+- The same tests on real sealed machines of each kind (#118, #119). The machines' own program is in [packages/model/private-machine](../../model/private-machine/README.md), and runs on ordinary computers so far.
