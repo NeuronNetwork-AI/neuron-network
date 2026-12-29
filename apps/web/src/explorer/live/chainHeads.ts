@@ -13,18 +13,19 @@ export type ChainHeads = {
 };
 
 export async function readChainHeads(reading: Reading, chain: LiveChain): Promise<ChainHeads> {
-  const [slot, heads, ...lasts] = await reading.rpc.batch([
+  const sessions = chain.cast.flatMap(({ session }) => (session === undefined ? [] : [session]));
+  const [slot, accounts, ...lasts] = await reading.rpc.batch([
     ["getSlot", [{ commitment: "confirmed" }]],
-    ["getMultipleAccounts", [chain.cast.map((member) => member.session), HEAD_SLICE]],
-    ...chain.cast.map(
-      (member) => ["getSignaturesForAddress", [member.session, { limit: 1 }]] as const,
-    ),
+    ["getMultipleAccounts", [sessions, HEAD_SLICE]],
+    ...sessions.map((session) => ["getSignaturesForAddress", [session, { limit: 1 }]] as const),
   ]);
   reading.check();
   if (slot && !slot.ok) throw slot.error;
+  const heads = parseHeads(resultOf(accounts)) ?? [];
+  const places = chain.cast.map(({ session }) => sessions.indexOf(session ?? ""));
   return {
     slot: readable(parseNatural(resultOf(slot)), "latest block"),
-    heads: parseHeads(resultOf(heads)) ?? [],
-    lastSlots: lasts.map((last) => parseSignatures(resultOf(last))?.[0]?.slot ?? -1),
+    heads: places.map((place) => heads[place] ?? null),
+    lastSlots: places.map((place) => parseSignatures(resultOf(lasts[place]))?.[0]?.slot ?? -1),
   };
 }

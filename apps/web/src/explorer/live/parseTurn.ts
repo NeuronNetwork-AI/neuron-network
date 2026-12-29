@@ -22,7 +22,8 @@ function parseSlots(slots: unknown): Slots | undefined | null {
   if (!Array.isArray(slots)) return null;
   const [first, last]: unknown[] = slots;
   if (!isNatural(first) || !isNatural(last)) return null;
-  return last >= first && last - first <= LONGEST_TURN ? [first, last] : null;
+  if (last < first) return null;
+  return last - first <= LONGEST_TURN ? [first, last] : undefined;
 }
 
 export function parseTurn(turn: unknown): Turn | null {

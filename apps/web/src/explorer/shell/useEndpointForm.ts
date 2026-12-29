@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { readUrl } from "../../server/readUrl.ts";
 import type { Actions } from "../session/actions.ts";
 import type { Network } from "../session/board.ts";
 import { formValues } from "./presets.ts";
@@ -29,7 +30,7 @@ export function useEndpointForm(network: Network | null, actions: Actions) {
     event.preventDefault();
     const picked = preset.current?.value ?? "";
     const address = picked === "custom" ? (url.current?.value.trim() ?? "") : picked;
-    if (!URL.canParse(address)) return url.current?.focus();
+    if (!readUrl(address)) return url.current?.focus();
     actions.connectTo(address, token.current?.value.trim() ?? "");
   };
   return { preset, url, token, isCustom, change, submit };

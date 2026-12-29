@@ -47,6 +47,53 @@ test("names whoever signs the first session's prompts as the story's server", as
   expect(directory.label(address(9))).toBe("The story's server");
 });
 
+test("a story that has no session yet is still read, with nobody writing", async () => {
+  const waiting = [
+    { ...lily, session: null },
+    { ...lily, id: "ben", session: null },
+  ];
+  const methods = { getSlot: 40, getMultipleAccounts: { value: [] } };
+  const reading = await readingOf({ methods, info: { ...info, session: null, cast: waiting } });
+  if (!reading.chain) throw new Error("no chain");
+
+  await createServerNamer(reading.rpc, reading.known.directory)(reading.chain);
+  const { slot, lastSlots, heads } = await readChainHeads(reading, reading.chain);
+
+  expect([slot, lastSlots, heads]).toEqual([40, [-1, -1], [null, null]]);
+  expect(whoseTurn(reading.chain, lastSlots).inProgress).toBe(false);
+});
+
+test("heads and last blocks stay with their own character when one has no session", async () => {
+  const cast = [{ ...lily, id: "ben", session: null }, lily];
+  const methods = {
+    getSlot: 40,
+    getMultipleAccounts: { value: [{ data: ["AQI=", "base64"] }] },
+    getSignaturesForAddress: [{ signature: "s", slot: 12 }],
+  };
+  const reading = await readingOf({ methods, info: { ...info, cast } });
+  if (!reading.chain) throw new Error("no chain");
+
+  const { lastSlots, heads } = await readChainHeads(reading, reading.chain);
+
+  expect([lastSlots, heads]).toEqual([
+    [-1, 12],
+    [null, Uint8Array.of(1, 2)],
+  ]);
+});
+
+test("a line over more blocks than a page can fetch is shown without its blocks", async () => {
+  const [line] = info.turns;
+  const turns = [
+    { ...line, slots: [100, 601] },
+    { ...line, slots: [100, 600] },
+    { ...line, slots: [1, 1e9] },
+  ];
+
+  const { chain } = await readingOf({ methods: {}, info: { ...info, turns } });
+
+  expect(chain?.turns.map(({ slots }) => slots)).toEqual([undefined, [100, 600], undefined]);
+});
+
 test("a session written to after the last line is mid-line", async () => {
   const methods = {
     getSlot: 40,
