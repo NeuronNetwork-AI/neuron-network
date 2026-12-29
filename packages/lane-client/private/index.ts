@@ -5,3 +5,6 @@ export type { LaneErrorCode } from "../errors.ts";
 export type { PrivateAnswer, PrivateAskOptions, PrivateLaneConversation } from "./conversation.ts";
 export { PrivateLane } from "./lane.ts";
 export type { PrivateConversationOptions, PrivateLaneOptions } from "./lane.ts";
+export type { PageRules } from "../../private-question/page/index.ts";
+export { readPrivatePage } from "./page.ts";
+export type { PrivatePage, PrivatePageOptions } from "./page.ts";
