@@ -3,16 +3,11 @@ import assert from "node:assert/strict";
 import { found } from "../../../tests/shared/found.ts";
 import { checkShown } from "../receipt/index.ts";
 import { refusedAs } from "./a-question.ts";
-import { all, askAt, reading, refusal } from "./a-scripted-site.ts";
+import { all, askAt, reading, refusal, twoSay } from "./a-scripted-site.ts";
 import type { Desk, Play } from "./a-scripted-site.ts";
 
 const words = (text: string) => ({ step: "words", text });
 const STARTS_OVER = { step: "starts-over" };
-
-async function twoSay(desk: Desk, [one, other]: readonly [number, number], says: string) {
-  const [first, second] = [await desk.writer(one), await desk.writer(other)];
-  return [first.started, await first.says(says), await first.ends(), second.started, await second.says(says), await second.ends()];
-}
 
 const twoAnswer: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")])];
 

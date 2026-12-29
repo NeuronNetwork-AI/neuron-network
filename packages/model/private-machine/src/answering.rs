@@ -26,6 +26,10 @@ fn work_before(question: &Question) -> [u8; 32] {
     hash.finalize().into()
 }
 
+fn longest_prompt(question: &Question, holds: usize) -> usize {
+    holds - (question.longest_answer as usize).min(holds / 2)
+}
+
 fn ending_of(done: u32) -> Ending {
     match done {
         DONE_NO => Ending::Stopped,
@@ -70,7 +74,8 @@ impl<'m> Answering<'m> {
         goes_on: impl Fn() -> bool + Sync,
     ) -> Result<Closing, Refusal> {
         let model = self.engine.model();
-        let prompt = prompt_for(&question.conversation, self.chat.as_ref())
+        let longest_prompt = longest_prompt(question, model.cfg.seq_len);
+        let prompt = prompt_for(&question.conversation, self.chat.as_ref(), longest_prompt)
             .ok_or(Refusal::NotAConversation)?;
         let mut session = self
             .session_for(question, &prompt)

@@ -15,6 +15,22 @@ for await (const step of askPrivately({ way, purse, question, approved, signal }
 
 `approved` is what [`approvedFor`](../registry/README.md) gives. `way` is how it reaches the site: [through a forwarder](../ways/README.md) picked for this question, or `straightTo(site)` in a trial. `purse` is one `new Purse(straightTo(site))` for the whole visit. It holds the [tokens](../tokens/README.md) that pay, and gets new ones when it runs out. Call `purse.fill(signal)` when the page opens. To stop, abort `signal` or leave the loop. Everything else that goes wrong is thrown, with a message a person can read.
 
+## A conversation
+
+```ts
+const talk = new PrivateConversation({ wayForOneQuestion: () => forwarders.forOneQuestion(), purse, approvedNow, model, sampling, longestAnswer, system });
+for await (const step of talk.ask("What is this rash?", signal)) { ... } // the same steps as above
+for await (const step of talk.ask("And if it spreads?", signal)) { ... }
+talk.end(); // forgets everything
+```
+
+- **Every question carries the whole conversation,** locked again with new keys. So any two machines can answer it, and no machine has to remember anything. Each question goes its own way, with its own token, seed and salt.
+- **The machine leaves out the oldest questions and answers** when the model can't hold them all. The system's words and the newest question always stay. The machine does it because it has the model's tokenizer, so it knows exactly what fits, and every machine leaves out the same ones. The ticket has the device do it, which would mean guessing, or loading a tokenizer of a few megabytes into the page. The page isn't told what was left out.
+- **A question without a proven answer isn't part of the conversation.** Neither is one that was stopped.
+- **Only the device has it.** It is kept in memory until `end`, or until the page closes. Saving it isn't built.
+- One question at a time. The next one is refused until the answer to the last is in, or was stopped.
+- A longer conversation shows as a larger question: 16 KB, 64 KB, 256 KB or 1 MB. Past that the device leaves out the oldest turns itself.
+
 ## What a page has to know
 
 - **Words that were shown aren't checked until `answered`.** They are what both machines wrote, so one machine can't slip in a word. That the two are the approved ones who signed is known only at the end.
@@ -27,4 +43,4 @@ for await (const step of askPrivately({ way, purse, question, approved, signal }
 
 ## Tests
 
-`tests/ask-privately.test.ts` asks a stand-in site. `apps/api/private-questions/tests/real-machines.test.ts` asks the real server, with two real machine programs behind it.
+`tests/ask-privately.test.ts` and `tests/conversation.test.ts` ask a stand-in site. In `apps/api/private-questions/tests/`, `real-machines.test.ts` asks the real server, with two real machine programs behind it.

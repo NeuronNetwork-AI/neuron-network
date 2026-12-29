@@ -6,6 +6,7 @@ import { askPrivately, Purse, straightTo } from "../ask/index.ts";
 import type { Step } from "../ask/index.ts";
 import { fromBase64, textBytes, toBase64 } from "../bytes.ts";
 import { AnswerStream, openQuestion, signAnswer } from "../index.ts";
+import type { PrivateQuestion } from "../index.ts";
 import { fingerprintsOf } from "../receipt/index.ts";
 import type { Entry } from "../registry/index.ts";
 import { Till } from "../tokens/index.ts";
@@ -75,6 +76,10 @@ export class Desk {
     return { tell: "answered", at: ANSWERED_AT, signatures: await Promise.all(signatures) };
   }
 
+  async asked(): Promise<PrivateQuestion> {
+    return (await this.#open(0)).question;
+  }
+
   #open(at: number): Promise<InMachine> {
     return openQuestion(this.#locked, found(NAMES[at]), found(this.#machines[at]).keys);
   }
@@ -111,7 +116,13 @@ export async function askAt(t: TestContext, plays: readonly Play[], { signal = n
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const way = straightTo(site);
   const purse = new Purse(way);
-  return { posts, till, purse, steps: askPrivately({ way, purse, question: aQuestion(), approved: machines.map(listed), signal }) };
+  const approved = machines.map(listed);
+  return { posts, till, purse, way, approved, steps: askPrivately({ way, purse, question: aQuestion(), approved, signal }) };
+}
+
+export async function twoSay(desk: Desk, [one, other]: readonly [number, number], says: string): Promise<Told[]> {
+  const [first, second] = [await desk.writer(one), await desk.writer(other)];
+  return [first.started, await first.says(says), await first.ends(), second.started, await second.says(says), await second.ends()];
 }
 
 export async function all(steps: AsyncIterable<Step>): Promise<Step[]> {
