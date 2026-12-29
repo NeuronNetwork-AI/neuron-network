@@ -20,6 +20,14 @@ fn nested_objects() -> String {
     r#"{"in":"#.repeat(FAR_PAST_THE_LIMIT) + "1" + &"}".repeat(FAR_PAST_THE_LIMIT)
 }
 
+fn lists_that_get_past_the_limit(layers: usize) -> String {
+    (0..layers).fold("1".to_string(), |inner, _| {
+        let lists = "[".repeat(120) + &inner + &"]".repeat(120);
+        let escaped = lists.replace('\\', "\\u005c").replace('"', "\\u0022");
+        format!(r#"{{"$serde_json::private::RawValue":"{escaped}"}}"#)
+    })
+}
+
 async fn server_that_always_says(reply: String) -> String {
     let app = Router::new().fallback(move || std::future::ready(reply.clone()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -90,5 +98,21 @@ async fn a_followed_node_whose_reply_is_nested_too_deep_is_refused() {
     assert_eq!(
         said,
         format!("{url}/sync didn't answer as a neuron-node does")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_result_made_to_get_past_the_nesting_limit_is_refused_when_checking_an_answer() {
+    let reply = format!(
+        r#"{{"jsonrpc":"2.0","id":1,"result":{}}}"#,
+        lists_that_get_past_the_limit(400)
+    );
+    let url = server_that_always_says(reply).await;
+
+    let said = checking_an_answer_from(&url).await;
+
+    assert_eq!(
+        said,
+        format!("{url}/rpc answered 200 OK, and not as a neuron-node's RPC does")
     );
 }
