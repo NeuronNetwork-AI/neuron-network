@@ -1,5 +1,6 @@
 import { PrivateRelay } from "../../../packages/private-question/relay/index.ts";
 import type { Join, LockedQuestion, Order, Question, WrongMark } from "../../../packages/private-question/relay/index.ts";
+import { priceOf } from "../../../packages/private-question/tokens/index.ts";
 import type { Failure } from "../../../packages/private-question/known/index.ts";
 import { AnswerBox } from "./answer-box.ts";
 import type { Reading } from "./answer-box.ts";
@@ -64,6 +65,7 @@ export class PrivateRoom {
   lockAgain(key: string, locked: LockedQuestion): void {
     const before = this.#boxOf(key);
     if (before.fingerprint === locked.fingerprint) return;
+    if (before.price !== priceOf(locked)) throw new PrivateRefusal("price");
     this.#leave(key, locked, (question) => {
       const orders = this.#relay.lockedAgain(before.question, question);
       if (orders === null) throw new PrivateRefusal("asked");
@@ -118,7 +120,7 @@ export class PrivateRoom {
     if (!this.#machines.areListed(group)) throw new PrivateRefusal("group");
     const question = newName();
     const orders = enter({ id: question, group, bytes: text.length });
-    this.#boxes.open(new AnswerBox({ key, question, fingerprint: locked.fingerprint, locked: text, now: Date.now() }));
+    this.#boxes.open(new AnswerBox({ key, question, fingerprint: locked.fingerprint, locked: text, price: priceOf(locked), now: Date.now() }));
     this.#courier.follow(orders);
   }
 

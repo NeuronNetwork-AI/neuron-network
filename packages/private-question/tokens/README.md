@@ -5,20 +5,31 @@ What pays for a private question without saying who asked ([#132](https://github
 1. The device makes five numbers up, blinds them, and sends them to `/feed/private/tokens`.
 2. The site signs them with one key for everyone, and proves it used that key.
 3. The device takes the blinding off. What is left is five tokens the site has never seen.
-4. Each question carries one. The site can tell that it signed the token, and not when or for whom.
+4. Each question carries one or more, by its size. The site can tell that it signed them, and not when or for whom.
+
+| A question sent as | Costs |
+|---|---|
+| 16 KB | 1 token |
+| 64 KB | 2 |
+| 256 KB | 3 |
+| 1 MB | 5 |
+
+A question carries the whole conversation, so a long one moves up a size. These numbers are a starting point, not worked out from what a machine spends. Each app's rules will set them (#140).
 
 ## What can be counted on
 
 - **A token can't be matched to who got it.** That holds even for somebody who keeps everything the site ever saw. It takes one thing for granted: that everybody was shown the same key. See the next point.
 - **A key made for one person is refused.** A dishonest site could show somebody a key of their own, and then know their tokens. So before it asks for tokens, the device [compares the site's key](../registry/README.md#the-key-that-signs-tokens) with the one posted on Solana for everybody. With any other key it asks for nothing.
-- **A token is good once.** The same question sent again after a lost answer costs nothing more. A question the site had no room for doesn't use the token up.
-- **Everybody gets five,** so nobody stands out by how many they take.
+- **A token is good once.** The same question sent again after a lost answer costs nothing more. A question the site had no room for, or one paid with too few or too many, doesn't use any up.
+- **The number of tokens says nothing new.** The site sees a question's size anyway, and the price follows from that alone. The number is exact, so nobody stands out by paying more.
+- **What was paid for can't grow.** A waiting question can be locked again for other machines, but only at the size it had.
+- **Everybody gets five at a time,** so nobody stands out by how many they take. Five pays for one question of any size, so a page that got them when it opened has enough for the first one.
 - **Nothing is written down.** The key and the numbers of spent tokens are in memory only. A key signs for a day, or for 500,000 tokens if that comes sooner, and its tokens are good until the next key is replaced too. After a restart, a device gets new ones by itself.
 
 ## What can't be, yet
 
 - **That the key is posted.** The program that posts it doesn't exist yet (#113), so the check runs against stand-ins. The site's trial page has no list to read, takes the site's word for the key, and tells people not to type anything private.
-- **The time.** Somebody who gets tokens and asks a second later can be guessed at. A page should call `purse.fill()` when it opens, and not when the person asks.
+- **The time.** Somebody who gets tokens and asks a second later can be guessed at. A long question asked with too few left makes the device get five more just before. A page should call `purse.fill()` when it opens, and not when the person asks.
 - **The address.** The site sees who gets tokens. It sees where a question comes from too, unless it goes through a [forwarder](../ways/README.md).
 
 ## What it is made of
@@ -34,4 +45,4 @@ On an Apple laptop the device needs 11 ms for five tokens, the site 6 ms to sign
 
 ## Still to do (#132)
 
-Buying with SOL, USDC and NEURON through Helius's rings, prices by size, refunds, and paying the machines. Each of those needs a decision, or something of Helius's that isn't on the main network yet.
+Buying with SOL, USDC and NEURON through Helius's rings, refunds, and paying the machines. Each of those needs a decision, or something of Helius's that isn't on the main network yet.

@@ -3,13 +3,14 @@ import type { Told } from "./schemas.ts";
 
 const MOST_AT_ONCE = 200;
 
-type Opened = { readonly key: string; readonly question: string; readonly fingerprint: string; readonly locked: string; readonly now: number };
+type Opened = { readonly key: string; readonly question: string; readonly fingerprint: string; readonly locked: string; readonly price: number; readonly now: number };
 export type Reading = { readonly told: Told[]; readonly next: number; readonly ended: boolean };
 
 export class AnswerBox {
   readonly key: string;
   readonly question: string;
   readonly fingerprint: string;
+  readonly price: number;
   locked: string | null;
   bytes = 0;
   readAt: number;
@@ -18,11 +19,12 @@ export class AnswerBox {
   readonly #bytesFrom = new Map<string, number>();
   readonly #bell = new Bell();
 
-  constructor({ key, question, fingerprint, locked, now }: Opened) {
+  constructor({ key, question, fingerprint, locked, price, now }: Opened) {
     this.key = key;
     this.question = question;
     this.fingerprint = fingerprint;
     this.locked = locked;
+    this.price = price;
     this.readAt = now;
   }
 

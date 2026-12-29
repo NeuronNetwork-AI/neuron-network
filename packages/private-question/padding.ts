@@ -5,7 +5,7 @@ const KIB = 1024;
 const LENGTH_BYTES = 4;
 
 const LARGEST = 1024 * KIB;
-const QUESTION_SIZES = [16 * KIB, 64 * KIB, 256 * KIB, LARGEST] as const;
+export const QUESTION_SIZES = [16 * KIB, 64 * KIB, 256 * KIB, LARGEST] as const;
 
 export const LONGEST_QUESTION = LARGEST - LENGTH_BYTES;
 

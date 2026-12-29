@@ -2,6 +2,7 @@ import { randomBytes, toBase64 } from "../bytes.ts";
 import type { LockedQuestion } from "../locked-question.ts";
 import { isRefusedAs } from "../post.ts";
 import { rest } from "../rest.ts";
+import { priceOf } from "../tokens/price.ts";
 import type { Told } from "./told.ts";
 import { reading } from "./told.ts";
 import type { Way } from "../ways/straight.ts";
@@ -47,17 +48,17 @@ export class Box {
 
   async leave(): Promise<void> {
     try {
-      await this.#askWithToken();
+      await this.#askWithTokens();
     } catch (error) {
       if (!isRefusedAs(error, NOT_TAKEN)) throw error;
       this.#left.purse.empty();
-      await this.#askWithToken();
+      await this.#askWithTokens();
     }
   }
 
-  async #askWithToken(): Promise<void> {
+  async #askWithTokens(): Promise<void> {
     const { way, purse, key, locked, signal } = this.#left;
-    const token = urlSafe(toBase64(await purse.take(signal)));
-    await way({ name: "ask", body: { key, locked }, signal, token });
+    const tokens = (await purse.take(priceOf(locked), signal)).map((token) => urlSafe(toBase64(token)));
+    await way({ name: "ask", body: { key, locked }, signal, tokens });
   }
 }

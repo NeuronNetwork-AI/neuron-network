@@ -13,6 +13,7 @@ const EXCHANGE = "A".repeat(1496);
 const WRAPPED = "A".repeat(64);
 const { openings, ...rest } = aLockedQuestion();
 const LOCKED = { ...rest, openings: openings.map(({ machine }) => ({ machine, exchange: EXCHANGE, wrappedKey: WRAPPED })) };
+const LONG_BODY = "A".repeat(40_000);
 const PATHS = ["way-in", "forwarded", "till", "tokens", "ask", "lock-again", "read", "stop", "machine/join", "machine/turn"];
 
 const TOKEN_WAITS_MS = 10_000;
@@ -22,8 +23,8 @@ async function served(t: TestContext, { desk, allowed }: Given = {}) {
   const costs: number[] = [];
   const spend = allowed ?? ((_client: string, calls: number) => costs.push(calls) > 0);
   const { url, logged } = await aSite(t, { allowed: spend, desk: desk === undefined ? await aDesk() : desk });
-  const post = async (path: string, body: unknown, token = "") => {
-    const answer = await fetch(`${url}/feed/private/${path}`, { method: "POST", headers: token === "" ? {} : { authorization: `PrivateToken token="${token}"` }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const post = async (path: string, body: unknown, ...tokens: string[]) => {
+    const answer = await fetch(`${url}/feed/private/${path}`, { method: "POST", headers: tokens.length === 0 ? {} : { authorization: tokens.map((token) => `PrivateToken token="${token}"`).join(", ") }, body: typeof body === "string" ? body : JSON.stringify(body) });
     return { status: answer.status, body: (await answer.json()) as Record<string, any> };
   };
   const buy = async () => {
@@ -56,7 +57,7 @@ test("every address is closed where no machines are listed", async (t) => {
 
 test("a question goes to a machine as it was locked, and its asker reads what the machine sends", async (t) => {
   const { post, buy, costs, logged } = await served(t);
-  const [token] = await buy();
+  const [token = ""] = await buy();
   const machines = await Promise.all(LISTED.slice(0, 2).map((machine) => joinAndPassTest(post, machine)));
   const asked = await post("ask", { key: KEY, locked: LOCKED }, token);
   const [turn] = await Promise.all(machines.map(({ next }) => next));
@@ -90,7 +91,7 @@ test("whoever is over the limit is refused before what they sent is read", async
 
 test("a body of the wrong shape or size is refused in plain words", async (t) => {
   const { post, buy, logged } = await served(t);
-  const [token] = await buy();
+  const [token = ""] = await buy();
   const wrong = [
     ["ask", "not json"],
     ["ask", { key: KEY, locked: { ...LOCKED, words: "What is this rash?" } }],
@@ -122,7 +123,7 @@ test("a machine that isn't let in is told why", async (t) => {
 
 test("a token pays for one question, and asking again after a lost answer costs nothing more", async (t) => {
   const { post, buy } = await served(t);
-  const [token, another] = await buy();
+  const [token = "", another = ""] = await buy();
   const first = { key: KEY, locked: LOCKED };
   const second = { key: askersKey("z"), locked: { ...LOCKED, fingerprint: aLockedQuestion("z").fingerprint } };
   const answers = [await post("ask", first, token), await post("ask", first, token), await post("ask", second, token), await post("ask", second, another)];
@@ -135,13 +136,63 @@ test("a token pays for one question, and asking again after a lost answer costs 
 test("locking a waiting question again needs its key and no token, and counts as one check", async (t) => {
   const checked: number[] = [];
   const { post, buy } = await served(t, { desk: await aDesk({ limits: { purses: () => true, checks: (_client, calls) => checked.push(calls) < 4 } }) });
-  const [token] = await buy();
+  const [token = ""] = await buy();
   const again = { ...LOCKED, fingerprint: aLockedQuestion("z").fingerprint };
   await post("ask", { key: KEY, locked: LOCKED }, token);
   const answers = [await post("lock-again", { key: KEY, locked: again }), await post("lock-again", { key: askersKey("x"), locked: again }), await post("lock-again", "not json")];
 
   assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), [[200, undefined], [404, "box"], [429, "rate"]]);
   assert.deepEqual(checked, [1, 1, 1, 1]);
+});
+
+test("a question that isn't paid with the tokens its size costs is refused, and keeps them", async (t) => {
+  const { post, buy } = await served(t);
+  const [one = "", two = "", three = ""] = await buy();
+  const long = { key: KEY, locked: { ...LOCKED, body: LONG_BODY } };
+  const wrong = [await post("ask", long, one), await post("ask", long, one, two, three), await post("ask", { key: KEY, locked: LOCKED }, one, two), await post("ask", long, one, one)];
+
+  assert.deepEqual(wrong.map(({ status, body }) => [status, body["error"]]), [[402, "price"], [402, "price"], [402, "price"], [401, "token"]]);
+  assert.deepEqual((await post("ask", long, one, two)).body, { kept: true });
+  assert.equal((await post("ask", { key: askersKey("z"), locked: LOCKED }, two)).status, 401);
+});
+
+test("one spent token among good ones is refused, and the good ones aren't spent", async (t) => {
+  const { post, buy } = await served(t);
+  const [spent = "", good = ""] = await buy();
+  await post("ask", { key: KEY, locked: LOCKED }, spent);
+  const mixed = await post("ask", { key: askersKey("z"), locked: { ...LOCKED, body: LONG_BODY } }, good, spent);
+  const after = await post("ask", { key: askersKey("y"), locked: LOCKED }, good);
+
+  assert.deepEqual([mixed.status, mixed.body["error"], after.status], [401, "token", 200]);
+});
+
+test("a made-up token behind a genuine one is refused, and the genuine one isn't spent", async (t) => {
+  const { post, buy } = await served(t);
+  const [good = ""] = await buy();
+  const mixed = await post("ask", { key: KEY, locked: { ...LOCKED, body: LONG_BODY } }, good, `${good.slice(0, -1)}${good.endsWith("A") ? "B" : "A"}`);
+
+  assert.deepEqual([mixed.status, mixed.body["error"]], [401, "token"]);
+  assert.equal((await post("ask", { key: KEY, locked: LOCKED }, good)).status, 200);
+});
+
+test("a waiting question can't be made longer than what was paid for", async (t) => {
+  const { post, buy } = await served(t);
+  const [token = ""] = await buy();
+  await post("ask", { key: KEY, locked: LOCKED }, token);
+  const longer = await post("lock-again", { key: KEY, locked: { ...LOCKED, fingerprint: aLockedQuestion("z").fingerprint, body: LONG_BODY } });
+
+  assert.deepEqual([longer.status, longer.body["error"]], [402, "price"]);
+  assert.equal((await post("ask", { key: KEY, locked: LOCKED }, token)).status, 200);
+});
+
+test("each token counts as one check, and more than any question costs aren't looked at", async (t) => {
+  const checked: number[] = [];
+  const { post, buy } = await served(t, { desk: await aDesk({ limits: { purses: () => true, checks: (_client, calls) => checked.push(calls) > 0 } }) });
+  const tokens = [...(await buy()), ...(await buy())];
+  const long = { key: KEY, locked: { ...LOCKED, body: LONG_BODY } };
+  const answers = [await post("ask", long, ...tokens.slice(0, 2)), await post("ask", long, ...tokens.slice(2, 8))];
+
+  assert.deepEqual([answers.map(({ status }) => status), checked], [[200, 401], [2]]);
 });
 
 test("getting tokens uses up none of the site's calls, and one address gets them twice in ten seconds", async (t) => {
@@ -158,7 +209,7 @@ test("getting tokens uses up none of the site's calls, and one address gets them
 
 test("a question without a genuine token is refused before it is read", async (t) => {
   const { post, buy } = await served(t);
-  const [foreign] = await (await served(t)).buy();
+  const [foreign = ""] = await (await served(t)).buy();
   const answers = [await post("ask", "not json"), await post("ask", "not json", "A".repeat(216)), await post("ask", "not json", foreign)];
 
   assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), Array(3).fill([401, "token"]));

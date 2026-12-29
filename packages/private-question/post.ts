@@ -8,7 +8,7 @@ const BUSY = 500;
 
 export type Answer = { readonly status: number; readonly text: string };
 export type Attempts = { readonly to: string; readonly signal: AbortSignal; readonly send: () => Promise<Answer> };
-export type Posting = { readonly url: string; readonly body: object; readonly signal: AbortSignal; readonly token?: string };
+export type Posting = { readonly url: string; readonly body: object; readonly signal: AbortSignal; readonly tokens?: readonly string[] };
 
 export class Refused extends Error {
   readonly code: string;
@@ -23,7 +23,7 @@ export class Unreachable extends Error {}
 
 export const isRefusedAs = (error: unknown, code: string): boolean => error instanceof Refused && error.code === code;
 
-export const paidWith = (token: string | undefined): string => (token === undefined ? "" : `PrivateToken token="${token}"`);
+export const paidWith = (tokens: readonly string[] = []): string => tokens.map((token) => `PrivateToken token="${token}"`).join(", ");
 
 const untilTooLate = (signal: AbortSignal): AbortSignal => ("any" in AbortSignal ? AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]) : signal);
 
@@ -60,8 +60,8 @@ export async function untilAnswered(attempts: Attempts, tries = 1): Promise<unkn
   return untilAnswered(attempts, tries + 1);
 }
 
-export function post({ url, body, signal, token }: Posting): Promise<unknown> {
-  const authorization = paidWith(token);
+export function post({ url, body, signal, tokens }: Posting): Promise<unknown> {
+  const authorization = paidWith(tokens);
   const headers = { "content-type": "application/json", ...(authorization && { authorization }) };
   const send = async (): Promise<Answer> => {
     const answer = await fetch(url, { ...quietly(signal), headers, body: JSON.stringify(body) });

@@ -9,7 +9,7 @@ import type { Till } from "../../../packages/private-question/tokens/index.ts";
 import type { PrivateDesk } from "./open.ts";
 import type { PrivateRoom } from "./private-room.ts";
 import { PrivateRefusal } from "./refusals.ts";
-import { tokenIn } from "./tokens.ts";
+import { tokensIn } from "./tokens.ts";
 
 function refusalFor(error: unknown): PrivateRefusal {
   if (error instanceof PrivateRefusal) return error;
@@ -49,11 +49,11 @@ export class Door {
 
   readonly isOpen = async (): Promise<void> => void this.#open;
 
-  readonly takesToken = async ({ raw }: FastifyRequest): Promise<void> => {
+  readonly takesTokens = async ({ raw }: FastifyRequest): Promise<void> => {
     const { till, limits } = this.#open;
-    const token = tokenIn(raw.headers.authorization);
-    this.#spend(limits.checks, raw, 1);
-    if (!(await till.takes(token))) throw new PrivateRefusal("token");
+    const tokens = tokensIn(raw.headers.authorization);
+    this.#spend(limits.checks, raw, tokens.length);
+    for (const token of tokens) if (!(await till.takes(token))) throw new PrivateRefusal("token");
   };
 
   readonly signsTokens = async ({ raw }: FastifyRequest): Promise<void> => this.#spend(this.#open.limits.purses, raw, 1);

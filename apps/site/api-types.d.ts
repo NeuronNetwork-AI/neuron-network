@@ -7073,7 +7073,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Needs a token: Authorization: PrivateToken token="..." */
+        /** Leaves a question that was locked on the asker's device, for two of the machines it names to answer. Costs 1, 2, 3 or 5 tokens by its size: Authorization: PrivateToken token="...", PrivateToken token="..." */
         post: {
             parameters: {
                 query?: never;
@@ -7151,6 +7151,25 @@ export interface paths {
                              * @enum {string}
                              */
                             error: "token";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "price";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -7348,6 +7367,25 @@ export interface paths {
                              * @enum {string}
                              */
                             error: "body" | "group";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                402: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "price";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

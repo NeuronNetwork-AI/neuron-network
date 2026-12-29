@@ -87,7 +87,7 @@ export class Desk {
 
 const listed = ({ key }: Machine, at: number): Entry => ({ ...entryFor(found(GROUP[at])), key, measurement: "", provider: 1, dataCenter: 1, hasEnded: false });
 
-export async function askAt(t: TestContext, plays: readonly Play[], { signal = new AbortController().signal, refusedAsks = [] as Reply[], refusedLocks = [] as Reply[] } = {}) {
+export async function askAt(t: TestContext, plays: readonly Play[], { signal = new AbortController().signal, refusedAsks = [] as Reply[], refusedLocks = [] as Reply[], question = aQuestion() } = {}) {
   const machines = await makeMachines(8);
   const till = await Till.open(ANSWERED_AT);
   const posts: { name: string; body: Record<string, unknown>; token: string | undefined }[] = [];
@@ -117,7 +117,7 @@ export async function askAt(t: TestContext, plays: readonly Play[], { signal = n
   const way = straightTo(site);
   const purse = new Purse(way, trustingTheSite);
   const approved = machines.map(listed);
-  return { posts, till, purse, way, approved, steps: askPrivately({ way, purse, question: aQuestion(), approved, signal }) };
+  return { posts, till, purse, way, approved, steps: askPrivately({ way, purse, question, approved, signal }) };
 }
 
 export async function twoSay(desk: Desk, [one, other]: readonly [number, number], says: string): Promise<Told[]> {

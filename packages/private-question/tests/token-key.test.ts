@@ -69,6 +69,6 @@ test("a site that shows one person a key of their own is asked for no tokens", a
   };
   const purse = new Purse(site, (key) => new TokenKeys(both(aTokenKey(keyOf(1))), "list").confirm(key, NOW));
 
-  await assert.rejects(purse.take(new AbortController().signal), refused);
+  await assert.rejects(purse.take(1, new AbortController().signal), refused);
   assert.deepEqual(asked, ["till"]);
 });

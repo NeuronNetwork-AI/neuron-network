@@ -23,18 +23,20 @@ export class Purse {
   }
 
   async fill(signal: AbortSignal): Promise<void> {
-    if (this.#tokens.length > 0) return;
+    if (this.#tokens.length === 0) await this.#fetchMore(signal);
+  }
+
+  async #fetchMore(signal: AbortSignal): Promise<void> {
     const { key } = till.parse(await this.#way({ name: "till", body: {}, signal }));
     await this.#confirm(key);
     const { request, kept } = await blindTokens(key);
     const { response } = signed.parse(await this.#way({ name: "tokens", body: { request: toBase64(request) }, signal }));
-    this.#tokens = finishTokens(key, kept, response);
+    this.#tokens.push(...finishTokens(key, kept, response));
   }
 
-  async take(signal: AbortSignal): Promise<Bytes> {
-    await this.fill(signal);
-    const token = this.#tokens.pop();
-    return token ?? this.take(signal);
+  async take(count: number, signal: AbortSignal): Promise<Bytes[]> {
+    while (this.#tokens.length < count) await this.#fetchMore(signal);
+    return this.#tokens.splice(-count);
   }
 
   empty(): void {
