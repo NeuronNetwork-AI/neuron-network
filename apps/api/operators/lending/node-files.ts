@@ -15,7 +15,7 @@ type Log = (line: string) => void;
 export type Kept = Record<string, unknown>;
 export const isKept = (value: unknown): value is Kept => typeof value === "object" && value !== null && !Array.isArray(value);
 const readJson = (file: string): unknown => JSON.parse(fs.readFileSync(file, "utf8"));
-const isMissing = (e: unknown): boolean => e instanceof Error && "code" in e && e.code === "ENOENT";
+export const isMissing = (e: unknown): boolean => e instanceof Error && "code" in e && e.code === "ENOENT";
 export const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function readStanding(dataDir: string): Record<string, Standing> {

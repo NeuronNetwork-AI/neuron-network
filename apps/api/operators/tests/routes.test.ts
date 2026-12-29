@@ -60,6 +60,7 @@ const ROUTES = [
   { method: "GET", at: "/feed/operators/list", cost: 2, closed: "closed" },
   { method: "POST", at: "/feed/operators", cost: 5, closed: "closed" },
   { method: "GET", at: `/feed/operators/status?key=${WALLET}`, cost: 2, closed: "lane" },
+  { method: "GET", at: "/feed/operators/cards", cost: 2, closed: "lend" },
   { method: "POST", at: "/feed/operators/link", cost: 2, closed: "lend" },
   { method: "POST", at: "/feed/operators/mine", cost: 2, closed: "lend" },
   { method: "POST", at: "/feed/operators/sign-in", cost: 5, closed: "lend" },

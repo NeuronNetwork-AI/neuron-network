@@ -113,6 +113,7 @@ test("the contract lists every address that operators' programs and pages ask", 
     Object.entries(paths).flatMap(([at, methods]) => Object.keys(methods).map((method) => `${method} ${at}`)).sort(),
     [
       "get /feed/operators",
+      "get /feed/operators/cards",
       "get /feed/operators/list",
       "get /feed/operators/status",
       "get /sync",

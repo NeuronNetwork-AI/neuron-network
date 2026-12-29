@@ -20,6 +20,7 @@ Operators run programs they installed months ago, so what an address takes and a
 - A new key is listed once the day of its first matching report is over. Only listed operators are weighed over a block that differs. When two say the same block differs, nobody is marked, because that is a real disagreement.
 - A machine that can't check (`fault`) hasn't found anything different. Its report counts neither as a match nor against it.
 - Which machines a wallet runs is answered only to a wallet that [signed in](../../../docs/outside-cards.md#signing-in-to-see-your-machines). The refusal is the same whether the wallet has machines or not.
+- The list of cards (`/feed/operators/cards`) is what machines say of themselves. It names no machine, and which cards are refused is the node's decision ([the rule](../../../docs/outside-cards.md#cards-the-network-doesnt-use)).
 - After a restart, machines that write answers and were working show as reconnecting for a while. Machines that check never do: it would show who had just been on.
 - A second report of a key for the same day is answered `ok` and not kept. A program sends it again when it missed the answer to the first.
 - A key may report eight differing blocks a day. The shared limit of 1,200 an hour holds only for new keys and for a key's second difference of a day and later, so nobody can use it up for the others.
