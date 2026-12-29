@@ -6,22 +6,27 @@ use {
     },
     anyhow::Result,
     neuron_llm_core::layout::MODEL_HEADER,
-    std::path::Path,
+    std::path::{Path, PathBuf},
 };
 
 pub struct ListedModel {
     pub model: ChainModel,
     pub needs: Needs,
     pub is_chosen: bool,
+    pub unused_file: Option<PathBuf>,
 }
 
 impl ListedModel {
     pub fn lines(&self) -> Vec<String> {
         let chosen = if self.is_chosen { "  chosen" } else { "" };
         let heading = format!("{}  {}{chosen}", self.model.model, self.model.size());
-        let needs = self.needs.lines().into_iter();
+        let unused = self.unused_file.iter().map(|file| {
+            let file = file.display();
+            format!("not chosen, and its file still takes room: delete {file} to free it")
+        });
+        let details = self.needs.lines().into_iter().chain(unused);
         std::iter::once(heading)
-            .chain(needs.map(|line| format!("    {line}")))
+            .chain(details.map(|line| format!("    {line}")))
             .collect()
     }
 }
@@ -42,7 +47,9 @@ pub async fn list_models(options: &WriteOptions) -> Result<Vec<ListedModel>> {
     if let Some(named) = &options.models {
         choice::choose(&options.data_dir, &live, named)?;
     }
-    let chosen = choice::kept(&options.data_dir)?.unwrap_or_default();
+    let kept = choice::kept(&options.data_dir)?;
+    let has_choice = kept.is_some();
+    let chosen = kept.unwrap_or_default();
     let places = places(options)?;
     let mut listed = Vec::new();
     for model in live {
@@ -55,10 +62,13 @@ pub async fn list_models(options: &WriteOptions) -> Result<Vec<ListedModel>> {
             options.free_memory(),
         );
         let is_chosen = chosen.contains(&model.model);
+        let file = options.data_dir.join(&model.path);
+        let is_unused = has_choice && !is_chosen && file.is_file();
         listed.push(ListedModel {
             model,
             needs,
             is_chosen,
+            unused_file: is_unused.then_some(file),
         });
     }
     Ok(listed)
