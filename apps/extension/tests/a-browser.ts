@@ -12,6 +12,24 @@ const BETWEEN_LOOKS_MS = 50;
 
 export const CHROME = PLACES.find((place) => existsSync(place));
 
+const aMoment = () => new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS_MS));
+
+function isAnyLeftOf(group: number): boolean {
+  try {
+    return process.kill(-group, 0);
+  } catch {
+    return false;
+  }
+}
+
+async function untilGone(group: number): Promise<void> {
+  const from = Date.now();
+  while (isAnyLeftOf(group)) {
+    if (Date.now() - from > SLOWEST_MS) throw new Error("Chrome's helpers didn't end");
+    await aMoment();
+  }
+}
+
 type Reply = { readonly id?: number; readonly result?: any; readonly error?: { readonly message: string } };
 
 class Wire {
@@ -79,7 +97,7 @@ export class Tab {
     while (Date.now() - from < SLOWEST_MS) {
       const value = await this.run(code).catch(() => undefined);
       if (value) return value;
-      await new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS_MS));
+      await aMoment();
     }
     throw new Error(`Never came true at ${await this.address()}: ${code}`);
   }
@@ -101,7 +119,8 @@ export class Browser {
     const ended = new Promise((resolve) => this.#running.once("exit", resolve));
     this.#running.kill();
     await ended;
-    rmSync(this.#profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    await untilGone(this.#running.pid ?? 0);
+    rmSync(this.#profile, { recursive: true, force: true });
   }
 
   async add(extension: string): Promise<void> {
@@ -135,5 +154,5 @@ export class Browser {
 export function openBrowser(chrome: string): Browser {
   const profile = mkdtempSync(path.join(tmpdir(), "neuron-extension-"));
   const options = ["--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--no-first-run", "--no-sandbox", `--user-data-dir=${profile}`];
-  return new Browser(spawn(chrome, options, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }), profile);
+  return new Browser(spawn(chrome, options, { detached: true, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] }), profile);
 }
