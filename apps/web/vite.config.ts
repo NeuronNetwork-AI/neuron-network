@@ -9,6 +9,13 @@ import { writeForReaders } from "./build/readers.ts";
 import { sharedHead } from "./build/sharedHead.ts";
 import { fontWhileBuilding, fontWhileServing } from "./build/siteFont.ts";
 
+const tooNewForOlderPhones = [
+  { object: "URL", property: "canParse", message: "iOS 16 doesn't have it. Use readUrl." },
+  { object: "Promise", property: "withResolvers", message: "iOS 16 doesn't have it." },
+  { object: "Object", property: "groupBy", message: "iOS 16 doesn't have it." },
+  { object: "Map", property: "groupBy", message: "iOS 16 doesn't have it." },
+];
+
 export default defineConfig({
   root: SOURCE,
   publicDir: OLD_SITE,
@@ -41,6 +48,7 @@ export default defineConfig({
       "max-params": ["error", { max: 5 }],
       "max-depth": ["error", { max: 3 }],
       "no-nested-ternary": "error",
+      "no-restricted-properties": ["error", ...tooNewForOlderPhones],
       "jsx-a11y/autocomplete-valid": "off",
       "jsx-a11y/prefer-tag-over-role": "off",
       "import/no-cycle": "error",

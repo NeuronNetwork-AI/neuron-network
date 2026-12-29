@@ -1,4 +1,5 @@
 import { ApprovalRow } from "./ApprovalRow.tsx";
+import { transactionsFor } from "./revoke.ts";
 import { ToldText } from "./ToldText.tsx";
 import { useApprovalsChoice } from "./useApprovalsChoice.ts";
 import type { ApprovalsGiven } from "./useApprovalsChoice.ts";
@@ -12,6 +13,10 @@ const CLOSED_WHY = "Nobody else can move these tokens now. They stayed where the
 
 function noteFor(count: number): string {
   if (!count) return "";
+  const transactions = transactionsFor(count);
+  if (transactions > 1) {
+    return `${transactions} transactions your wallet signs. They remove these permissions and nothing else. They move no tokens or SOL, and the fee is about 0.000005 SOL each.`;
+  }
   const which = count === 1 ? "this permission" : "these permissions";
   return `One transaction your wallet signs. It removes ${which} and nothing else. It moves no tokens or SOL, and the fee is about 0.000005 SOL.`;
 }

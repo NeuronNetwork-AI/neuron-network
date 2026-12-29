@@ -190,6 +190,20 @@ fn gb(bytes: u64) -> String {
 }
 
 impl Needs {
+    pub fn beside(mut self, promised: &[Needs]) -> Needs {
+        let memory = promised.iter().map(|other| other.memory).sum();
+        self.free_memory = self.free_memory.map(|free| free.saturating_sub(memory));
+        for room in self.copies.iter_mut().flatten() {
+            let others = promised
+                .iter()
+                .flat_map(|other| other.copies.iter().flatten());
+            let on_its_card = others.filter(|other| other.card == room.card);
+            let taken = on_its_card.map(|other| other.needs).sum();
+            room.free = room.free.map(|free| free.saturating_sub(taken));
+        }
+        self
+    }
+
     /// Why model `model` isn't offered here, if it isn't: too little memory, or no copy whose
     /// cards all have room for it.
     pub fn short(&self, model: &Pubkey) -> Option<String> {
@@ -313,6 +327,25 @@ mod tests {
                 "memory: needs 0.0 GB",
                 "card 2 (A): needs 4.4 GB, 3.1 GB free: doesn't fit"
             ]
+        );
+    }
+
+    #[test]
+    fn what_is_promised_to_other_models_is_taken_off_the_memory_and_off_the_same_card() {
+        let on = |card, memory, needs, free| Needs {
+            memory,
+            free_memory: Some(100),
+            copies: vec![vec![room(card, needs, free)]],
+        };
+
+        let left = on(1, 5, 7, 50).beside(&[on(1, 30, 20, 50), on(2, 10, 40, 50)]);
+
+        assert_eq!(
+            left,
+            Needs {
+                free_memory: Some(60),
+                ..on(1, 5, 7, 30)
+            }
         );
     }
 

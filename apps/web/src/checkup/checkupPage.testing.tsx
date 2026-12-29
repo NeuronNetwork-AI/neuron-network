@@ -75,11 +75,13 @@ export type WalletStage = {
   readonly name?: string;
   readonly address?: string;
   readonly refuses?: string | null;
+  readonly refusesAfter?: number;
   readonly canSend?: boolean;
 };
 
 export function sendingWallet(stage: WalletStage = {}): SendingWallet {
-  const { name = "Testwallet", address = OWNER, refuses = null, canSend = true } = stage;
+  const { name = "Testwallet", address = OWNER, refuses = null } = stage;
+  const { refusesAfter = 0, canSend = true } = stage;
   const sent: SendingWallet["sent"] = [];
   const { features } = fakeWallet({ name });
   const connect = async () => ({ accounts: [{ address }] });
@@ -87,8 +89,8 @@ export function sendingWallet(stage: WalletStage = {}): SendingWallet {
     StandardWallet["features"]["solana:signAndSendTransaction"]
   >["signAndSendTransaction"] = async ({ transaction, options }) => {
     sent.push({ transaction, options });
-    if (refuses !== null) throw new Error(refuses);
-    return [{ signature: new Uint8Array(64) }];
+    if (refuses !== null && sent.length > refusesAfter) throw new Error(refuses);
+    return [{ signature: new Uint8Array(64).fill(sent.length) }];
   };
   const sending = { "solana:signAndSendTransaction": { signAndSendTransaction } };
   const base = { ...features, "standard:connect": { connect } };
