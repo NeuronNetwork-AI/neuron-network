@@ -39,7 +39,7 @@ The model runs on the [engine](../engine/README.md), so two different machines w
 
 - `tests/exchange.rs` opens a question that the TypeScript device locked, and works out the same receipt.
 - `tests/serving/` drives the whole program, with a device written in Rust.
-- `packages/private-question/tests/real-machines.test.ts` starts two of these programs and asks them through the relay and the TypeScript device. It is part of `npm run api:test`, and is skipped until the program is built.
+- `apps/api/private-questions/tests/real-machines.test.ts` starts two of these programs and asks them through the real server, from the device's own code. It is part of `npm run api:test`, and is skipped until the program is built.
 
 ## Still to do
 
