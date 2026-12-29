@@ -1,7 +1,3 @@
-//! What a model needs on this machine before it is loaded: its whole file in memory, and on each
-//! card its share of the weights with room to work in. A writer leaves out a model that doesn't
-//! fit, saying why, rather than load it and stall; `neuron-node write --list-models` shows it.
-
 use {
     neuron_llm_core::layout::{Model, MODEL_HEADER},
     neuron_llm_engine::{
@@ -145,15 +141,12 @@ pub fn of_cards(
 /// What a model needs here, and what this machine has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Needs {
-    /// Its file, which is read into memory whole.
     pub memory: u64,
     pub free_memory: Option<u64>,
     /// For each copy the lane's cards make, what each of its cards needs and has.
     pub copies: Vec<Vec<Room>>,
 }
 
-/// What a model whose file is `length` bytes and starts with `header` needs with `places`.
-/// Without its header only the memory is known.
 pub fn needs(
     length: u64,
     header: Option<&[u8]>,
@@ -164,6 +157,10 @@ pub fn needs(
     let model = header
         .filter(|h| h.len() >= MODEL_HEADER)
         .and_then(|h| Model::parse_present(vec![(0, &h[..MODEL_HEADER])], length as usize).ok());
+    let turned = model.as_ref().map_or(0, |model| {
+        let on_place = |place| pool::machine_memory(model, place);
+        places.iter().map(on_place).sum()
+    });
     let copies = model.map_or_else(Vec::new, |model| {
         places
             .iter()
@@ -172,7 +169,7 @@ pub fn needs(
             .collect()
     });
     Needs {
-        memory: length,
+        memory: length + turned,
         free_memory,
         copies,
     }
