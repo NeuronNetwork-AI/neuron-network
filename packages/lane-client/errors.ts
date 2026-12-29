@@ -1,4 +1,4 @@
-export type LaneErrorCode = "no-such-model" | "not-enough-funds" | "question-too-long" | "level-not-yet" | "answer-timeout" | "no-answer" | "chain-unreachable" | "refused";
+export type LaneErrorCode = "no-such-model" | "not-enough-funds" | "question-too-long" | "level-not-yet" | "answer-timeout" | "no-answer" | "chain-unreachable" | "refused" | "no-machines" | "list-unsure" | "site-unreachable" | "not-proven";
 
 export class LaneError extends Error {
   readonly code: LaneErrorCode;

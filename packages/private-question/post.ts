@@ -19,6 +19,8 @@ export class Refused extends Error {
   }
 }
 
+export class Unreachable extends Error {}
+
 export const isRefusedAs = (error: unknown, code: string): boolean => error instanceof Refused && error.code === code;
 
 export const paidWith = (token: string | undefined): string => (token === undefined ? "" : `PrivateToken token="${token}"`);
@@ -52,7 +54,7 @@ export async function untilAnswered(attempts: Attempts, tries = 1): Promise<unkn
   if (answer && isGood(answer)) return JSON.parse(answer.text);
   const isLastTry = tries >= MOST_TRIES;
   if (answer && (isLastTry || !canWait(answer))) throw refusalIn(answer);
-  if (isLastTry) throw new Error(`${new URL(to).host} can't be reached.`);
+  if (isLastTry) throw new Unreachable(`${new URL(to).host} can't be reached.`);
   await rest(FIRST_WAIT_MS * 2 ** tries * (1 + Math.random()), signal);
   signal.throwIfAborted();
   return untilAnswered(attempts, tries + 1);
