@@ -1,17 +1,15 @@
 import { randomBytes, toBase64 } from "../bytes.ts";
 import type { LockedQuestion } from "../locked-question.ts";
-import { post, Refused } from "../post.ts";
+import { post } from "../post.ts";
 import { rest } from "../rest.ts";
 import type { Told } from "./told.ts";
 import { reading } from "./told.ts";
 
 const READ_EVERY_MS = 1000;
 const TO_FORGET_MS = 5000;
-const MOST_TIMES_ASKED = 3;
-const GONE = "box";
 
 export type Left = { readonly site: string; readonly locked: LockedQuestion; readonly signal: AbortSignal };
-export type FromBox = Told | { readonly tell: "waiting"; readonly ahead: number } | { readonly tell: "asked-again" };
+export type FromBox = Told | { readonly tell: "waiting"; readonly ahead: number };
 
 const urlSafe = (base64: string): string => base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
@@ -24,23 +22,7 @@ export class Box {
   }
 
   async *read(): AsyncGenerator<FromBox> {
-    for (let asked = 1; ; asked += 1) {
-      await this.#post("ask", { locked: this.#left.locked });
-      try {
-        yield* this.#readOn();
-      } catch (error) {
-        const wasForgotten = error instanceof Refused && error.code === GONE;
-        if (!wasForgotten || asked >= MOST_TIMES_ASKED) throw error;
-        yield { tell: "asked-again" };
-      }
-    }
-  }
-
-  async forget(): Promise<void> {
-    await this.#post("stop", {}, AbortSignal.timeout(TO_FORGET_MS)).catch(() => undefined);
-  }
-
-  async *#readOn(): AsyncGenerator<FromBox> {
+    await this.#post("ask", { locked: this.#left.locked });
     for (let from = 0; ; ) {
       const next = rest(READ_EVERY_MS, this.#left.signal);
       const { told, ahead } = reading.parse(await this.#post("read", { from }));
@@ -49,6 +31,10 @@ export class Box {
       from += told.length;
       await next;
     }
+  }
+
+  async forget(): Promise<void> {
+    await this.#post("stop", {}, AbortSignal.timeout(TO_FORGET_MS)).catch(() => undefined);
   }
 
   #post(name: string, body: object, signal = this.#left.signal): Promise<unknown> {

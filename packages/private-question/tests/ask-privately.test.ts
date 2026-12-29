@@ -135,21 +135,47 @@ test("an answer the site says is finished isn't taken without the whole of it, o
   const cutShort: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")).slice(0, -1), await desk.signedBy([0, 1], "Yes.")])];
   const never: Play = async (desk) => [reading([await desk.signedBy([0, 1], "Yes.")])];
   const otherWords: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "No.")])];
-  const lastOf = async (play: Play) => (await all((await askAt(t, [play])).steps)).at(-1);
+  const { steps } = await askAt(t, [otherWords]);
 
-  assert.deepEqual(await lastOf(cutShort), { step: "not-proven", why: "not-agreed" });
-  assert.deepEqual(await lastOf(never), { step: "not-proven", why: "not-agreed" });
-  assert.deepEqual(await lastOf(otherWords), { step: "not-proven", why: "wrong-signature" });
+  assert.deepEqual((await all(steps)).at(-1), { step: "not-proven", why: "wrong-signature" });
+  for (const play of [cutShort, never]) await assert.rejects(all((await askAt(t, [play, play, play])).steps), refusedAs("damaged"));
 });
 
-test("a changed piece, or a machine nobody asked, ends it with an error and the question is dropped", async (t) => {
-  const changed: Play = async (desk) => {
-    const [first, piece, ...rest] = await twoSay(desk, [0, 1], "Yes.");
-    return [reading([found(first), { ...found(piece), piece: Buffer.alloc(272).toString("base64") }, ...rest])];
-  };
+const changed: Play = async (desk) => {
+  const [first, piece, ...rest] = await twoSay(desk, [0, 1], "Yes.");
+  return [reading([found(first), { ...found(piece), piece: Buffer.alloc(272).toString("base64") }, ...rest])];
+};
+const differing: Play = async (desk) => {
+  const [liar, honest] = [await desk.writer(0), await desk.writer(1)];
+  const both = [liar.started, honest.started, await liar.says("No."), await honest.says("Yes."), await liar.ends(), await honest.ends()];
+  return [reading([...both, await desk.signedBy([0, 1], "Yes.")])];
+};
+
+test("when one machine's pieces are junk, or say something else than it signed, the question is dropped and asked once more", async (t) => {
+  for (const spoiled of [changed, differing]) {
+    const { steps, posts } = await askAt(t, [spoiled, twoAnswer]);
+    const taken = await all(steps);
+
+    assert.deepEqual(taken.slice(0, -1), [STARTS_OVER, words("Yes.")]);
+    assert.equal(taken.at(-1)?.step, "answered");
+    assert.deepEqual(posts.map(({ name }) => name), ["ask", "read", "stop", "ask", "read", "stop"]);
+  }
+});
+
+test("a replacement that leaves before it began doesn't take the good answer with it", async (t) => {
+  const { steps } = await askAt(t, [async (desk) => {
+    const [stays, leaves, neverBegins, comes] = [await desk.writer(0), await desk.writer(1), await desk.writer(2), await desk.writer(3)];
+    const before = [stays.started, leaves.started, await stays.says("Yes."), await stays.ends(), leaves.left, neverBegins.left];
+    return [reading([...before, comes.started, await comes.says("Yes."), await comes.ends(), await desk.signedBy([0, 3], "Yes.")])];
+  }]);
+
+  assert.deepEqual((await all(steps)).map((step) => (step.step === "words" ? step.text : step.step)), ["Yes.", "answered"]);
+});
+
+test("pieces that are junk three times, or a machine nobody asked, end it with an error and the question is dropped", async (t) => {
   const aThird: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), (await desk.writer(2)).started])];
-  for (const [play, why] of [[changed, "damaged"], [aThird, "outside-the-pair"]] as const) {
-    const { steps, posts } = await askAt(t, [play]);
+  for (const [plays, why] of [[[changed, changed, changed, twoAnswer], "damaged"], [[aThird, twoAnswer], "outside-the-pair"]] as const) {
+    const { steps, posts } = await askAt(t, plays);
     await assert.rejects(all(steps), refusedAs(why));
     assert.equal(posts.at(-1)?.name, "stop");
   }
