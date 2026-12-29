@@ -45,7 +45,7 @@ test("nothing public holds a time finer than a day", async (t) => {
   const shown = textOf(reports.file()) + JSON.stringify([reports.list(), reports.pending()]);
 
   assert.equal(linesOf(reports.file()).length, 3);
-  assert.doesNotMatch(shown, /T\d\d:|\\"at\\":|17970|17984/);
+  assert.doesNotMatch(shown, /T\d\d:|\\"at\\":|\b17\d{8}(?:\d{3})?\b/);
   assert.deepEqual([...new Set(shown.match(/\d{4}-\d\d-\d\d/g))].sort(), ["2026-12-07", "2026-12-11", "2026-12-28"]);
 });
 
