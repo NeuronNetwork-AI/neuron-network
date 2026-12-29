@@ -303,7 +303,7 @@ test("a viewer is counted by the address the site passes on, and the log says on
   const { post, clients, said } = await served(t);
   await post(call("getSlot"), { "x-real-ip": "10.0.0.1", "x-forwarded-for": "10.0.0.2" });
   await post(call("getSlot"), { "x-forwarded-for": "10.0.0.3, 10.0.0.4" });
-  assert.deepEqual(clients, ["10.0.0.1", "10.0.0.3"]);
+  assert.deepEqual(clients, ["10.0.0.1", "127.0.0.1"]);
   assert.deepEqual(said, ["rpc: viewers told apart by x-real-ip"]);
 });
 
@@ -313,12 +313,6 @@ test("a server that can't say what runs here answers the standard 500, which not
     const { status, headers, text } = await send(method, "/rpc/info");
     assert.deepEqual([status, headers["cache-control"], JSON.parse(text).error], [500, "no-store", "server"], method);
   }
-});
-
-test("the log says so when viewers are told apart by the second header only", async (t) => {
-  const { post, said } = await served(t);
-  await post(call("getSlot"), { "x-forwarded-for": "10.0.0.3" });
-  assert.deepEqual(said, ["rpc: viewers told apart by x-forwarded-for"]);
 });
 
 test("a viewer the site passes no address on for is counted by the connection, and the log says so", async (t) => {

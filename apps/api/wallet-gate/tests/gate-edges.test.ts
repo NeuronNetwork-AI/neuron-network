@@ -26,13 +26,13 @@ function scratch(t: TestContext): string {
 }
 
 function signIn(holders: Holders, keypair: Keypair): Promise<SignedIn> {
-  const message = holders.prepare({ wallet: keypair.publicKey.toBase58() });
+  const message = holders.prepare({ wallet: keypair.publicKey.toBase58() }).sign;
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
   return holders.signIn({ message, signature }, "1.1.1.1");
 }
 
 function gate({ balance = async () => ONE_NEURON, seenFile = null, clock = { t: 0 } }: { balance?: HoldersOptions["balance"]; seenFile?: string | null; clock?: { t: number } } = {}) {
-  const holders = new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance, price: async () => PRICE });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance, price: async () => PRICE });
   return { holders, clock };
 }
 
@@ -98,7 +98,7 @@ function laggingRpc(wallet: string, slot: number, amount: bigint): Fetch {
 
 function watchedOverRpc(wallet: string, rpcSlot: number, rpcAmount: bigint): Holders {
   const plan: unknown = { rule: { minUsd: 50, minFrom: null, testDay: false, priceMs: 600_000 }, providers: [{ name: "a", rpc: "http://rpc.invalid" }] };
-  return holdersFor(plan as GatePlan, { mint: NEURON_MINT, chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
+  return holdersFor(plan as GatePlan, { mint: NEURON_MINT, site: "https://neuronnetwork.dev", chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", price: async () => PRICE, fetch: laggingRpc(wallet, rpcSlot, rpcAmount) });
 }
 
 test("the check after an outage doesn't replace a newer balance with one from an older block", async () => {
@@ -154,7 +154,7 @@ test("a wallet whose pass outlived a restart is read again by age, since nobody 
   const passesFile = path.join(scratch(t), "passes.json");
   const clock = { t: 0 };
   let amount = ONE_NEURON;
-  const restarted = () => new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async () => amount });
+  const restarted = () => new Holders({ site: "https://neuronnetwork.dev", chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async () => amount });
   const { pass } = await signIn(restarted(), Keypair.generate());
   const holders = restarted();
   holders.setWatching(true);

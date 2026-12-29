@@ -111,14 +111,14 @@ test("checkpoints to Solana take the sequencer's key from a file or as it is, an
 
 test("the lane is given its rules and the machines that may write on it", () => {
   const plain = { gpu: false, authority: null, from: null, maxPositions: null, outside: null };
-  const outside = { keys: [OPERATOR], inviteKey: INVITER, writeHere: false, gateKey: GATE_ADDRESS };
+  const outside = { keys: [OPERATOR], inviteKey: INVITER, writeHere: false, gateKey: GATE_ADDRESS, site: "https://neuronnetwork.dev" };
 
   assert.deepEqual(read({ MODEL_LANE: "1" }).chain.lane, plain);
   assert.deepEqual(
     read({ MODEL_LANE: "1", LANE_GPU: "1", LANE_AUTHORITY: INVITER, LANE_FROM_SLOT: "11", LANE_MAX_POSITIONS: "2048", LANE_OPERATORS: `${OPERATOR}, ${OPERATOR}`, LANE_INVITE_KEY: INVITER, LANE_WRITE_HERE: "0", LANE_GATE_KEY: GATE_KEY }).chain.lane,
     { gpu: true, authority: INVITER, from: 11, maxPositions: 2048, outside },
   );
-  assert.deepEqual(read({ MODEL_LANE: "1", LANE_INVITE_KEY: INVITER }).chain.lane?.outside, { keys: [], inviteKey: INVITER, writeHere: true, gateKey: null });
+  assert.deepEqual(read({ MODEL_LANE: "1", LANE_INVITE_KEY: INVITER }).chain.lane?.outside, { keys: [], inviteKey: INVITER, writeHere: true, gateKey: null, site: null });
 });
 
 test("the gate's word to the node goes out every 30 seconds unless told, and under the gate key", () => {

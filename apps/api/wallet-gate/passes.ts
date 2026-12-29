@@ -10,6 +10,7 @@ const PASS_MAX_CHARS = 64;
 export type GivenPass = { pass: string; wallet: string; until: number };
 
 type Held = { wallet: string; until: number };
+export type PassesOptions = { file: string | null; now: () => number; limits: Limits; log: Log; keepsPlace?: () => ReadonlySet<string> };
 
 const hashOf = (pass: string): string => crypto.createHash("sha256").update(pass).digest("base64url");
 
@@ -19,12 +20,14 @@ export class Passes {
   #now: () => number;
   #limits: Limits;
   #log: Log;
+  #keepsPlace: () => ReadonlySet<string>;
 
-  constructor({ file, now, limits, log }: { file: string | null; now: () => number; limits: Limits; log: Log }) {
+  constructor({ file, now, limits, log, keepsPlace = () => new Set() }: PassesOptions) {
     this.#file = file;
     this.#now = now;
     this.#limits = limits;
     this.#log = log;
+    this.#keepsPlace = keepsPlace;
     if (file && fs.existsSync(file)) this.#load(file);
   }
 
@@ -75,14 +78,23 @@ export class Passes {
     return { pass, wallet, until };
   }
 
+  endAllOf(wallet: string): void {
+    for (const [hash, held] of this.#byHash) if (held.wallet === wallet) this.#byHash.delete(hash);
+    this.#save();
+  }
+
   #makeRoomFor(wallet: string): void {
     const own = [...this.#byHash].filter(([, held]) => held.wallet === wallet).map(([hash]) => hash);
     const over = own.length - this.#limits.perWallet + 1;
     if (over > 0) for (const hash of own.slice(0, over)) this.#byHash.delete(hash);
-    for (const hash of this.#byHash.keys()) {
-      if (this.#byHash.size < this.#limits.passesMax) return;
-      this.#byHash.delete(hash);
-    }
+    if (this.#byHash.size >= this.#limits.passesMax) this.#endTheFirstToGo();
+  }
+
+  #endTheFirstToGo(): void {
+    const keepsPlace = this.#keepsPlace();
+    const oldestFirst = [...this.#byHash].map(([hash, { wallet }]) => ({ hash, isLast: keepsPlace.has(wallet) }));
+    const inOrder = [...oldestFirst.filter(({ isLast }) => !isLast), ...oldestFirst.filter(({ isLast }) => isLast)];
+    for (const { hash } of inOrder.slice(0, this.#byHash.size - this.#limits.passesMax + 1)) this.#byHash.delete(hash);
   }
 
   walletOf(pass: unknown): string | null {

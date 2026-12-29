@@ -4,7 +4,7 @@ Reads a request and answers it, the same way in every feature.
 
 ## What may surprise you
 
-- A viewer is told apart by `X-Real-IP`, which the host's edge sets and the site passes on, then by the first `X-Forwarded-For` address, then by the socket. The total for everyone together holds whatever the address is.
+- A viewer is told apart by `X-Real-IP`, which the host's edge sets and the site passes on, and otherwise by the connection. The header counts only from a private network's address, where the site's own proxy is, and only its last value, the one the nearest proxy wrote. `X-Forwarded-For` is never read, because a visitor can write it. An IPv6 address counts as its first 64 bits, the part a household or a server is given whole, so nobody gets more calls by moving through their own range. The total for everyone together holds whatever the address is.
 - The node can turn a request down before it has read the body, so `pass` lets the rest of the body go by.
 - `sendLog` sends whole lines only, so a reader never gets part of an entry.
 - A failed request is logged without its query, which can name a wallet.

@@ -135,6 +135,7 @@ On the node. Off unless the section is there. Step 1 has these ([apps/chain/READ
 keys = ["…", "…"]    # the first list of invited operators' keys. The node then keeps its own, in its data dir
 invite_key = "…"     # the key whose signature adds keys to that list or takes them off it, with no restart
 gate_key = "…"       # the key whose signature says which wallets pass the site's gate for lending: it never takes work
+site = "https://…"   # the site whose words link a machine to a wallet. Without it the node takes no link
 open = false         # true: any key may take work, and the list is ignored
 chances = 3          # wrong answers before a key stops getting work
 write_here = true    # false: the node's own cards read operators' answers again and write none
@@ -161,17 +162,61 @@ The routes sit under `/sync/work` on the address the chain is read from, beside 
 
 Someone who lends a card can link the machine to their wallet and be let in without the team. It runs on the test network.
 
-- **The link.** On the Operators page the owner connects a wallet, enters the machine's address and signs words that name the wallet, the machine, the chain and the time. The machine runs `neuron-node link` with that signature and signs the call with its own key. The node refuses the link unless both signatures are good, the time is within five minutes of its clock, and the link is later than the machine's last one, so a captured link can't point a machine back at an old wallet. Signing costs nothing and moves no funds. The links are kept in `lane-links.json` in the node's data dir.
+- **The link.** On the Operators page the owner connects a wallet, enters the machine's address and signs [words](#the-words-a-wallet-signs) that say this wallet owns that machine. The machine runs `neuron-node link` with the signed words and signs the call with its own key. The node refuses the link unless both signatures are good, the words were made on the node's own site for this chain and this machine, their five minutes haven't run out, and the link is later than the machine's last one. So a captured link can't point a machine back at an old wallet, also after the node restarts. `neuron-node link` sends nothing when the words name another site than its `--to`. The links are kept in `lane-links.json` in the node's data dir.
+- **An older `neuron-node link`.** Linking needs version 0.2.0. The node tells an older one so. Links made before stay.
 - **Letting in.** A linked machine asks to join once its cards pass their check, as before. When its wallet passes the gate, the node lists it by itself, once. The card check runs on the lender's own machine, so it is the lender's word. Wrong answers are caught whatever it says.
 - **The gate.** Lending is behind the site's gate: the wallet rule that the NEURON holders' models use, with `lend` listed in `apps/api/deploy/gate-access.json`. The story's driver reads what a wallet holds on Solana, so every 30 seconds it signs the list of linked wallets that pass and sends it to `/sync/work/gate`, with the key the node's `gate_key` names. A linked machine stays on the list while its wallet is in a word no more than five minutes old. With no word, an old one or the wallet left out, it is paused: it gets no new work, and what it held goes back in the queue, which also ends a call it had open for work. It carries on by itself when the wallet passes again. Where `lend` is `free`, every linked wallet passes.
+- **What visitors do never pauses a lender.** Lenders' balances have lookups of their own, 240 a minute, apart from the 120 a minute that readers signing in share. With two Solana providers set, linked wallets are followed live and need almost none. Past that number the wallets take turns: every other lookup goes to the one read longest ago, and the rest to wallets never read, in the order they came. So linking machines to new wallets again and again can't keep a lender from being read. Looking at a wallet's machines reads no balance: it shows what the gate last found.
+- **A failed check changes nothing.** Only a balance that was read changes a wallet's verdict. While Solana can't be reached, what was last read stands, with no time limit: a lender who sells meanwhile keeps lending until the next read, and their answers are checked all the same. After 10 minutes without a read the server's log says how many wallets that is, and so does `lending` in `/feed/health`.
+- **The last verdicts are kept** in `lender-verdicts.json`, so the gate's first word after a restart is the same as its last. A wallet that was never read doesn't pass yet, and its machine shows as "not checked yet".
 - **After a restart.** The node keeps the time of the gate's last word in `lane-gate.json`, so a recent word can't be sent again. It has no word until the driver tells it, and linked machines wait until then.
 - **Two files that are read differently.** A corrupt `lane-links.json` stops the node on purpose: without the links a machine would lose its wallet and escape the gate. A corrupt `lane-gate.json` does not: the node says so, keeps linked machines paused until the gate speaks, and refuses every word made before the start.
 - **Escaping.** A machine that is out, or whose wallet is blocked, can't be linked to another wallet. A machine the team listed before it linked stays the team's: taking it off the list is not undone by the gate.
 - **The team.** The team can take any machine off the list with `neuron-node invite --remove`. A machine it removed, or listed itself, is not let in again by the gate.
 - **An older `neuron-node write`.** It knows nothing of links. A paused machine's call is refused with the reason, `paused`, and the older program logs the reason and asks again every 30 seconds, so nothing hangs, and it writes again once its wallet passes.
-- **The Operators page** lists each linked machine of the connected wallet with its status: waiting for its card check, waiting for the gate, trial, working, paused by the gate, out, or removed.
+- **Who hears that a machine is paused or blocked.** Only the machine itself. A machine's address is public, so the node checks the call's signature before it says how the machine stands. A call signed by anyone else gets the same answer whether the key is working, paused, blocked or unknown. The most a call may be is the same for every key too.
+- **The Operators page** lists each linked machine of the wallet that [signed in](#signing-in-to-see-your-machines) with its status: waiting for its card check, waiting for the gate, not checked yet, trial, working, paused by the gate, out, or removed.
 - **The trial.** A linked machine is given a quarter of a full share of requests until it has 100 correct answers, then a full share.
 - **A wallet that keeps losing machines.** Wrong answers take out that one machine. Once three machines linked to a wallet are out, the wallet is blocked: none of its machines gets work (refused with `blocked`) and it can't link new ones. The team lets it lend again with `neuron-node invite --unblock WALLET`, which gives those machines their chances back.
+
+### Signing in to see your machines
+
+Which machines a wallet runs is told to that wallet alone. A wallet's address is public, so knowing it is not enough: the wallet signs [words](#the-words-a-wallet-signs) with the action `See my machines. This shows that the wallet is yours. Signing costs nothing and moves no funds.`
+
+- **One signature lasts a day,** for every tab of that browser. The page asks for it when the reader connects a wallet there. A wallet that comes back by itself is not asked: the page shows a button instead.
+- **It is a sign-in of its own.** The holders' sign-in turns away a wallet that holds too little, and the owner of a paused machine is exactly who needs to see why. Neither sign-in works in place of the other.
+- **Without a sign-in every answer is the same,** a 401 with the same words, for a wallet with machines, a wallet without and no wallet at all.
+- **The page keeps a pass, not a cookie.** The site sets no cookies, and another site can't make a browser send the pass. It is in the browser's `localStorage`. The server keeps only its hash, in `machine-passes.json`, so a restart signs nobody out and the file opens nothing.
+- **Disconnecting the wallet** on any page of the site ends all of that wallet's sign-ins, in other browsers too.
+- **No wallet's address is in a web address,** so it is in no access log. Linking a machine sends it in the body too.
+
+## The words a wallet signs
+
+Linking a machine, signing in to see your machines and signing in as a holder use one form, the text of [Sign In With Solana](https://github.com/phantom/sign-in-with-solana), always with these twelve lines:
+
+```
+neuronnetwork.dev wants you to sign in with your Solana account:
+WALLET
+
+Link machine MACHINE to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.
+
+URI: https://neuronnetwork.dev
+Version: 1
+Nonce: 3f9a1c7e5b2d4860
+Issued At: 2026-12-29T14:05:09.120Z
+Expiration Time: 2026-12-29T14:10:09.120Z
+Resources:
+- urn:neuron:chain:GENESIS
+```
+
+- **The fourth line is the action.** The server and the node compare it whole, so a signature for one action, or one machine, is no signature for another. Anything a wallet signs later gets a line of its own.
+- **The chain is under Resources.** Sign In With Solana's own `Chain ID` names one of Solana's networks, and a wallet may refuse a value it doesn't know.
+- **They count for five minutes,** and may be at most a minute ahead of the clock that checks them.
+- **They work once.** The site's server remembers the words it took until they run out, and refuses words made before it started, so a restart doesn't let old ones in. For a link, the rule that it must be later than the machine's last one does the same. The server keeps no list of words it handed out, because anyone could fill it.
+- **A wallet that has `solana:signIn` is given the site as a field,** so it can compare the site with the page that asks. If it writes the text its own way, the page asks it to sign this text instead. If it refuses, the page stops. Other wallets, and Phantom's older way, sign this text as a message.
+- **Both sides read the same [examples](../apps/chain/node/tests/fixtures/wallet-words.json)** in their tests: the server ([wallet-words.ts](../apps/api/signatures/wallet-words.ts)) and the node ([wallet_words.rs](../apps/chain/node/src/wallet_words.rs)).
+
+Reader picks, a reader's character and questions to the cast still have older words of their own, which don't name the site.
 
 ## Where this fits
 

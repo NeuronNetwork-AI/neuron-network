@@ -50,6 +50,7 @@ use {
         config::OutsideConfig,
         genesis::sync_dir,
         lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
+        link_words::{self, WalletLink},
         node::Node,
         server::{authorized, unauthorized},
         store::AnswerRecord,
@@ -65,6 +66,7 @@ use {
         routing::post,
         Json, Router,
     },
+    jiff::Timestamp,
     log::{info, warn},
     neuron_sequencer::lane::{conversation_len, Conversation},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
@@ -135,6 +137,8 @@ const MAX_WORK_BYTES: usize = 4 << 20;
 const MAX_JOIN_BYTES: usize = 1 << 10;
 const MAX_LINK_BYTES: usize = 2 << 10;
 const MAX_GATE_BYTES: usize = 512 << 10;
+const NOT_LISTED: &str = "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.";
+const TAKEN_OFF: &str = "This key was taken off the list while it waited here.";
 /// How long a call's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -458,18 +462,28 @@ pub struct Requested {
     pub requests: Vec<Asked>,
 }
 
-pub fn link_message(wallet: &str, machine: &str, genesis: &str, at: i64) -> String {
-    format!(
-        "Neuron Network: link a machine to my wallet\n\nWallet: {wallet}\nMachine: {machine}\nChain: {genesis}\nTime: {at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
-    )
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
-    pub wallet: String,
-    pub at: i64,
+    pub words: String,
     pub signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct LinkBeforeWords {
+    wallet: String,
+    at: i64,
+    signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum LinkCall {
+    Now(Link),
+    #[allow(dead_code)]
+    Before(LinkBeforeWords),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -649,6 +663,7 @@ pub struct Outside {
     keys: Mutex<List>,
     invite_key: Option<Pubkey>,
     gate_key: Option<Pubkey>,
+    site: Option<String>,
     open: bool,
     invited_path: PathBuf,
     requests: Mutex<BTreeMap<Pubkey, i64>>,
@@ -863,6 +878,7 @@ impl Outside {
             keys: Mutex::new(keys),
             invite_key: config.invite_key()?,
             gate_key: config.gate_key()?,
+            site: config.site.clone(),
             open: config.open,
             invited_path,
             chances: config.chances as u64,
@@ -1518,8 +1534,6 @@ enum Who {
     GateKey,
 }
 
-/// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
-/// token, that this node gives out work, the key, the size, the signature, and then what it says.
 async fn signed<'n, T: DeserializeOwned>(
     node: &'n Node,
     request: Request,
@@ -1549,16 +1563,8 @@ async fn signed<'n, T: DeserializeOwned>(
             .to_string()
     };
     let named = address(&text(&head.headers, KEY_HEADER));
-    if let (Who::Writer, Some(key)) = (from, &named) {
-        if outside.is_blocked_machine(key) {
-            return Err(blocked());
-        }
-        if outside.is_paused(key, now_unix()) {
-            return Err(paused());
-        }
-    }
     let key = named.filter(|key| match from {
-        Who::Writer => outside.lists(key),
+        Who::Writer => true,
         Who::InviteKey => outside.is_invite_key(key),
         Who::Asking => !outside.is_invite_key(key) && !outside.is_gate_key(key),
         Who::GateKey => outside.is_gate_key(key),
@@ -1568,12 +1574,16 @@ async fn signed<'n, T: DeserializeOwned>(
             StatusCode::FORBIDDEN,
             "key",
             match from {
-                Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+                Who::Writer => NOT_LISTED,
                 Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
                 Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list or says what the gate says, and never takes work.",
                 Who::GateKey => "Only the key this node names for the gate may make this call, and the key in X-Neuron-Key isn't it.",
             },
         ));
+    };
+    let refused_later = match from {
+        Who::Writer if !outside.lists(&key) => Some(why_no_work(outside, &key, NOT_LISTED)),
+        _ => None,
     };
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
         Ok(Ok(body)) => body,
@@ -1594,6 +1604,9 @@ async fn signed<'n, T: DeserializeOwned>(
             "signature",
             "The call isn't signed by the key it names.",
         ));
+    }
+    if let Some(refused) = refused_later {
+        return Err(refused);
     }
     let call = std::str::from_utf8(&body)
         .ok()
@@ -1646,18 +1659,14 @@ fn blocked() -> Response {
     )
 }
 
-fn unlisted(outside: &Outside, key: &Pubkey) -> Response {
+fn why_no_work(outside: &Outside, key: &Pubkey, otherwise: &str) -> Response {
     if outside.is_blocked_machine(key) {
         return blocked();
     }
     if outside.is_paused(key, now_unix()) {
         return paused();
     }
-    refuse(
-        StatusCode::FORBIDDEN,
-        "key",
-        "This key was taken off the list while it waited here.",
-    )
+    refuse(StatusCode::FORBIDDEN, "key", otherwise)
 }
 
 fn not_a_request() -> Response {
@@ -1691,7 +1700,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let mut holding = Some(holding);
     loop {
         if !outside.lists(&key) {
-            return unlisted(outside, &key);
+            return why_no_work(outside, &key, TAKEN_OFF);
         }
         // Also when its last chance went while it waited here.
         if outside.is_out(&key) {
@@ -1716,7 +1725,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         let checks = lane.hand_checks(&key, call.checks);
         if !outside.lists(&key) {
             lane.take_back(&key);
-            return unlisted(outside, &key);
+            return why_no_work(outside, &key, TAKEN_OFF);
         }
         holding = None;
         let wait = jobs.is_empty()
@@ -1932,44 +1941,35 @@ async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
     .into_response()
 }
 
+fn wallet_link(
+    call: LinkCall,
+    outside: &Outside,
+    machine: &Pubkey,
+) -> Result<WalletLink, link_words::Refused> {
+    let link = match call {
+        LinkCall::Now(link) => link,
+        LinkCall::Before(_) => return Err(link_words::Refused::OldProgram),
+    };
+    let asked = link_words::Asked {
+        site: outside.site.as_deref(),
+        chain: &outside.genesis,
+        machine,
+    };
+    link_words::check(&link, &asked, Timestamp::now())
+}
+
 async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (_, outside, machine, call, _) =
-        match signed::<Link>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
+        match signed::<LinkCall>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
-    let Some(wallet) = address(&call.wallet) else {
-        return not_a_request();
+    let WalletLink { wallet, at } = match wallet_link(call, outside, &machine) {
+        Ok(link) => link,
+        Err(refused) => return refuse(refused.status(), refused.code(), refused.to_string()),
     };
     let now = now_unix();
-    if (now - call.at).abs() > MAX_CLOCK_SECS {
-        return refuse(
-            StatusCode::CONFLICT,
-            "clock",
-            format!(
-                "The wallet signed this link at {} and this node's clock says {now}: more than {MAX_CLOCK_SECS} seconds apart. Sign it again.",
-                call.at
-            ),
-        );
-    }
-    let said = link_message(
-        &call.wallet,
-        &machine.to_string(),
-        &outside.genesis,
-        call.at,
-    );
-    let signed_by_wallet = unb64(&call.signature)
-        .ok()
-        .and_then(|bytes| Signature::try_from(bytes.as_slice()).ok())
-        .is_some_and(|signature| signature.verify(wallet.as_ref(), said.as_bytes()));
-    if !signed_by_wallet {
-        return refuse(
-            StatusCode::FORBIDDEN,
-            "wallet",
-            "The wallet hasn't signed that this machine is its own, on this chain.",
-        );
-    }
-    match outside.link(&machine, &wallet, call.at, now) {
+    match outside.link(&machine, &wallet, at, now) {
         Ok(()) => {}
         Err(NotLinked::Replayed) => {
             return refuse(
@@ -2019,7 +2019,7 @@ async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
         "linked"
     };
     Json(Linked {
-        wallet: call.wallet,
+        wallet: wallet.to_string(),
         state: state.to_string(),
     })
     .into_response()

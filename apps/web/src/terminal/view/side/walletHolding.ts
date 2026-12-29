@@ -1,5 +1,5 @@
 import type { ConnectedWallet } from "../../../wallet/wallet.ts";
-import type { Pass } from "../../holder/pass.ts";
+import type { Pass } from "../../../wallet/pass.ts";
 import { dollars } from "../../words.ts";
 
 export type Holding = {

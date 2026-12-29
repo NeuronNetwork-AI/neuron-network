@@ -7,12 +7,13 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { served } from "../../tests/fixtures/served.ts";
+import { passOf } from "../../tests/fixtures/signed-in.ts";
 import { Lending } from "../lending.ts";
 import { LINKS_FILE } from "../node-files.ts";
 import { passWork } from "../../sync/work-calls.ts";
 
-const WALLET = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 const NODE = "http://node.invalid";
 
@@ -25,9 +26,10 @@ function lendingWith(t: TestContext, links: string) {
   const clock = { ms: 1_800_000_000_000 };
   const posted: GateWord[] = [];
   const lending = new Lending({
+    site: "https://neuronnetwork.dev",
     dataDir,
     chances: 3,
-    holders: { holding: async () => ({ ok: true }) },
+    holders: lendersWho(() => true),
     access: { of: () => "gated" },
     chain: () => CHAIN,
     key: Keypair.generate(),
@@ -74,7 +76,7 @@ test("a wallet's machines that can't be read are answered 500 without saying whe
   const { lending, dataDir } = lendingWith(t, "{ broken");
 
   const { ask, logged } = await served(t, { lending });
-  const { status, body } = await ask("GET", `/feed/operators/mine?wallet=${WALLET}`);
+  const { status, body } = await ask("POST", "/feed/operators/mine", { body: JSON.stringify({ pass: passOf(lending, Keypair.generate()) }) });
 
   assert.deepEqual([status, body.error], [500, "read"]);
   assert.equal(JSON.stringify(body).includes(dataDir), false);

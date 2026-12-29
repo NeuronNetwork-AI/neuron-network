@@ -4,7 +4,7 @@ import { PASS_KEY } from "../memory/keys.ts";
 import { shortAddress } from "../../wallet/address.ts";
 import type { Model } from "../models/model.ts";
 import { openWallet } from "./openWallet.ts";
-import type { Pass } from "./pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 import { readPass, renderWallet } from "./passes.ts";
 
 function startWaiting(): PassWait {

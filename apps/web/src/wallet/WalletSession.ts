@@ -13,6 +13,7 @@ export type WalletSessionParts = {
   readonly memory: WalletMemory;
   readonly findChoices: () => readonly WalletChoice[];
   readonly onConnected: () => void;
+  readonly onForgotten: () => void;
 };
 
 export const NO_WALLET: WalletState = { kind: "none" };
@@ -23,14 +24,16 @@ export class WalletSession {
   readonly choices: () => readonly WalletChoice[];
   readonly #memory: WalletMemory;
   readonly #onConnected: () => void;
+  readonly #onForgotten: () => void;
   readonly #listeners = new Set<() => void>();
   #state: WalletState;
   #resuming: Promise<ConnectedWallet | null> | null = null;
 
-  constructor({ memory, findChoices, onConnected }: WalletSessionParts) {
+  constructor({ memory, findChoices, onConnected, onForgotten }: WalletSessionParts) {
     this.choices = findChoices;
     this.#memory = memory;
     this.#onConnected = onConnected;
+    this.#onForgotten = onForgotten;
     const address = memory.returningAddress();
     this.#state = address ? { kind: "returning", address } : NO_WALLET;
   }
@@ -64,6 +67,7 @@ export class WalletSession {
 
   forget(): void {
     this.#memory.forget();
+    this.#onForgotten();
     this.#change(NO_WALLET);
   }
 

@@ -2,6 +2,8 @@ export const STATUS_MEANINGS: Readonly<Record<string, string>> = {
   "waiting for its card check":
     "This machine is linked but has not asked to join yet. Start it, and it will ask once its cards have passed their check.",
   "waiting for the gate": "This machine asked to join, but its wallet doesn't pass the gate yet.",
+  "not checked yet":
+    "What this machine's wallet holds hasn't been read yet, so the machine waits. It starts by itself once it has been.",
   trial:
     "This machine is on trial, and gets a quarter of a full share of requests until it has 100 correct answers.",
   working: "This machine is working, with a full share of requests.",

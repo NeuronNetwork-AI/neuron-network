@@ -4,7 +4,7 @@ import type { Server } from "../../server/Server.ts";
 import { ValueStore } from "../../state/ValueStore.ts";
 import { Timers } from "../../timers/Timers.ts";
 import type { WalletSession } from "../../wallet/WalletSession.ts";
-import type { Pass } from "../holder/pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 import { keptChat } from "../memory/tab.ts";
 import { BottomKeeper } from "./BottomKeeper.ts";
 import { BoxMemory } from "./BoxMemory.ts";

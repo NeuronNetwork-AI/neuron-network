@@ -44,7 +44,7 @@ function writeSteps(pc: ComputerSetup): string[] {
 
 function checkSteps(pc: ComputerSetup): string[] {
   return [
-    `Start it checking the chain:\n   ${pc.program} follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}\n   The first start downloads the chain's files, a few hundred megabytes, and checks each one. It then runs every new block again and sends a signed report every ten minutes. It shows up on ${SITE}/operators/ after three reports that match.`,
+    `Start it checking the chain:\n   ${pc.program} follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}\n   The first start downloads the chain's files, a few hundred megabytes, and checks each one. It then runs every new block again and sends one signed report a day. It shows up on ${SITE}/operators/ as Pending after its first report, and as a listed node within two days.`,
   ];
 }
 

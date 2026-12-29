@@ -1,4 +1,3 @@
-import { ed25519 } from "@noble/curves/ed25519";
 import { Keypair } from "@solana/web3.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,18 +7,21 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
-import { eachEntry } from "../../append-log/index.ts";
 import { createApi, documentOf } from "../../contract/index.ts";
-import { Lending, openReports, operatorsRoutes } from "../index.ts";
+import { Lending, operatorsRoutes } from "../index.ts";
 import type { OperatorsParts } from "../index.ts";
 import { REFUSALS } from "../reports/refusals.ts";
-import { LinkToSign, OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
+import { at, CHAIN, keeping, machine, takes } from "../reports/tests/a-chain.ts";
+import { OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
+import { WordsToSign } from "../../signatures/index.ts";
+import { lendersWho } from "./fixtures/lenders.ts";
+import { passOf } from "./fixtures/signed-in.ts";
 
-const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
-const WRITTEN_BEFORE = path.join(import.meta.dirname, "fixtures/written-by-the-first-version.jsonl");
-const BLOCK = { blockhash: Keypair.generate().publicKey.toBase58(), stateRoot: "ab".repeat(32) };
+const MODEL = "GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB";
 const address = () => Keypair.generate().publicKey.toBase58();
-const [WALLET, WRITING, SHARED, LINKED, ASKED] = [address(), address(), address(), address(), address()];
+const LENDER = Keypair.generate();
+const WALLET = LENDER.publicKey.toBase58();
+const [WRITING, SHARED, LINKED, ASKED] = [address(), address(), address(), address()];
 const KEPT_BY_THE_NODE = {
   "lane-operators.json": { [WRITING]: { written: 120, late: 2, wrong: 1, behind: 0 } },
   "lane-invited.json": { keys: [SHARED, WRITING], at: 5 },
@@ -38,33 +40,35 @@ async function listening(t: TestContext, handler: http.RequestListener): Promise
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
+async function reportsOfEveryKind(t: TestContext) {
+  const { reports, until } = await keeping(t);
+  const [odd, picking, stopped, wrong] = [machine(), machine(), machine(), machine()];
+  await takes(reports, odd.daily("2026-12-28"), stopped.daily("2026-12-28"), wrong.daily("2026-12-28"));
+  await takes(reports, picking.daily("2026-12-28", { solana: 3887, answers: { mode: "picked", from: 1100, seen: 81200, run: 4060, taken: 3, recorded: [MODEL] } }));
+  await until("2026-12-29T09:00");
+  await takes(reports, odd.differing("2026-12-29", 3700), wrong.differing("2026-12-29", 4080), stopped.daily("2026-12-29", { fault: { reason: "no-card", model: MODEL } }));
+  await reports.take(machine().daily("2026-12-29"), "8.8.8.8");
+  await until("2026-12-30T09:00");
+  await reports.take(machine().daily("2026-12-30"), "8.8.8.8");
+  return reports;
+}
+
 async function everythingOpen(t: TestContext): Promise<OperatorsParts> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "neuron-operators-schemas-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   for (const [name, kept] of Object.entries(KEPT_BY_THE_NODE)) fs.writeFileSync(path.join(dataDir, name), JSON.stringify(kept));
-  const node = await listening(t, async (req, res) => {
-    const { method } = JSON.parse(Buffer.concat(await req.toArray()).toString()) as { method: string };
-    res.end(JSON.stringify({ result: method === "getSlot" ? 5000 : { blockhash: BLOCK.blockhash, neuron: { stateRoot: BLOCK.stateRoot } } }));
-  });
-  const nodeUrl = () => node;
-  const reports = openReports({ log: { bytes: 0, add: () => true, info: () => ({ bytes: 0, head: null }) }, logged: (add) => eachEntry(WRITTEN_BEFORE, add), file: WRITTEN_BEFORE, maxBytes: 1, oddAfter: 3, chain: CHAIN, nodeUrl });
-  const lending = new Lending({ dataDir, chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
-  return { allowed: () => true, nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: Date.now(), lastAsked: null, reports, lending };
+  const reports = await reportsOfEveryKind(t);
+  const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, holders: lendersWho(() => true), access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
+  await lending.passing();
+  return { allowed: () => true, nodeUrl: () => "http://127.0.0.1:1", lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: Date.now(), lastAsked: null, reports, lending };
 }
 
-async function asking(t: TestContext) {
-  const parts = await everythingOpen(t);
+async function asking(t: TestContext, given?: OperatorsParts) {
+  const parts = given ?? (await everythingOpen(t));
   const api = createApi({ features: [operatorsRoutes(parts)], log: () => {} });
   await api.ready();
   const url = await listening(t, (req, res) => api.answer(req, res));
   return async (at: string, body?: object): Promise<unknown> => (await fetch(url + at, body ? { method: "POST", body: JSON.stringify(body) } : {})).json();
-}
-
-function signedReport(said: object = {}) {
-  const operator = Keypair.generate();
-  const body = { v: 1, genesis: CHAIN, key: operator.publicKey.toBase58(), slot: 4990, ...BLOCK, since: 1797000000, from: 4000, checked: 990, software: "neuron-node 0.1.0", at: Math.floor(Date.now() / 1000), ...said };
-  const message = `Neuron Network: an operator's report\n${JSON.stringify(body)}`;
-  return { message, signature: Buffer.from(ed25519.sign(Buffer.from(message), operator.secretKey.slice(0, 32))).toString("base64") };
 }
 
 test("contract and answers agree on the list, with every kind of checker, writer and machine joining", async (t) => {
@@ -72,24 +76,27 @@ test("contract and answers agree on the list, with every kind of checker, writer
 
   const { list, writers, pending } = OperatorsList.parse(await ask("/feed/operators/list"));
 
-  assert.deepEqual([list.length, writers?.length, pending.length], [5, 2, 2]);
+  assert.deepEqual([list.length, writers?.length, pending.length], [5, 2, 3]);
+  assert.deepEqual([new Set(list.map(({ verdict }) => verdict?.kind)), list.filter(({ fault }) => fault).length], [new Set([undefined, "odd", "alone"]), 1]);
 });
 
 test("contract and answers agree on a report that is taken, and on one that is refused", async (t) => {
   const ask = await asking(t);
-  const report = signedReport();
+  const report = machine().daily("2026-12-30");
 
   assert.ok(ReportPosted.safeParse(report).success);
   assert.equal(TakenReport.parse(await ask("/feed/operators", report)).agrees, true);
-  assert.equal(ReportAnswers[400].parse(await ask("/feed/operators", report)).error, "again");
+  assert.equal(ReportAnswers[400].parse(await ask("/feed/operators", machine().daily("2026-12-30", { slot: 4200 }))).error, "day");
 });
 
 test("contract and answers agree on where a machine stands, a link and a wallet's machines", async (t) => {
-  const ask = await asking(t);
+  const parts = await everythingOpen(t);
+  const ask = await asking(t, parts);
+  assert.ok(parts.lending);
 
   assert.equal(Status.parse(await ask(`/feed/operators/status?key=${ASKED}`)).state, "waiting");
-  assert.match(LinkToSign.parse(await ask(`/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`)).message, new RegExp(LINKED));
-  assert.deepEqual(WalletMachines.parse(await ask(`/feed/operators/mine?wallet=${WALLET}`)).machines.map(({ status }) => status), ["working", "waiting for its card check"]);
+  assert.match(WordsToSign.parse(await ask("/feed/operators/link", { wallet: WALLET, machine: LINKED })).sign, new RegExp(LINKED));
+  assert.deepEqual(WalletMachines.parse(await ask("/feed/operators/mine", { pass: passOf(parts.lending, LENDER) })).machines.map(({ status }) => status), ["working", "waiting for its card check"]);
 });
 
 test("catalogue and contract hold the same refusals of a report, each under its own status", () => {
@@ -106,9 +113,7 @@ test("the contract lists every address that operators' programs and pages ask", 
     Object.entries(paths).flatMap(([at, methods]) => Object.keys(methods).map((method) => `${method} ${at}`)).sort(),
     [
       "get /feed/operators",
-      "get /feed/operators/link",
       "get /feed/operators/list",
-      "get /feed/operators/mine",
       "get /feed/operators/status",
       "get /sync",
       "get /sync/blocks",
@@ -117,6 +122,10 @@ test("the contract lists every address that operators' programs and pages ask", 
       "get /sync/genesis.json",
       "get /sync/snapshot/{slot}",
       "post /feed/operators",
+      "post /feed/operators/link",
+      "post /feed/operators/mine",
+      "post /feed/operators/sign-in",
+      "post /feed/operators/sign-out",
       "post /sync/work/answers",
       "post /sync/work/checked",
       "post /sync/work/invite",

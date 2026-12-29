@@ -94,7 +94,7 @@ test("a kept chain is started with its snapshots, its checkpoints to Solana and 
   assert.deepEqual(options["settlement"], { solana_rpc_url: "${SETTLEMENT_RPC_URL}", chain_id: 9, sequencer_keypair: path.join(dir, "neuron-sequencer.json"), every_blocks: 150 });
   assert.equal(options["sequencerKey"], "[1,2]");
   assert.equal(fs.statSync(path.join(dir, "neuron-sequencer.json")).mode & 0o777, 0o600);
-  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, keepPayer: true } });
+  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, site: null, keepPayer: true } });
   assert.doesNotMatch(run.said(), /private/);
 });
 
@@ -233,7 +233,7 @@ test("the server says what runs: its health, its chain and the address of its fe
 
   const [health, info] = [await told(`${run.at}/feed/health`), await told(`${run.at}/rpc/info`)];
 
-  assert.deepEqual(Object.keys(health), ["status", "run", "turn", "chain", "turnsOnChain", "kept", "clients", "asksWaiting", "guestsWaiting", "readerTerminal", "holders", "uptimeSeconds", "reads"]);
+  assert.deepEqual(Object.keys(health), ["status", "run", "turn", "chain", "turnsOnChain", "kept", "clients", "asksWaiting", "guestsWaiting", "readerTerminal", "holders", "lending", "uptimeSeconds", "reads"]);
   assert.deepEqual([health["status"], health["turn"], health["chain"], health["kept"], health["clients"]], ["ok", 1, 1, true, 0]);
   assert.deepEqual(Object.keys(info), ["chain", "genesis", "settlement", "program", "model", "modelName", "parts", "sha256", "session", "cacheParts", "now", "turnsOnChain", "cast", "keys", "asks", "record", "pages", "picks", "guests", "operators", "turns"]);
   assert.deepEqual([info["modelName"], info["genesis"].stateRoot, info["settlement"], info["turns"].length], [MODEL, "root", null, 1]);

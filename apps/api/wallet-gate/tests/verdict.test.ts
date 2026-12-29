@@ -19,7 +19,7 @@ async function refusal(answer: () => Promise<unknown>) {
 function gate(options: Partial<HoldersOptions> = {}) {
   const clock = { t: START };
   const world = { amount: 5n };
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async () => world.amount, ...options });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, balance: async () => world.amount, ...options });
   return { clock, world, holders };
 }
 

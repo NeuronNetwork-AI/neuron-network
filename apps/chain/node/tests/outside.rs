@@ -13,6 +13,7 @@ use {
         Router,
     },
     common::*,
+    jiff::{SignedDuration, Timestamp},
     neuron_llm_core::{
         host::generate_int,
         layout::{Model, Sampling as CoreSampling},
@@ -32,21 +33,24 @@ use {
             card_reference, Call, Differs, LaneEvent, ModelCopy, Operators, QueueEntry, Request,
             RunError, Runner, Taken,
         },
+        link_words,
         memory::CardsMemory,
         outside::{
-            link_message, CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside,
-            Requests, SaidCards, Signed, Standing, Take, Unblock, ANSWERS, CARDS_FILE, GATE,
-            GATE_FRESH_SECS, INVITE, INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_CARDS,
-            MAX_CARD_BYTES, MAX_REQUESTS, REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE,
-            TRIAL_ANSWERS, UNBLOCK,
+            CheckedRecord, Gate, Invite, Join, Link, Named, NotGated, Outside, Requests, SaidCards,
+            Signed, Standing, Take, Unblock, ANSWERS, CARDS_FILE, GATE, GATE_FRESH_SECS, INVITE,
+            INVITED_FILE, JOIN, KEY_HEADER, LINK, MAX_CARDS, MAX_CARD_BYTES, MAX_REQUESTS,
+            REQUESTS, SIGNATURE_HEADER, STANDING_FILE, TAKE, TRIAL_ANSWERS, UNBLOCK,
         },
         replay_data_dir,
+        server::{self, Listeners},
+        wallet_words::WalletWords,
         write::{chain_models, AnswersFrom, CallError, Client, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{
         conversation_address, instruction, Answer, Conversation, Sampling, ENDED_LIMIT, ENDED_TURN,
     },
+    serde::Serialize,
     serde_json::{json, Value},
     solana_keypair::Keypair,
     solana_pubkey::Pubkey,
@@ -65,6 +69,7 @@ use {
 };
 
 const CAPACITY: u32 = 96;
+const SITE: &str = "https://neuronnetwork.dev";
 const WARM: Sampling = Sampling {
     temp_q16: 60_000,
     min_p_q16: 2_000,
@@ -88,6 +93,7 @@ fn outside(keys: &[&Keypair]) -> OutsideConfig {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     }
 }
@@ -2663,29 +2669,42 @@ async fn a_node_that_only_reads_draws_level_0_answers_from_the_idle_share() {
 }
 
 fn lending(admin: &Keypair, gate_key: &Keypair) -> OutsideConfig {
+    lending_on(SITE, admin, gate_key)
+}
+
+fn lending_on(site: &str, admin: &Keypair, gate_key: &Keypair) -> OutsideConfig {
     OutsideConfig {
         invite_key: Some(admin.pubkey().to_string()),
         gate_key: Some(gate_key.pubkey().to_string()),
+        site: Some(site.to_string()),
         ..outside(&[])
     }
 }
 
-fn wallet_says(wallet: &Keypair, machine: &Pubkey, genesis: &str, ago: i64) -> Link {
-    let at = neuron_node::util::now_unix() - ago;
-    let message = link_message(
-        &wallet.pubkey().to_string(),
-        &machine.to_string(),
-        genesis,
-        at,
-    );
-    Link {
-        wallet: wallet.pubkey().to_string(),
-        at,
-        signature: neuron_node::util::b64(wallet.sign_message(message.as_bytes()).as_ref()),
+fn words_for(wallet: &Keypair, machine: &Pubkey, genesis: &str, ago: i64) -> WalletWords {
+    let issued_at = Timestamp::now() - SignedDuration::from_secs(ago);
+    WalletWords {
+        site: SITE.into(),
+        wallet: wallet.pubkey(),
+        statement: link_words::statement(machine),
+        nonce: "3f9a1c7e5b2d4860".into(),
+        issued_at,
+        expires_at: issued_at + SignedDuration::from_mins(5),
+        chain: genesis.into(),
     }
 }
 
-async fn link(net: &Net, machine: &Keypair, call: Link) -> (u16, Value) {
+fn signed_by(wallet: &Keypair, words: WalletWords) -> Link {
+    let words = words.to_string();
+    let signature = neuron_node::util::b64(wallet.sign_message(words.as_bytes()).as_ref());
+    Link { words, signature }
+}
+
+fn wallet_says(wallet: &Keypair, machine: &Pubkey, genesis: &str, ago: i64) -> Link {
+    signed_by(wallet, words_for(wallet, machine, genesis, ago))
+}
+
+async fn link(net: &Net, machine: &Keypair, call: impl Serialize) -> (u16, Value) {
     let (body, signature) = Signed::new(&net.genesis, call).sign(LINK, machine);
     post(
         &net.url,
@@ -2744,8 +2763,10 @@ async fn a_link_signed_by_only_one_side_or_for_another_machine_or_chain_is_refus
     };
     let node = net.node.outside().unwrap();
 
-    let mut by_thief = wallet_says(&thief, &machine.pubkey(), &net.genesis, 5);
-    by_thief.wallet = wallet.pubkey().to_string();
+    let by_thief = signed_by(
+        &thief,
+        words_for(&wallet, &machine.pubkey(), &net.genesis, 5),
+    );
     assert_eq!(
         why(link(&net, &machine, by_thief).await),
         (403, "wallet".into())
@@ -2760,7 +2781,16 @@ async fn a_link_signed_by_only_one_side_or_for_another_machine_or_chain_is_refus
     let for_other_chain = wallet_says(&wallet, &machine.pubkey(), "SomeOtherChain", 5);
     assert_eq!(
         why(link(&net, &machine, for_other_chain).await),
-        (403, "wallet".into())
+        (409, "chain".into())
+    );
+
+    let on_another_site = WalletWords {
+        site: "https://neuronnetwork.example".into(),
+        ..words_for(&wallet, &machine.pubkey(), &net.genesis, 5)
+    };
+    assert_eq!(
+        why(link(&net, &machine, signed_by(&wallet, on_another_site)).await),
+        (403, "site".into())
     );
 
     let theirs = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
@@ -2827,11 +2857,11 @@ async fn only_the_gates_key_says_which_wallets_pass_and_an_old_word_is_not_taken
     );
     assert_eq!(gate_says(&net, &gate_key, &[&wallet], 5).await.0, 200);
     assert_eq!(
-        why(gate_says(&net, &gate_key, &[], 5).await),
+        why(gate_says(&net, &gate_key, &[], 4).await),
         (409, "replay".into())
     );
     assert_eq!(
-        why(gate_says(&net, &gate_key, &[], 4).await),
+        why(gate_says(&net, &gate_key, &[], 3).await),
         (409, "replay".into())
     );
     assert_eq!(gate_says(&net, &gate_key, &[], 6).await.0, 200);
@@ -2956,6 +2986,61 @@ async fn a_wallet_that_stops_passing_has_its_machine_paused_and_what_it_holds_go
         net.client(&lender).take(take(0, &[])).await.is_ok(),
         "it carries on by itself"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_machine_itself_hears_that_it_is_paused() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let (lender, wallet) = (keypair(103), keypair(104));
+    let Some(net) = Net::open("outside-pause-private", Some(lending(&admin, &gate_key))).await
+    else {
+        return;
+    };
+    lend(&net, &lender, &wallet, &gate_key, 1).await;
+    assert_eq!(gate_says(&net, &gate_key, &[], 2).await.0, 200);
+    let stranger = keypair(105);
+    let call = Signed::new(&net.genesis, take(1, &[]));
+    let (body, by_a_stranger) = call.sign(TAKE, &stranger);
+    let asks_as = |key: Pubkey, body: String| {
+        let (url, signature) = (net.url.clone(), by_a_stranger.clone());
+        async move { post(&url, "/sync/work/take", &key, body, &signature).await }
+    };
+
+    let of_the_paused = asks_as(lender.pubkey(), body.clone()).await;
+    let of_an_unknown = asks_as(keypair(106).pubkey(), body).await;
+    let long_of_the_paused = asks_as(lender.pubkey(), "x".repeat(65_537)).await;
+    let long_of_an_unknown = asks_as(keypair(106).pubkey(), "x".repeat(65_537)).await;
+
+    assert_eq!(of_the_paused, of_an_unknown);
+    assert_eq!(of_the_paused.1["error"], "signature");
+    assert_eq!(long_of_the_paused, long_of_an_unknown);
+    assert_eq!(long_of_the_paused.0, 413);
+    let itself = net.client(&lender).take(take(1, &[])).await.unwrap_err();
+    assert_eq!(refused_with(itself), (403, "paused".into()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_call_by_a_stranger_does_not_show_which_machines_get_no_work() {
+    let (admin, gate_key) = (keypair(101), keypair(102));
+    let (working, paused) = (keypair(103), keypair(104));
+    let (paying, sold) = (keypair(105), keypair(106));
+    let Some(net) = Net::open("outside-long-calls", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    lend(&net, &working, &paying, &gate_key, 1).await;
+    lend(&net, &paused, &sold, &gate_key, 2).await;
+    assert_eq!(gate_says(&net, &gate_key, &[&paying], 3).await.0, 200);
+    let outside = net.node.outside().unwrap();
+    assert!(outside.lists(&working.pubkey()) && !outside.lists(&paused.pubkey()));
+
+    for path in ["/sync/work/words", "/sync/work/answers"] {
+        for (length, status) in [(70_000, 403), ((4 << 20) + 1, 413)] {
+            for key in [&working, &paused, &keypair(107)] {
+                let said = post(&net.url, path, &key.pubkey(), "x".repeat(length), "").await;
+                assert_eq!(said.0, status, "{path} {length}");
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3316,27 +3401,49 @@ async fn a_machine_that_is_out_or_on_a_blocked_wallet_cannot_link_to_a_fresh_wal
 }
 
 #[test]
-fn the_words_a_wallet_signs_are_the_ones_the_operators_page_makes() {
-    let said = link_message(
-        "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
-        "11111111111111111111111111111112",
-        "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
-        1_800_000_000,
-    );
-    assert_eq!(
-        said,
-        "Neuron Network: link a machine to my wallet\n\nWallet: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\nMachine: 11111111111111111111111111111112\nChain: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d\nTime: 1800000000\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
-    );
+fn a_link_made_before_the_words_named_a_site_still_stands() {
+    let dir = temp_dir("outside-link-kept");
+    let (machine, wallet) = (keypair(208).pubkey(), keypair(209).pubkey());
+    let kept = format!(r#"{{"{machine}":{{"wallet":"{wallet}","at":1797000000,"letIn":true}}}}"#);
+    std::fs::write(dir.join("lane-links.json"), kept).unwrap();
+
+    let node = Outside::open(&outside(&[]), &dir, "genesis").unwrap();
+
+    assert_eq!(node.wallet_of(&machine), Some(wallet));
 }
 
-fn run_link(url: &str, key_file: &std::path::Path, said: &Link) -> std::process::Output {
-    std::process::Command::new(env!("CARGO_BIN_EXE_neuron-node"))
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_from_an_older_neuron_node_is_told_which_version_it_needs() {
+    let (admin, gate_key, machine, wallet) =
+        (keypair(204), keypair(205), keypair(206), keypair(207));
+    let Some(net) = Net::open("outside-link-older", Some(lending(&admin, &gate_key))).await else {
+        return;
+    };
+    let from_before = json!({
+        "wallet": wallet.pubkey().to_string(),
+        "at": neuron_node::util::now_unix(),
+        "signature": "c2lnbmVk",
+    });
+
+    let said = link(&net, &machine, from_before).await;
+
+    assert_eq!(why(said.clone()), (400, "upgrade".into()));
+    let message = said.1["message"].as_str().unwrap();
+    assert!(message.contains("neuron-node 0.2.0"), "{message}");
+    let node = net.node.outside().unwrap();
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+}
+
+async fn run_link(url: &str, key_file: &std::path::Path, said: &Link) -> std::process::Output {
+    let words = neuron_node::util::b64(said.words.as_bytes());
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_neuron-node"));
+    command
         .args(["link", "--to", url, "--key"])
         .arg(key_file)
-        .args(["--wallet", &said.wallet, "--at", &said.at.to_string()])
-        .args(["--signature", &said.signature])
-        .env_remove("NEURON_FOLLOW_TOKEN")
-        .output()
+        .args(["--words", &words, "--signature", &said.signature])
+        .env_remove("NEURON_FOLLOW_TOKEN");
+    tokio::task::spawn_blocking(move || command.output().unwrap())
+        .await
         .unwrap()
 }
 
@@ -3344,10 +3451,19 @@ fn run_link(url: &str, key_file: &std::path::Path, said: &Link) -> std::process:
 async fn the_shipped_link_command_signs_with_the_machine_key_and_the_node_takes_it() {
     let (admin, gate_key) = (keypair(182), keypair(183));
     let (machine, thief, wallet) = (keypair(184), keypair(185), keypair(186));
-    let Some(net) = Net::open("outside-link-command", Some(lending(&admin, &gate_key))).await
-    else {
+    let listeners = Listeners::bind("127.0.0.1:0".parse().unwrap())
+        .await
+        .unwrap();
+    let site = format!("http://{}", listeners.http.local_addr().unwrap());
+    let config = lending_on(&site, &admin, &gate_key);
+    let Some(net) = Net::open("outside-link-command", Some(config)).await else {
         return;
     };
+    tokio::spawn(server::serve(
+        net.node.clone(),
+        listeners,
+        std::future::pending(),
+    ));
     let node = net.node.outside().unwrap();
     let files = |name: &str, key: &Keypair| {
         let file = net.dir.join(name);
@@ -3355,22 +3471,26 @@ async fn the_shipped_link_command_signs_with_the_machine_key_and_the_node_takes_
         file
     };
     let (machine_file, thief_file) = (files("m.json", &machine), files("t.json", &thief));
-    let said = wallet_says(&wallet, &machine.pubkey(), &net.genesis, 5);
+    let said = signed_by(
+        &wallet,
+        WalletWords {
+            site: site.clone(),
+            ..words_for(&wallet, &machine.pubkey(), &net.genesis, 5)
+        },
+    );
 
-    let url = net.url.clone();
-    let (s, f) = (said.clone(), thief_file);
-    let wrong = tokio::task::spawn_blocking(move || run_link(&url, &f, &s))
-        .await
-        .unwrap();
+    let wrong = run_link(&site, &thief_file, &said).await;
     assert!(!wrong.status.success());
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("hasn't signed"));
     assert_eq!(node.wallet_of(&thief.pubkey()), None);
     assert_eq!(node.wallet_of(&machine.pubkey()), None);
 
-    let url = net.url.clone();
-    let right = tokio::task::spawn_blocking(move || run_link(&url, &machine_file, &said))
-        .await
-        .unwrap();
+    let elsewhere = run_link(&net.url, &machine_file, &said).await;
+    assert!(!elsewhere.status.success());
+    assert!(String::from_utf8_lossy(&elsewhere.stderr).contains("nothing was sent"));
+    assert_eq!(node.wallet_of(&machine.pubkey()), None);
+
+    let right = run_link(&site, &machine_file, &said).await;
     assert!(
         right.status.success(),
         "{}",

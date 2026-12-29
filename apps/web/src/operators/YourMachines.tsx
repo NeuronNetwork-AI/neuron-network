@@ -6,7 +6,7 @@ import { useHolderMinimum } from "./useHolderMinimum.ts";
 import { useYourMachines } from "./useYourMachines.ts";
 
 export function YourMachines() {
-  const { note, machines, isConnected } = useYourMachines();
+  const { note, machines, isConnected, asksToSignIn, signIn } = useYourMachines();
   const minimum = useHolderMinimum();
   return (
     <section className="card panel mine" aria-labelledby="mine-h" id="mine">
@@ -23,6 +23,9 @@ export function YourMachines() {
       <p className="status__answer" role="status" hidden={note === null}>
         {note}
       </p>
+      <button type="button" className="btn btn--secondary" hidden={!asksToSignIn} onClick={signIn}>
+        Sign in to see your machines
+      </button>
       <LinkForm isShown={isConnected} />
       <MachineTable machines={machines} />
       <StatusForm />

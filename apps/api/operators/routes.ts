@@ -10,11 +10,13 @@ import { lendingRoutes } from "./lending/routes.ts";
 import type { LendingLists, OpenLending } from "./lending/routes.ts";
 import { writers } from "./lending/writers.ts";
 import { withReconnecting } from "./reconnecting.ts";
-import type { OpenReports } from "./reports/reports-log.ts";
+import type { OpenReports } from "./reports/open-reports.ts";
 import { NO_REPORTS, reportsRoutes } from "./reports/routes.ts";
 import { ListAnswers } from "./schemas.ts";
 import { downloadRoutes, workRoutes } from "./sync/routes.ts";
 import { READ_CALLS, TOO_MANY } from "./too-many.ts";
+
+const LIST_MAX = 500;
 
 export type OperatorsParts = {
   allowed: Allowed;
@@ -23,7 +25,7 @@ export type OperatorsParts = {
   lists: LendingLists | null;
   startedAt: number;
   lastAsked: Pick<LastAsked, "note" | "last"> | null;
-  reports: Pick<OpenReports, "file" | "take" | "list" | "pending"> | null;
+  reports: Pick<OpenReports, "file" | "take" | "list" | "pending" | "info"> | null;
   lending: OpenLending | null;
   log?: (line: string) => void;
 };
@@ -45,12 +47,19 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, log }: ListP
     typed(app).get("/feed/operators/list", { schema: { summary: "Every machine that checks the chain, writes answers or is joining", response: ListAnswers } }, async ({ raw }, reply) => {
       if (!reports) return reply.code(404).send(NO_REPORTS);
       if (!allowed(clientOf(raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
-      const machines = {
-        checked: reports.list(),
-        writers: lists ? writers({ ...lists, log }) : null,
-        pending: [...machinesJoining(), ...reports.pending()],
+      const now = Date.now();
+      const list = reports.list();
+      const { operators, active, reports: count } = reports.info();
+      const lastAskedBy = (key: string): number | null => (lastAsked ? lastAsked.last(key) : null);
+      return {
+        count: operators,
+        active,
+        reports: count,
+        at: new Date(now).toISOString(),
+        list: list.slice(0, LIST_MAX),
+        writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }) : null,
+        pending: [...machinesJoining(), ...reports.pending().slice(0, LIST_MAX)],
       };
-      return withReconnecting(machines, { startedAt, now: Date.now(), lastAsked: (key) => (lastAsked ? lastAsked.last(key) : null) });
     });
   };
 }

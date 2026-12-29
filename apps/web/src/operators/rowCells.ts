@@ -36,16 +36,17 @@ function mark(text: string, kind: ResultKind): Mark {
 
 function checkerMark(checker: Checker): Mark {
   const { text, kind, block, note } = resultOf(checker);
-  if (!checker.verdict || checker.verdict.kind === "alone") return mark(text, kind);
+  if (kind === "unable" && note) return { text, kind, lines: [note] };
+  if (block === null || !checker.verdict || checker.verdict.kind === "alone")
+    return mark(text, kind);
   const lines = [`at block ${grouped(block)}`, ...(note ? [note] : [])];
   return { text, kind, lines };
 }
 
 export function markOf(row: Row): Mark {
   if (row.kind === "pending") return mark("Pending", "joining");
-  const operator = row.kind === "writer" ? row.writer : row.checker;
-  if (operator.reconnecting) return mark("Reconnecting", "reconnecting");
   if (row.kind === "checker") return checkerMark(row.checker);
+  if (row.writer.reconnecting) return mark("Reconnecting", "reconnecting");
   return row.writer.out
     ? mark("Out after three wrong answers", "differs")
     : mark("Taking work", "same");

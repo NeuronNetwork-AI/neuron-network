@@ -130,6 +130,7 @@ function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile
   const market = { usd: 0.0001, asked: 0 };
   const changes: [wallet: string, ok: boolean][] = [];
   const holders = new Holders({
+    site: "https://neuronnetwork.dev",
     chain: () => CHAIN,
     now: () => clock.t,
     minUsd,
@@ -154,7 +155,7 @@ function pricedGate({ testDay = { ms: DAY, minWhole: 1 }, minUsd = 50, locksFile
     return kp;
   };
   const signIn = (kp: Keypair) => {
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
   const refusal = async (promise: Promise<unknown>) => {
@@ -279,9 +280,9 @@ test("a wallet's first connect is kept across a restart, so a restart doesn't gi
   const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
   const kp = Keypair.generate();
   const make = () =>
-    new Holders({ chain: () => CHAIN, now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance: async () => NEURON(1), price: async () => ({ usd: 0.0001, decimals: 6 }) });
+    new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, seenFile, limits: { passMs: 7 * DAY }, balance: async () => NEURON(1), price: async () => ({ usd: 0.0001, decimals: 6 }) });
   const signIn = (holders: Holders) => {
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
   try {
@@ -322,6 +323,7 @@ test("a wallet whose subscription isn't confirmed, or whose tokens sit in an acc
     const clock = { t: Date.parse("2026-12-21T14:00:00.000Z") };
     let asked = 0;
     const holders = new Holders({
+      site: "https://neuronnetwork.dev",
       chain: () => CHAIN,
       now: () => clock.t,
       minUsd: 50,
@@ -335,7 +337,7 @@ test("a wallet whose subscription isn't confirmed, or whose tokens sit in an acc
     });
     holders.setWatching(true);
     const kp = Keypair.generate();
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     const first = await holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
     assert.strictEqual(asked, 1, variant);
     clock.t += 11 * 60_000;
@@ -372,6 +374,7 @@ test("started from a closed or polled plan, the free model answers and the gated
     const fetched: string[] = [];
     const passes = holdersFor(plan, {
       mint: NEURON_MINT,
+      site: "https://neuronnetwork.dev",
       chain: () => CHAIN,
       price: async () => ({ usd: 0.0001, decimals: 6 }),
       fetch: fakeFetch(async (url) => {
@@ -388,7 +391,7 @@ test("started from a closed or polled plan, the free model answers and the gated
     assert.deepStrictEqual(big.sent, []);
 
     const kp = Keypair.generate();
-    const message = passes.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = passes.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     await assert.rejects(passes.signIn({ message, signature: sign(kp, message) }, "1.1.1.1"), { code: "lookup", status: 503 });
     assert.deepStrictEqual(fetched, mode === "polled" ? ["https://rpc.example/old"] : [], mode);
   }

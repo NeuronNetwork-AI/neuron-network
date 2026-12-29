@@ -14,7 +14,7 @@ import type { Limits } from "../limits.ts";
 
 async function signIn(holders: Holders, keypair = Keypair.generate()) {
   const wallet = keypair.publicKey.toBase58();
-  const message = holders.prepare({ wallet });
+  const message = holders.prepare({ wallet }).sign;
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), keypair.secretKey.slice(0, 32))).toString("base64");
   const { pass } = await holders.signIn({ message, signature }, "1.1.1.1");
   return { keypair, wallet, pass };
@@ -28,6 +28,7 @@ async function watchedWallet({ bConfirms = true, limits = {} }: { bConfirms?: bo
   b.confirms = bConfirms;
   let feed: BalanceFeed;
   const holders = new Holders({
+    site: "https://neuronnetwork.dev",
     chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B",
     now: () => clock.t,
     limits,
@@ -247,7 +248,7 @@ test("a wallet whose pass outlived a restart is watched from the start, so a sal
   const passesFile = path.join(dir, "passes.json");
   const clock = { t: 0 };
   const lookups: string[] = [];
-  const restarted = () => new Holders({ chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async (wallet) => (lookups.push(wallet), PLENTY) });
+  const restarted = () => new Holders({ site: "https://neuronnetwork.dev", chain: () => "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B", now: () => clock.t, passesFile, balance: async (wallet) => (lookups.push(wallet), PLENTY) });
   const { wallet, pass } = await signIn(restarted());
   const holders = restarted();
   const [a, b] = [fakeProvider("a"), fakeProvider("b")];
@@ -395,7 +396,7 @@ test("a replaced connection that still speaks isn't listened to", async () => {
 test("a wallet whose sign-in failed is let go by both providers at the next tick", async () => {
   const { feed, holders, a, b, wallet } = await watchedWallet();
   const other = Keypair.generate();
-  const message = holders.prepare({ wallet: other.publicKey.toBase58() });
+  const message = holders.prepare({ wallet: other.publicKey.toBase58() }).sign;
   holders.setUnknown(true);
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), other.secretKey.slice(0, 32))).toString("base64");
   await assert.rejects(holders.signIn({ message, signature }), { code: "lookup" });

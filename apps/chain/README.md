@@ -70,13 +70,14 @@ npm run chain:follow -- --from http://127.0.0.1:8999     # from this repo: a rel
 
 To run answers again, the node keeps the model's whole file in memory, and about as much again when it runs on the processor: for Qwen3-4B, 4 GB with a card and about 8.1 GB without one. If a model doesn't fit in the machine's free memory, or on its cards, beside the models the node already said it would run, its answers are taken as recorded. The log and the reports say so. The node looks again when it next starts.
 
-**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Every ten minutes it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report holds the key's address, the chain, the block reached, when the copy started and from which block, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed, the models whose answers it takes as recorded, the program's version and the time. With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) lists a key once three of its reports, over at least 15 minutes, matched the live chain's blocks. The site takes at most one report from a key every four minutes. `--no-report` sends none.
+**Reports.** On its first start the node makes a key, `operator-key.json` in the data dir (or give one with `--key`). Once a day, within half an hour of midnight UTC or when it next has caught up, it signs a report and sends it to `/feed/operators` at the address it follows (`--report-to`). The report is about the last block of the day before, so it doesn't show when your computer was on ([why](../../docs/checking-answers.md#what-a-report-shows-of-its-operators-day)). It holds the key's address, the chain, that block, the day the copy started and from which block, how many blocks and answers it has run again, the last checkpoint that matched, a block that differed or what stopped it from checking, the models whose answers it takes as recorded, the program's version and the day. It never holds text from your computer: no path, user name or error message ([what it may hold](../../docs/checking-answers.md#what-a-report-may-hold)). With a share, the count of answers is rounded down, so that it doesn't show which were picked. The [Operators page](https://neuronnetwork.dev/operators/) shows a new key as Pending, and lists it once the day of its first matching report is over, which takes up to two days. A block that differs is reported at once. `--no-report` sends none.
 
 ### When a following node stops
 
 | The log says | What to do |
 |---|---|
 | A block `doesn't re-execute to what the followed node recorded`, or `Solana has another block` | The result differs. The log names the block and what differs, and the node sends a report of it. It gives nothing more to nodes that follow it |
+| `this machine can't check slot …` | It didn't stop. Something is wrong on this computer, and the line says what, with the model's file or the card's error. The node tries again by itself, and the Operators page shows "Can't check here" until it can |
 | `the followed chain has … from slot …, and this copy doesn't know of it` | The chain has a new rule. Update `neuron-node` if it is older, then start with `--accept-upgrades` |
 | A rule `can't be taken on any more` | The copy went past the rule's first block without it. Start again in a new data dir |
 | `this copy was away too long` | The other node no longer has the blocks it needs. Start again in a new data dir |
@@ -154,6 +155,7 @@ A request has 30 seconds, and half a second more for each word it may read or wr
 keys = ["…", "…"]    # the first machines that may take work. Read until the node has a list of its own
 invite_key = "…"     # the key that changes that list while the node runs (neuron-node invite). It never takes work
 gate_key = "…"       # the key that says which wallets may lend a machine. It never takes work
+site = "https://…"   # the site whose words link a machine to a wallet. Without it, no machine can be linked
 open = false         # true: any key may take work, and the list is ignored
 chances = 3          # wrong answers before a key gets no more work
 write_here = true    # false: this node's cards read answers again and write none

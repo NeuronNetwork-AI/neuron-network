@@ -1,18 +1,15 @@
 import { expect, test } from "vite-plus/test";
 import { cardsText } from "./cards.ts";
 import { answersText, modelsText, recordedText } from "./modelAnswers.ts";
-import { ago } from "./operatorFacts.ts";
 import { oddText, resultOf } from "./reportResult.ts";
 
 const SMALL = { address: "8fZ3mJ4tJ9Q2mM6Lr3B1oNqgk7kU3vW5", name: "SmolLM2", bytes: null };
 const LARGE = { address: "4uQeVj5tqViQh7yWWGStvkEG1Zmhx6ua", name: "Qwen3 4B", bytes: null };
 const counts = { mode: "sample", seen: 40, run: 20, taken: 0, recorded: [LARGE.address] };
-const judged = { agrees: true, disagrees: null, slot: 4990, verdict: null };
+const judged = { agrees: true, disagrees: null, fault: null, slot: 4990, verdict: null };
 
 test.for([
   ["no report of answers", null, null],
-  ["an old report that ran them", { checked: true }, "checked every answer"],
-  ["an old report that did not", { checked: false }, "took answers as recorded"],
   ["a node told to check none", { ...counts, mode: "none", run: 0 }, "took answers as recorded"],
   ["a node that has run none yet", { ...counts, run: 0 }, "checked no answers yet"],
   ["a node that ran all it saw", { ...counts, run: 40 }, "checked every answer"],
@@ -53,6 +50,36 @@ test.for([
   ],
   ["has nothing to be held against", { agrees: null }, ["Not compared", "none", 4990, null]],
   [
+    "has a machine that can't read a model",
+    { fault: "model-file" },
+    ["Can't check here", "unable", null, "it can't read the model's file"],
+  ],
+  [
+    "has a machine that can't load a model",
+    { fault: "model-refused" },
+    ["Can't check here", "unable", null, "the model's file doesn't load"],
+  ],
+  [
+    "has a machine whose cards can't start a model",
+    { fault: "no-card" },
+    ["Can't check here", "unable", null, "no card could start the model"],
+  ],
+  [
+    "has a machine whose engine failed",
+    { fault: "engine" },
+    ["Can't check here", "unable", null, "the model stopped with an error"],
+  ],
+  [
+    "has a fault this page doesn't know",
+    { fault: "constructor" },
+    ["Can't check here", "unable", null, "something is wrong on that machine"],
+  ],
+  [
+    "has a fault and a block that isn't ours",
+    { agrees: false, fault: "engine" },
+    ["Not the same as ours", "differs", 4990, "not confirmed"],
+  ],
+  [
     "is backed by others",
     { verdict: { slot: 4981, kind: "shared", agree: 0 } },
     ["Says it differs", "differs", 4981, "other nodes say so too"],
@@ -82,13 +109,4 @@ test.for([
   ["cards whose memory isn't said", 3, 0, "3 GPUs"],
 ] as const)("%s reads as such", ([, cards, cardBytes, expected]) => {
   expect(cardsText({ cards, cardBytes, shared: false })).toBe(expected);
-});
-
-test.for([
-  [59_999, "Just now"],
-  [59 * 60_000, "59 min ago"],
-  [47 * 3_600_000, "47 h ago"],
-  [48 * 3_600_000, "2 days ago"],
-] as const)("%i milliseconds ago reads as %s", ([milliseconds, expected]) => {
-  expect(ago(milliseconds)).toBe(expected);
 });

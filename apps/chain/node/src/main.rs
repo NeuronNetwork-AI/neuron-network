@@ -22,7 +22,7 @@ use {
         store, upload,
         util::{read_keypair, Redactor},
         write::{list_models, Pace, WriteOptions, Writer},
-        Mismatch, Node, NodeOptions,
+        Node, NodeOptions,
     },
     neuron_sequencer::{
         added::{Announcement, Inspected},
@@ -260,6 +260,8 @@ struct FollowArgs {
     /// Don't send reports.
     #[arg(long)]
     no_report: bool,
+    /// Reports go out once a day. This is how long to wait before trying again to send one that
+    /// didn't get through.
     #[arg(long, default_value_t = 600)]
     report_every_secs: u64,
     /// Serve this copy over JSON-RPC here (read-only: it takes no transactions). Another
@@ -348,10 +350,12 @@ struct LinkArgs {
     key: Option<PathBuf>,
     #[arg(long)]
     data_dir: Option<PathBuf>,
-    #[arg(long)]
-    wallet: String,
-    #[arg(long)]
-    at: i64,
+    #[arg(
+        long,
+        value_name = "BASE64",
+        help = "The words the wallet signed, as the Operators page gives them"
+    )]
+    words: String,
     #[arg(long)]
     signature: String,
 }
@@ -688,7 +692,7 @@ fn invite(args: InviteArgs) -> Result<()> {
             .enable_all()
             .build()?;
         for (key, at) in runtime.block_on(neuron_node::invite::requests(&args.node, token, key))? {
-            println!("{key}  {}", neuron_node::invite::utc(at));
+            println!("{key}  {}", neuron_node::date::utc(at));
         }
         return Ok(());
     }
@@ -721,6 +725,13 @@ fn invite(args: InviteArgs) -> Result<()> {
     Ok(())
 }
 
+fn signed_words(base64: &str) -> Result<String> {
+    let bytes = neuron_node::util::unb64(base64)
+        .context("--words isn't what the Operators page gives: copy the whole command")?;
+    String::from_utf8(bytes)
+        .context("--words isn't what the Operators page gives: copy the whole command")
+}
+
 fn link(args: LinkArgs) -> Result<()> {
     let path = match (args.key, args.data_dir) {
         (Some(key), _) => key,
@@ -732,8 +743,7 @@ fn link(args: LinkArgs) -> Result<()> {
         .ok()
         .filter(|t| !t.is_empty());
     let link = neuron_node::outside::Link {
-        wallet: args.wallet,
-        at: args.at,
+        words: signed_words(&args.words)?,
         signature: args.signature,
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -1081,10 +1091,7 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
             Ok(())
         }
         Err(e) => {
-            match e.downcast_ref::<Mismatch>() {
-                Some(m) => eprintln!("replay FAILED: {m}"),
-                None => eprintln!("replay FAILED: {e:#}"),
-            }
+            eprintln!("replay FAILED: {e:#}");
             std::process::exit(1);
         }
     }

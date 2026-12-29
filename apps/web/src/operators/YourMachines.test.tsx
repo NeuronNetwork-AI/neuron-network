@@ -1,66 +1,26 @@
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { act } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
-import { announceWallets, fakeWallet, WALLET_ADDRESS } from "../testing/fakeWallet.ts";
-import { answer, renderPage } from "../testing/renderPage.tsx";
-import type { FakeAnswer } from "../testing/renderPage.tsx";
-import { serverRoutes } from "../testing/serverRoutes.ts";
-import { OperatorsPage } from "./OperatorsPage.tsx";
-
-const MINE = "/feed/operators/mine";
-const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";
-const CONNECT = "Connect your wallet with the button at the top of the page.";
-const HOSTILE = '<img src=x onerror="alert(1)">';
-
-const machine = (changes: object = {}) => ({
-  key: MACHINE,
-  status: "trial",
-  written: 12,
-  wrong: 1,
-  ...changes,
-});
-const machines = (...rows: object[]) => answer(200, { machines: rows });
-const words = answer(200, { message: "the words", at: 1_800_000_000 });
-const section = () => within(screen.getByRole("region", { name: "Your machines" }));
-const wait = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
+import { answer } from "../testing/renderPage.tsx";
+import {
+  MINE,
+  SIGN_IN,
+  SIGN_IN_BUTTON,
+  MACHINE,
+  CONNECT,
+  HOSTILE,
+  machine,
+  machines,
+  words,
+  section,
+  wait,
+  opened,
+  refusing,
+  connected,
+  link,
+  rows,
+} from "./testMachines.tsx";
 
 beforeEach(() => void vi.useFakeTimers());
-
-function opened(routes: Readonly<Record<string, FakeAnswer>>) {
-  const asked = serverRoutes(routes);
-  const services = renderPage(<OperatorsPage />);
-  return { asked, ...services };
-}
-
-type Opening = { readonly refuses?: boolean };
-
-async function connected(routes: Readonly<Record<string, FakeAnswer>>, opening: Opening = {}) {
-  const page = opened(routes);
-  const signs = () => {
-    throw new Error("User rejected the request");
-  };
-  announceWallets(fakeWallet(opening.refuses ? { signs } : {}));
-  fireEvent.click(screen.getByRole("button", { name: "Connect wallet to Neuron Network" }));
-  await wait(0);
-  return page;
-}
-
-async function link(address: string): Promise<void> {
-  fireEvent.change(section().getByLabelText("Your machine's address"), {
-    target: { value: address },
-  });
-  fireEvent.click(section().getByRole("button", { name: "Sign and show the command" }));
-  await wait(0);
-}
-
-const rows = () =>
-  section()
-    .queryAllByRole("row")
-    .slice(1)
-    .map((row) =>
-      within(row)
-        .getAllByRole("cell")
-        .map((cell) => cell.textContent),
-    );
 
 test("without a wallet the page asks for one and offers no form", async () => {
   const { asked } = opened({});
@@ -82,7 +42,6 @@ test("a wallet's machines are listed with their status and answers", async () =>
 
 test.for([
   ["a wallet with no machines", machines(), "No machine is linked to this wallet yet."],
-  ["a site where lending is closed", answer(404, {}), "Lending with a wallet isn't open here yet."],
   [
     "a list that doesn't load",
     answer(503, {}),
@@ -95,6 +54,13 @@ test.for([
   expect(section().queryByRole("table")).toBeNull();
 });
 
+test("a site where lending is closed says so without asking for a signature", async () => {
+  await connected({ [SIGN_IN]: answer(404, {}) });
+
+  expect(section().getByText("Lending with a wallet isn't open here yet.")).toBeTruthy();
+  expect(section().queryByRole("button", SIGN_IN_BUTTON)).toBeNull();
+});
+
 test("machines already shown stay when a later look fails", async () => {
   let looks = 0;
   const mine = () => ((looks += 1) === 1 ? machines(machine()) : answer(503, {}))();
@@ -104,14 +70,6 @@ test("machines already shown stay when a later look fails", async () => {
 
   expect(looks).toBe(2);
   expect(rows()).toHaveLength(1);
-});
-
-test("forgetting the wallet takes its machines off the page", async () => {
-  const { wallet } = await connected({ [MINE]: machines(machine()) });
-
-  await act(async () => wallet.forget());
-
-  expect(rows()).toEqual([]);
 });
 
 test("a slow list for a forgotten wallet doesn't come back onto the page", async () => {
@@ -132,14 +90,13 @@ test("markup in a machine's status is shown as text", async () => {
   expect(section().getByText(HOSTILE)).toBeTruthy();
 });
 
-test("a signed link shows the command with the wallet, the time and the signature", async () => {
+test("a signed link shows the command with the site, the signed words and the signature", async () => {
   const { asked } = await connected({ [MINE]: machines(), "/feed/operators/link": words });
 
   await link(`  ${MACHINE}  `);
 
-  const query = `wallet=${WALLET_ADDRESS}&machine=${MACHINE}`;
-  expect(asked.at(-1)).toBe(`http://127.0.0.1:4174/feed/operators/link?${query}`);
-  const command = `neuron-node link --to http://127.0.0.1:4174 --data-dir "<the folder you gave --data-dir>" --wallet ${WALLET_ADDRESS} --at 1800000000 --signature CQgH`;
+  expect(asked.at(-1)).toBe("http://127.0.0.1:4174/feed/operators/link");
+  const command = `neuron-node link --to https://neuronnetwork.dev --data-dir "<the folder you gave --data-dir>" --words dGhlIHdvcmRz --signature CQgH`;
   expect(section().getByText(command)).toBeTruthy();
 });
 
@@ -147,24 +104,30 @@ test.for([
   [
     "a wallet that doesn't sign",
     words,
-    true,
+    refusing("the words"),
     "Nothing was linked, because the wallet didn't sign.",
   ],
   [
     "an address the server refuses",
     answer(400, { message: "That isn't a machine's address." }),
-    false,
+    undefined,
     "That isn't a machine's address.",
   ],
-  ["a refusal with no reason", answer(400, {}), false, "That machine can't be linked here."],
+  ["a refusal with no reason", answer(400, {}), undefined, "That machine can't be linked here."],
+  [
+    "a server that gives no words to sign",
+    answer(200, { sign: "the words" }),
+    undefined,
+    "The words to sign didn't load. Try again in a moment.",
+  ],
   [
     "words to sign that don't load",
     () => new Response("<html>"),
-    false,
+    undefined,
     "The words to sign didn't load. Try again in a moment.",
   ],
-] as const)("%s shows the reason and no command", async ([, given, refuses, said]) => {
-  await connected({ [MINE]: machines(), "/feed/operators/link": given }, { refuses });
+] as const)("%s shows the reason and no command", async ([, given, signs, said]) => {
+  await connected({ [MINE]: machines(), "/feed/operators/link": given }, signs);
 
   await link(MACHINE);
 

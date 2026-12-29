@@ -2,17 +2,21 @@ import type { StandardWallet } from "../wallet/standardWallet.ts";
 
 export const WALLET_ADDRESS = "7xKpAAAAAAAAAAAAAAAAAAAAAAAAAAAA3fQz";
 
+type SignIn = NonNullable<StandardWallet["features"]["solana:signIn"]>["signIn"];
+
 type FakeWalletOptions = {
   readonly name?: string;
   readonly icon?: string;
   readonly refuses?: boolean;
-  readonly signs?: (message: Uint8Array) => Uint8Array;
+  readonly signs?: (message: Uint8Array) => Uint8Array | Promise<Uint8Array>;
+  readonly signIn?: SignIn;
 };
 
 export type FakeWallet = StandardWallet & { readonly asked: readonly string[] };
 
 export function fakeWallet(options: FakeWalletOptions = {}): FakeWallet {
   const { name = "Testwallet", icon, refuses = false, signs = (message) => message } = options;
+  const { signIn } = options;
   const asked: string[] = [];
   return {
     name,
@@ -28,9 +32,10 @@ export function fakeWallet(options: FakeWalletOptions = {}): FakeWallet {
       },
       "solana:signMessage": {
         signMessage: async ({ message }) => [
-          { signedMessage: signs(message), signature: new Uint8Array([9, 8, 7]) },
+          { signedMessage: await signs(message), signature: new Uint8Array([9, 8, 7]) },
         ],
       },
+      ...(signIn && { "solana:signIn": { signIn } }),
     },
   };
 }

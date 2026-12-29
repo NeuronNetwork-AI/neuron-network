@@ -1,9 +1,10 @@
 import type { Server } from "../../server/Server.ts";
-import { isText } from "../../server/parseFields.ts";
 import { isRecord } from "../../server/records.ts";
+import { parseWords } from "../../wallet/wordsToSign.ts";
+import type { WordsToSign } from "../../wallet/wordsToSign.ts";
 import { textOr } from "../conversation/reply.ts";
-import { passFrom } from "./pass.ts";
-import type { Pass } from "./pass.ts";
+import { passFrom } from "../../wallet/pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 
 const UNREACHABLE = "The terminal can't be reached. Check your connection and try again.";
 const NOT_OPEN = "Signing in isn't open right now.";
@@ -11,7 +12,7 @@ const HOLDER_PATH = "/feed/holder";
 const SIGN_IN_TIMEOUT_MS = 75_000;
 
 export type HolderAnswer = {
-  readonly sign: string | null;
+  readonly words: WordsToSign | null;
   readonly pass: Pass | null;
   readonly message: string;
   readonly holdsNone: boolean;
@@ -20,7 +21,7 @@ export type HolderAnswer = {
 export function holderAnswer(body: unknown): HolderAnswer {
   const fields = isRecord(body) ? body : {};
   return {
-    sign: isText(fields["sign"]) && fields["sign"] ? fields["sign"] : null,
+    words: parseWords(body),
     pass: passFrom(fields),
     message: textOr(fields["message"], "") || NOT_OPEN,
     holdsNone: Boolean(fields["none"]),

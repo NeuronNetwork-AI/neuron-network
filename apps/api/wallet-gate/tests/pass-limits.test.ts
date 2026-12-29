@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { Keypair } from "@solana/web3.js";
 import { Holders } from "../index.ts";
 import { CHAIN, DAY, MINUTE, START, newWallet, signIn } from "./holders-bench.ts";
-import type { Limits } from "../limits.ts";
+import { LIMITS, type Limits } from "../limits.ts";
+import { Passes } from "../passes.ts";
 
 function gate(limits: Partial<Limits> = {}) {
   const clock = { t: START };
   const world = { lookups: 0 };
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, limits, balance: async () => ((world.lookups += 1), 5n) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, limits, balance: async () => ((world.lookups += 1), 5n) });
   return { clock, world, holders };
 }
 
@@ -49,6 +50,17 @@ test("past the most passes kept, the oldest of all makes room, whoever has it", 
   assert.deepEqual([stands, holders.info().passes], [[false, true, true], 2]);
 });
 
+test("past the most passes kept, wallets that keep their place go last", () => {
+  const passes = new Passes({ file: null, now: () => 0, limits: { ...LIMITS, passesMax: 3 }, log: () => {}, keepsPlace: () => new Set(["lender"]) });
+  const lenders = passes.give("lender").pass;
+  const first = passes.give("stranger 1").pass;
+  const second = passes.give("stranger 2").pass;
+
+  const third = passes.give("stranger 3").pass;
+
+  assert.deepEqual([lenders, first, second, third].map((pass) => passes.walletOf(pass)), ["lender", null, "stranger 2", "stranger 3"]);
+});
+
 test("120 balances are looked up in a minute for everyone together, and the next one a minute after the first", async () => {
   const { clock, world, holders } = gate();
   for (let i = 0; i < 120; i += 1) await holders.holding(newWallet(), 0);
@@ -83,7 +95,7 @@ test("a balance is read again once it is exactly ten minutes old for a pass, and
 
 test("what the health check and the page are told has these names", () => {
   const { holders } = gate();
-  const minimum = new Holders({ chain: CHAIN, now: () => START, balance: async () => 5n, minUsd: 50, minFrom: START + 1, price: async () => ({ usd: 1, decimals: 2 }) });
+  const minimum = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => START, balance: async () => 5n, minUsd: 50, minFrom: START + 1, price: async () => ({ usd: 1, decimals: 2 }) });
 
   assert.deepEqual(holders.info(), { mint: "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump", passes: 0, watching: false, unknown: false, asked: 0, failed: 0, minUsd: null, usdPrice: null });
   assert.deepEqual([minimum.info().minUsd, minimum.rule()], [null, { minUsd: 50, minFrom: new Date(START + 1).toISOString() }]);

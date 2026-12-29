@@ -81,7 +81,7 @@
       `Link the machine to my wallet: I connect my wallet on ${SITE}/operators/, enter the address under "Link your machines to your wallet" and approve the message. The page then gives me a \`neuron-node link\` command. Run it here within five minutes, with \`${pc.program}\` and the same --data-dir. Once my wallet passes the network's NEURON check, the machine is let in by itself and starts writing.`,
     ];
     const checkSteps = [
-      `Start it checking the chain:\n   ${run(`follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}`)}\n   The first start downloads the chain's files, a few hundred megabytes, and checks each one. It then runs every new block again and sends a signed report every ten minutes. It shows up on ${SITE}/operators/ after three reports that match.`,
+      `Start it checking the chain:\n   ${run(`follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}`)}\n   The first start downloads the chain's files, a few hundred megabytes, and checks each one. It then runs every new block again and sends one signed report a day. It shows up on ${SITE}/operators/ as Pending after its first report, and as a listed node within two days.`,
     ];
     const steps = [...getIt, ...(choice.write ? writeSteps : []), ...(choice.check ? checkSteps : [])];
     steps.push(choice.background ? pc.background : `Leave ${choice.write && choice.check ? "both commands" : "it"} running in ${choice.write && choice.check ? "their own windows" : "its window"}. Ctrl-C stops it, and started again with the same command it carries on.`);

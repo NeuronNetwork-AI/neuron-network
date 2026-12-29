@@ -40,6 +40,8 @@ pub struct Copies {
     not_models: Mutex<HashMap<Pubkey, (FileVersion, RunError)>>,
     #[cfg(feature = "test-hooks")]
     slow_load: Mutex<Option<(Pubkey, std::time::Duration)>>,
+    #[cfg(feature = "test-hooks")]
+    engine_error: Mutex<Option<String>>,
 }
 
 impl Copies {
@@ -64,6 +66,8 @@ impl Copies {
             not_models: Mutex::default(),
             #[cfg(feature = "test-hooks")]
             slow_load: Mutex::default(),
+            #[cfg(feature = "test-hooks")]
+            engine_error: Mutex::default(),
         })
     }
 
@@ -139,6 +143,8 @@ impl Copies {
     }
 
     pub fn of(&self, model: &Pubkey) -> Result<Arc<Loaded>, RunError> {
+        #[cfg(feature = "test-hooks")]
+        self.fail_if_faked()?;
         let load = lock(&self.loaded).entry(*model).or_default().clone();
         let mut load = lock(&load);
         if let Some(loaded) = &*load {
@@ -155,6 +161,19 @@ impl Copies {
     #[cfg(feature = "test-hooks")]
     pub fn fake_slow_load(&self, model: Pubkey, takes: std::time::Duration) {
         *lock(&self.slow_load) = Some((model, takes));
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_engine_error(&self, why: Option<String>) {
+        *lock(&self.engine_error) = why;
+    }
+
+    #[cfg(feature = "test-hooks")]
+    fn fail_if_faked(&self) -> Result<(), RunError> {
+        match lock(&self.engine_error).clone() {
+            Some(why) => Err(RunError::Engine(why)),
+            None => Ok(()),
+        }
     }
 
     #[cfg(feature = "test-hooks")]

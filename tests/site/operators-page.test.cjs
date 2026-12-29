@@ -68,7 +68,7 @@ test("writing answers asks for the card's driver, and checking the chain doesn't
 
 const L = require("../../apps/site/operators/list.js");
 const writer = (key, written, out = false, cards = 0) => ({ key, written, late: 0, wrong: out ? 3 : 0, out, cards });
-const checker = (key, active) => ({ key, active, first: "2026-12-18T00:00:00Z", last: "2026-12-21T00:00:00Z", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
+const checker = (key, active) => ({ key, active, first: "2026-12-18", last: "2026-12-21", slot: 10, checked: 9, agrees: true, disagrees: null, solana: null });
 
 test("one list holds the machines that write answers and the nodes that check the chain, the ones working now first", () => {
   const data = { count: 2, active: 1, reports: 7, list: [checker("c-quiet", false), checker("c-on", true)], writers: [writer("w-on", 5), writer("w-out", 2, true)] };
@@ -87,16 +87,11 @@ test("the counters add both jobs together and count every answer written", () =>
   assert.deepEqual(L.counters({ count: 0, active: 0, reports: 0, list: [] }), { operators: 0, joining: 0, answers: 0, reports: 0 });
 });
 
-test("a machine reconnecting after a restart stays with the working ones and still counts as an operator", () => {
-  const away = { ...checker("c-away", false), reconnecting: true };
-  const data = { count: 2, active: 0, reports: 9, list: [checker("c-quiet", false), away], writers: [{ ...writer("w-away", 5), reconnecting: true }, writer("w-on", 3)] };
-  assert.deepEqual(L.rows(data).map((r) => [r.key, r.working, r.reconnecting]), [
-    ["w-away", true, true],
-    ["w-on", true, false],
-    ["c-away", true, true],
-    ["c-quiet", false, false],
-  ]);
-  assert.equal(L.counters(data).operators, 4);
+test("a writer reconnecting after a restart stays with the working ones and still counts as an operator", () => {
+  const data = { count: 1, active: 0, reports: 9, list: [checker("c-quiet", false)], writers: [{ ...writer("w-away", 5), reconnecting: true }, writer("w-on", 3)] };
+
+  assert.deepEqual(L.rows(data).map((r) => [r.key, r.working]), [["w-away", true], ["w-on", true], ["c-quiet", false]]);
+  assert.equal(L.counters(data).operators, 3);
 });
 
 test("one machine with many cards is one operator, with its cards on its row", () => {
@@ -180,6 +175,19 @@ test("a checking node's result says when it is the odd one out, with the block a
   assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "shared" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "other nodes say so too" });
   assert.deepEqual(L.result({ ...base, verdict: { slot: 4981, kind: "alone" } }), { text: "Says it differs", kind: "differs", block: 4981, note: "not confirmed" });
   assert.deepEqual(L.result({ agrees: true, disagrees: null, slot: 4990, verdict: null }), { text: "Same as ours", kind: "same", block: 4990 });
+});
+
+test("a machine that can't check says why, apart from a block that differs", () => {
+  const base = { agrees: true, disagrees: null, slot: 4990, verdict: null };
+  const saying = (reason) => ({ text: "Can't check here", kind: "unable", block: null, note: reason });
+  const resultFor = (reason) => L.result({ ...base, fault: { reason } });
+
+  assert.deepEqual(resultFor("model-file"), saying("it can't read the model's file"));
+  assert.deepEqual(resultFor("model-refused"), saying("the model's file doesn't load"));
+  assert.deepEqual(resultFor("no-card"), saying("no card could start the model"));
+  assert.deepEqual(resultFor("engine"), saying("the model stopped with an error"));
+  assert.deepEqual(resultFor("constructor"), saying("something is wrong on that machine"));
+  assert.equal(L.result({ ...base, agrees: false, fault: { reason: "engine" } }).kind, "differs");
 });
 
 test("the info box lists the blocks where a node was the odd one out, and when it comes off the list", () => {

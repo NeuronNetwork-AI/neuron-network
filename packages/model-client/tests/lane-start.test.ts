@@ -52,3 +52,10 @@ test("LANE_FROM_SLOT is a whole number of 1 or more, or nothing", () => {
   assert.strictEqual(laneSlot("5000000"), 5000000);
   for (const bad of ["0", "-5", "abc", "1.5", "1e400", "12 "]) assert.throws(() => laneSlot(bad), /LANE_FROM_SLOT/, bad);
 });
+
+test("the node is told the site links are signed on only when it is given one", async () => {
+  const site = "https://neuronnetwork.dev";
+
+  assert.equal((await configFor({ operators: { keys: [], site } })).lane.outside.site, site);
+  assert.ok(!("site" in (await configFor({ operators: { keys: [], site: null } })).lane.outside));
+});

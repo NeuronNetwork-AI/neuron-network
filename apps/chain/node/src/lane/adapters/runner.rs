@@ -119,6 +119,11 @@ impl Runner {
         *lock(&self.fake_free_memory) = Some(bytes);
     }
 
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_engine_error(&self, why: Option<String>) {
+        self.copies.fake_engine_error(why);
+    }
+
     fn free_memory(&self) -> Option<u64> {
         #[cfg(feature = "test-hooks")]
         if let Some(free) = *lock(&self.fake_free_memory) {

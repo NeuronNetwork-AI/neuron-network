@@ -1,7 +1,7 @@
 import { NEW_CONVERSATION } from "../conversation/conversation.ts";
 import type { Conversation } from "../conversation/conversation.ts";
 import type { Reply } from "../conversation/reply.ts";
-import type { Pass } from "../holder/pass.ts";
+import type { Pass } from "../../wallet/pass.ts";
 import { NEW_WALLET_WINDOW } from "../holder/walletWindow.ts";
 import type { WalletWindow } from "../holder/walletWindow.ts";
 import type { Recent } from "../memory/recents.ts";

@@ -1,9 +1,8 @@
 import { METHODS } from "node:http";
-import type { IncomingMessage } from "node:http";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { documentedJson, isTooLong, isUnreadable, ServerFailed, typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
-import { clientOf, VIEWER_HEADERS } from "../http/index.ts";
+import { clientIn } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { answerText, isNotice, isTooDeep, postedCall } from "./calls.ts";
 import type { PostedCall } from "./calls.ts";
@@ -18,8 +17,6 @@ const NOTICE_CALLS = 10;
 
 type Notices = { methods: ReadonlySet<string>; send: (params: unknown) => Promise<object | null> };
 export type ExplorerParts = { allowed: Allowed; explorer: Pick<Explorer, "answer" | "cost">; info: () => ChainInfo; notices: Notices | null; log: (line: string) => void };
-
-const sourceOf = ({ headers }: IncomingMessage): string => VIEWER_HEADERS.find((name) => headers[name]) ?? "socket";
 
 const refuse = (reply: FastifyReply, why: keyof typeof REFUSALS, id: unknown = null): FastifyReply => reply.code(REFUSALS[why].status).send(rpcError(id, REFUSALS[why]));
 
@@ -41,10 +38,10 @@ const RPC_INFO = {
 
 export function explorerRoutes({ allowed, explorer, info, notices, log }: ExplorerParts): Feature {
   let told = false;
-  const tellSourceOnce = (req: IncomingMessage): void => {
+  const tellSourceOnce = (source: string): void => {
     if (told) return;
     told = true;
-    log(`rpc: viewers told apart by ${sourceOf(req)}`);
+    log(`rpc: viewers told apart by ${source}`);
   };
   const tellInfo = async (_request: FastifyRequest, reply: FastifyReply) => {
     const running = info();
@@ -64,8 +61,8 @@ export function explorerRoutes({ allowed, explorer, info, notices, log }: Explor
       const calls = (Array.isArray(body) ? body : [body]).map((posted) => postedCall(posted, notices?.methods));
       const [first] = calls;
       if (!first || calls.length > MAX_CALLS) return refuse(reply, "batch");
-      const client = clientOf(raw);
-      tellSourceOnce(raw);
+      const { address: client, from } = clientIn(raw);
+      tellSourceOnce(from);
       if (calls.some(isTooDeep)) return refuse(reply, allowed(client, calls.length) ? "deep" : "rate");
 
       if (notices && !Array.isArray(body) && isNotice(first)) {

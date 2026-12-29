@@ -52,7 +52,7 @@ async function served(t: TestContext, deps: Given = {}) {
   return { call, asked, costs, waiting };
 }
 
-const openReports = (file: string | null) => reportsFrom({ file, take: async (body: unknown) => ({ ok: true, got: body }), list: () => ({ list: [] }), pending: () => [{ key: "a" }] });
+const openReports = (file: string | null) => reportsFrom({ file: () => file, take: async (body: unknown) => ({ ok: true, got: body }), list: () => [{ key: "b" }], pending: () => [{ key: "a" }], info: () => ({ operators: 1, active: 0, reports: 4 }) });
 const lendingFrom = (part: object) => part as NonNullable<OperatorsParts["lending"]>;
 
 const WALLET = address();
@@ -60,8 +60,10 @@ const ROUTES = [
   { method: "GET", at: "/feed/operators/list", cost: 2, closed: "closed" },
   { method: "POST", at: "/feed/operators", cost: 5, closed: "closed" },
   { method: "GET", at: `/feed/operators/status?key=${WALLET}`, cost: 2, closed: "lane" },
-  { method: "GET", at: `/feed/operators/link?wallet=${WALLET}`, cost: 2, closed: "lend" },
-  { method: "GET", at: `/feed/operators/mine?wallet=${WALLET}`, cost: 2, closed: "lend" },
+  { method: "POST", at: "/feed/operators/link", cost: 2, closed: "lend" },
+  { method: "POST", at: "/feed/operators/mine", cost: 2, closed: "lend" },
+  { method: "POST", at: "/feed/operators/sign-in", cost: 5, closed: "lend" },
+  { method: "POST", at: "/feed/operators/sign-out", cost: 5, closed: "lend" },
   { method: "GET", at: "/sync", cost: 1, closed: "closed" },
   { method: "GET", at: "/sync/genesis.json", cost: 1, closed: "closed" },
   { method: "GET", at: "/sync/blocks", cost: 1, closed: "closed" },
@@ -73,7 +75,7 @@ const ROUTES = [
 for (const { method, at, cost, closed } of ROUTES) {
   const body = method === "POST" ? "{}" : undefined;
   test(`${method} ${at.split("?")[0]} answers when open, costs ${cost}, and says when it is closed`, async (t) => {
-    const lending = lendingFrom({ prepareLink: () => ({ sign: "text" }), mine: async () => [] });
+    const lending = lendingFrom({ prepareLink: () => ({ sign: "text" }), mine: async () => [], signIns: { prepare: () => ({ sign: "text" }), walletOf: () => WALLET, signOut: () => {} } });
     const open = await served(t, { reports: openReports(null), lending });
     assert.equal((await open.call(method, at, body)).status, 200);
     assert.deepEqual(open.costs, [cost]);
@@ -146,7 +148,9 @@ test("the list holds the checkers, the writers and the machines joining", async 
   const { call } = await served(t, { reports: openReports(null) });
   const { status, body } = await call("GET", "/feed/operators/list");
   assert.equal(status, 200);
-  assert.deepEqual(body, { list: [], writers: [], pending: [{ key: "a" }] });
+  const { at, ...rest } = body;
+  assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000);
+  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b" }], writers: [], pending: [{ key: "a" }] });
 });
 
 test("a machine asks where it stands, and only a real address is answered", async (t) => {

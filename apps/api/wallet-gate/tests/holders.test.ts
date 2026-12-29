@@ -6,7 +6,6 @@ import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import { Holders, HolderError, NEURON_MINT } from "../index.ts";
-import { buildSignIn } from "../sign-in-message.ts";
 import { anyBalance } from "./holders-bench.ts";
 import type { KeptLocks } from "./holders-bench.ts";
 import type { Limits } from "../limits.ts";
@@ -27,6 +26,7 @@ function gate(limits: Partial<Limits> = {}) {
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
   const solana: { held: Map<string, bigint>; asked: number; down: boolean; says?: unknown } = { held: new Map(), asked: 0, down: false };
   const holders = new Holders({
+    site: "https://neuronnetwork.dev",
     chain: () => CHAIN,
     limits,
     now: () => clock.t,
@@ -37,7 +37,7 @@ function gate(limits: Partial<Limits> = {}) {
     }),
   });
   const signIn = (kp: Keypair, client = "1.1.1.1", signer = kp) => {
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     return holders.signIn({ message, signature: sign(signer, message) }, client);
   };
   const holder = (amount = 1n) => {
@@ -68,21 +68,19 @@ test("only the wallet's own signature of this chain's fresh message signs it in"
   const wallet = kp.publicKey.toBase58();
 
   assert.strictEqual(await code(signIn(kp, "1.1.1.1", Keypair.generate())), "signature");
-  const message = holders.prepare({ wallet });
+  const message = holders.prepare({ wallet }).sign;
   for (const signature of ["", "AAAA", null, sign(kp, `${message} `)]) assert.strictEqual(await code(holders.signIn({ message, signature })), "signature");
 
   assert.strictEqual(await code(holders.signIn({ message: "Let me in", signature: sign(kp, "Let me in") })), "message");
   assert.strictEqual(await code(holders.signIn()), "message");
-  const elsewhere = buildSignIn({ wallet, chain: Keypair.generate().publicKey.toBase58(), time: new Date(clock.t).toISOString() });
+  const elsewhere = message.replace(CHAIN, Keypair.generate().publicKey.toBase58());
   assert.strictEqual(await code(holders.signIn({ message: elsewhere, signature: sign(kp, elsewhere) })), "chain");
 
   const signature = sign(kp, message);
   clock.t += 5 * 60_000 + 1;
   assert.strictEqual(await code(holders.signIn({ message, signature })), "stale");
-  const ahead = buildSignIn({ wallet, chain: CHAIN, time: new Date(clock.t + 61_000).toISOString() });
-  assert.strictEqual(await code(holders.signIn({ message: ahead, signature: sign(kp, ahead) })), "stale");
 
-  const fresh = holders.prepare({ wallet });
+  const fresh = holders.prepare({ wallet }).sign;
   const once = { message: fresh, signature: sign(kp, fresh) };
   assert.ok((await holders.signIn(once)).pass);
   assert.strictEqual(await code(holders.signIn(once)), "again");
@@ -148,7 +146,7 @@ test("lookups that got no answer are counted, and said at most once a minute", a
   const said: string[] = [];
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
   let answer: () => Promise<bigint> = async () => Promise.reject(new Error("Solana answered 429"));
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, log: (m) => said.push(m), balance: () => answer() });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, log: (m) => said.push(m), balance: () => answer() });
   const wallet = () => Keypair.generate().publicKey.toBase58();
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
   assert.strictEqual(await code(holders.holding(wallet(), 0)), "lookup");
@@ -231,6 +229,7 @@ function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-
   const said: string[] = [];
   const restart = () =>
     new Holders({
+      site: "https://neuronnetwork.dev",
       chain: () => CHAIN,
       now: () => clock.t,
       minUsd,
@@ -251,7 +250,7 @@ function pricedGate({ minUsd = 50, minFrom = null, locksFile = tempFile("holder-
     return kp;
   };
   const signIn = (kp: Keypair) => {
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
   const refusal = async (promise: Promise<unknown>) => {
@@ -379,7 +378,7 @@ test("a lock and the day's prices survive a restart", async () => {
   const again = restart();
   assert.strictEqual(lockOf(wallet), "500000000000");
   assert.strictEqual(kept().samples.length, 2);
-  const message = again.prepare({ wallet });
+  const message = again.prepare({ wallet }).sign;
   const { pass } = await again.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   assert.strictEqual(await again.check(pass), wallet);
   assert.ok(!fs.existsSync(`${file}.next`));
@@ -389,7 +388,7 @@ test("a kept locks file that can't be read starts with no locks and says so", as
   const file = tempFile("holder-locks.json");
   fs.writeFileSync(file, "not json");
   const said: string[] = [];
-  const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), locksFile: file, log: (m) => said.push(m) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, balance: async () => 1n, minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), locksFile: file, log: (m) => said.push(m) });
   assert.strictEqual((await holders.holding(Keypair.generate().publicKey.toBase58(), 0)).ok, false);
   assert.match(said.join("\n"), /locks kept .* couldn't be read/);
 });
@@ -419,25 +418,25 @@ test("the price is asked at most once a minute; while it can't be, the last one 
 
 test("a minimum is dollars above zero and needs a price; without one any amount counts as before", () => {
   const balance = async () => 1n;
-  const withRule = (rule: object) => new Holders({ chain: CHAIN, balance, ...rule });
+  const withRule = (rule: object) => new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, balance, ...rule });
   assert.throws(() => withRule({ minUsd: 50 }), /needs a price/);
   for (const minUsd of [0, -5, "50", Infinity]) assert.throws(() => withRule({ minUsd, price: async () => ({}) }), /dollars above zero/);
   assert.throws(() => withRule({ minUsd: 50, minFrom: "tomorrow", price: async () => ({}) }), /starts at a time/);
-  const plain = new Holders({ chain: CHAIN, balance });
+  const plain = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, balance });
   assert.deepStrictEqual([plain.rule(), plain.info().minUsd], [{}, null]);
 });
 
 function keptGate(passesFile: string) {
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
   const held = new Map<string, bigint>();
-  const start = () => new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async (wallet) => held.get(wallet) || 0n, passesFile });
+  const start = () => new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, balance: async (wallet) => held.get(wallet) || 0n, passesFile });
   const holder = () => {
     const kp = Keypair.generate();
     held.set(kp.publicKey.toBase58(), 1n);
     return kp;
   };
   const signIn = (holders: Holders, kp: Keypair) => {
-    const message = holders.prepare({ wallet: kp.publicKey.toBase58() });
+    const message = holders.prepare({ wallet: kp.publicKey.toBase58() }).sign;
     return holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   };
   return { clock, start, holder, signIn };
@@ -475,7 +474,7 @@ test("a kept file that can't be read starts with no passes and says so", async (
   const file = tempFile("holder-passes.json");
   fs.writeFileSync(file, "not json");
   const said: string[] = [];
-  const holders = new Holders({ chain: () => CHAIN, balance: async () => 1n, passesFile: file, log: (m) => said.push(m) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, balance: async () => 1n, passesFile: file, log: (m) => said.push(m) });
   assert.strictEqual(holders.info().passes, 0);
   assert.match(said.join("\n"), /couldn't be read/);
 });

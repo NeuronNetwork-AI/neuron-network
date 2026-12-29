@@ -17,7 +17,7 @@ export type LaneSettings = {
   authority: string | null;
   from: number | null;
   maxPositions: number | null;
-  outside: (LetIn & { writeHere: boolean; gateKey: string | null }) | null;
+  outside: (LetIn & { writeHere: boolean; gateKey: string | null; site: string | null }) | null;
 };
 
 function addressIn(options: Options, name: string): string | null {
@@ -73,13 +73,13 @@ function writesHere(options: Options, letIn: LetIn | null): boolean {
   return writeHere;
 }
 
-export function laneAndLending(options: Options): { lane: LaneSettings | null; lending: LendingSettings | null } {
+export function laneAndLending(options: Options, site: string): { lane: LaneSettings | null; lending: LendingSettings | null } {
   const letIn = machinesLetIn(options);
   const from = laneSlot(options.variable("LANE_FROM_SLOT"));
   const lending = lendingOf(options, letIn);
   const maxPositions = longestAnswers(options);
   const writeHere = writesHere(options, letIn);
   if (!options.isOn("lane", "MODEL_LANE")) return { lane: null, lending };
-  const outside = letIn && { ...letIn, writeHere, gateKey: lending ? lending.key.publicKey.toBase58() : null };
+  const outside = letIn && { ...letIn, writeHere, gateKey: lending ? lending.key.publicKey.toBase58() : null, site: lending ? site : null };
   return { lane: { gpu: options.variable("LANE_GPU") === "1", authority: addressIn(options, "LANE_AUTHORITY"), from, maxPositions, outside }, lending };
 }

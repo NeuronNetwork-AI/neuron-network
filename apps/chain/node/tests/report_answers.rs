@@ -5,25 +5,12 @@ fn read(said: &str) -> AnswersChecked {
 }
 
 #[test]
-fn the_answers_of_a_version_2_report_still_read() {
-    let answers = read(r#"{"checked":true,"from":7}"#);
-
-    assert_eq!(
-        answers,
-        AnswersChecked::Whether {
-            checked: true,
-            from: Some(7),
-        }
-    );
-}
-
-#[test]
-fn a_version_4_report_naming_no_model_still_reads_its_count_taken() {
+fn answers_taken_from_no_model_named_now_still_read() {
     let answers = read(r#"{"mode":"all","seen":3,"run":3,"taken":2}"#);
 
     assert_eq!(
         answers,
-        AnswersChecked::Counted {
+        AnswersChecked {
             mode: AnswersMode::All,
             from: None,
             seen: 3,

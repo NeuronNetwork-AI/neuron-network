@@ -3,10 +3,10 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import type { AddressInfo, Socket } from "node:net";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { sendLog, postedObject, sendJson, clientOf } from "../index.ts";
+import { sendLog, postedObject, sendJson } from "../index.ts";
 import type { Allowed } from "../index.ts";
 
 const CHUNK_BYTES = 256 * 1024;
@@ -67,11 +67,4 @@ test("a posted object is read up to its limit, and nothing but an object is", as
   assert.deepEqual(await post('{"a":1234}'), { body: { a: 1234 } });
   assert.deepEqual(await post('{"a":12345}'), { status: 413 });
   for (const body of ["[1]", "null", "7", "{"]) assert.deepEqual(await post(body), { status: 400 }, body);
-});
-
-test("a caller is told apart by the address the site passes on, then by its own", () => {
-  const socket = { remoteAddress: "3.3.3.3" } as Socket;
-  assert.equal(clientOf({ headers: { "x-real-ip": "1.1.1.1", "x-forwarded-for": "2.2.2.2" }, socket }), "1.1.1.1");
-  assert.equal(clientOf({ headers: { "x-forwarded-for": "2.2.2.2, 9.9.9.9" }, socket }), "2.2.2.2");
-  assert.equal(clientOf({ headers: {}, socket }), "3.3.3.3");
 });

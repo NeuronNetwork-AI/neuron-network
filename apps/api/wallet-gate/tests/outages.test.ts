@@ -9,7 +9,7 @@ import type { Handlers } from "../balance-feed.ts";
 test("a wallet last read empty is told that Solana can't be asked, not that it holds nothing", async () => {
   const clock = { t: START };
   let isDown = false;
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => (isDown ? Promise.reject(new Error("down")) : 0n) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, balance: async () => (isDown ? Promise.reject(new Error("down")) : 0n) });
   const wallet = newWallet();
   assert.equal((await holders.holding(wallet, 0)).ok, false);
   isDown = true;

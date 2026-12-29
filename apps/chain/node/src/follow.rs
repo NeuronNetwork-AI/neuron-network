@@ -27,12 +27,25 @@
 //! - **New models.** When the chain announces one, its file is fetched from the followed node
 //!   ahead of the block that adds it, and checked against the hash the chain has for it.
 
+mod answers;
+mod daily;
+mod reports;
+
+pub use {
+    answers::AnswersChecked,
+    daily::{Daily, Through, DAILY_FILE},
+};
+
 use {
     crate::{
-        chain::{AnswersRun, Chain},
+        chain::{AnswersRun, Chain, NotReplayed},
         config::{SettlementConfig, StorageConfig},
+        date,
+        difference::{in_words, Difference, Told},
+        fault::{Fault, ToldFault},
         genesis::{sync_dir, Genesis, Upgrades, GENESIS_FILE},
-        lane::{coarse_run, conversation_credit, Share},
+        kept_json,
+        lane::{conversation_credit, Share},
         models::{self, ModelFile, ModelNeeded, NotReady},
         node::{Node, NodeOptions, RpcOptions},
         settlement::{RollupState, Settlement},
@@ -67,6 +80,9 @@ pub const KEY_FILE: &str = "operator-key.json";
 pub const STATE_FILE: &str = "operator.json";
 /// The first line of every report, so that what the key signs can't be taken for anything else.
 pub const REPORT_HEADING: &str = "Neuron Network: an operator's report";
+const PARTS_TOLD: usize = 8;
+const CANT_CHECK_RETRY: Duration = Duration::from_secs(30);
+const CANT_CHECK_RETRY_MOST: Duration = Duration::from_secs(300);
 /// How long a request for blocks is held open at the tip.
 const TIP_WAIT: Duration = Duration::from_secs(5);
 const SOLANA_EVERY: Duration = Duration::from_secs(60);
@@ -174,18 +190,38 @@ impl AnswersMode {
     }
 }
 
-/// The other node recorded one thing for a block and this one computed another.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
-#[error("block {slot} doesn't re-execute to what the followed node recorded: {}", details.join("; "))]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "block {slot} doesn't re-execute to what the followed node recorded: {}",
+    in_words(details)
+)]
 pub struct Disagreement {
     pub slot: Slot,
-    pub details: Vec<String>,
+    pub details: Vec<Difference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToldDisagreement {
+    pub slot: Slot,
+    pub parts: Vec<Told>,
+}
+
+impl Disagreement {
+    fn told(&self) -> ToldDisagreement {
+        let parts = self.details.iter().take(PARTS_TOLD);
+        ToldDisagreement {
+            slot: self.slot,
+            parts: parts.map(|d| d.told.clone()).collect(),
+        }
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum FollowError {
     #[error("{0}")]
     Disagrees(Disagreement),
+    #[error("{0}")]
+    CantCheck(Fault),
     #[error(
         "the followed node no longer has the block after slot {tip} (its blocks start at slot {from}): this copy was \
          away too long to catch up block by block. Start again in a new data dir"
@@ -290,6 +326,7 @@ pub enum Checkpoint {
         slot: Slot,
         solana: String,
         mine: String,
+        roots: Told,
     },
 }
 
@@ -325,6 +362,10 @@ pub fn compare_checkpoint(state: &RollupState, chain: &Chain) -> Result<Checkpoi
                 &state.latest_state_root,
             ),
             mine: side(&header.blockhash, &header.state_root),
+            roots: Told::Checkpoint {
+                recorded: hex::encode(state.latest_state_root),
+                ran: hex::encode(header.state_root),
+            },
         })
     }
 }
@@ -338,11 +379,11 @@ pub struct Report {
     pub genesis: String,
     /// The follower's key.
     pub key: String,
-    /// The newest block it re-executed that agreed.
+    pub day: String,
     pub slot: Slot,
     pub blockhash: String,
     pub state_root: String,
-    pub since: i64,
+    pub since: String,
     pub from: Slot,
     /// Blocks re-executed by this data dir: `slot - from`.
     pub checked: u64,
@@ -351,76 +392,14 @@ pub struct Report {
     pub solana: Option<Slot>,
     /// A block whose result differs from what the followed node recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub disagrees: Option<Disagreement>,
+    pub disagrees: Option<ToldDisagreement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fault: Option<ToldFault>,
     /// On a chain with the model lane (and only there, in a report of version 2, 3 or 4): what
     /// this node did with the answers.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answers: Option<AnswersChecked>,
     pub software: String,
-    /// Unix seconds.
-    pub at: i64,
-}
-
-/// What a report on a chain with the model lane says of the answers in its blocks.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(untagged)]
-pub enum AnswersChecked {
-    /// Versions 3 and 4: how many answers the node saw after `from` and how many it ran again.
-    /// Version 4 is a node that took some models' answers as recorded, for want of room to run
-    /// them: `taken` counts those answers, apart from `seen`, and `recorded` names the models it
-    /// takes as recorded now (none, after a start where they fit again). Version 3 has neither.
-    Counted {
-        mode: AnswersMode,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        from: Option<Slot>,
-        seen: u64,
-        run: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        taken: Option<u64>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        recorded: Vec<String>,
-    },
-    /// Version 2, which a node no longer signs: every answer after `from` was run again, or none.
-    Whether {
-        checked: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        from: Option<Slot>,
-    },
-}
-
-impl AnswersChecked {
-    fn of(state: &FollowerState, recorded: &[Pubkey]) -> AnswersChecked {
-        let mode = state.answers_mode.unwrap_or(AnswersMode::None);
-        let run = match mode {
-            AnswersMode::Picked => coarse_run(state.answers_seen, state.answers_run),
-            _ => state.answers_run,
-        };
-        // Taking every answer as recorded already says it of each model.
-        let recorded: Vec<String> = match mode {
-            AnswersMode::None => Vec::new(),
-            _ => recorded.iter().map(Pubkey::to_string).collect(),
-        };
-        let some_taken =
-            mode != AnswersMode::None && (state.answers_taken > 0 || !recorded.is_empty());
-        AnswersChecked::Counted {
-            mode,
-            from: state.answers_from,
-            seen: state.answers_seen,
-            run,
-            taken: some_taken.then_some(state.answers_taken),
-            recorded,
-        }
-    }
-
-    /// The report version that says this: 4 when some answers were taken as recorded for want of
-    /// room, which a collector of version 3 alone would read as more than it says.
-    fn version(&self) -> u32 {
-        match self {
-            AnswersChecked::Counted { taken: Some(_), .. } => 4,
-            AnswersChecked::Counted { .. } => 3,
-            AnswersChecked::Whether { .. } => 2,
-        }
-    }
 }
 
 /// A report as it is sent: the text that was signed and the signature (base64, as in the
@@ -1047,6 +1026,8 @@ pub struct Follower {
     pub source_tip: Slot,
     data_dir: PathBuf,
     counted: AnswersRun,
+    daily: Daily,
+    turned: Option<Instant>,
 }
 
 impl Follower {
@@ -1063,7 +1044,7 @@ impl Follower {
             options.max_download_bytes,
         ));
 
-        let mut state = read_state(&data_dir)?;
+        let mut state: Option<FollowerState> = kept_json::read(&data_dir, STATE_FILE)?;
         if !Genesis::path(&data_dir).exists() {
             info!(
                 "new data dir {}: getting the genesis of chain {} from {}",
@@ -1162,7 +1143,7 @@ impl Follower {
                 answers_run: 0,
                 answers_taken: 0,
             });
-            write_state(&data_dir, state.as_ref().expect("just set"))?;
+            kept_json::write(&data_dir, STATE_FILE, state.as_ref().expect("just set"))?;
             if let Some(slot) = given {
                 let dest = snapshot::path(&data_dir, slot);
                 tokio::fs::rename(snapshot::incoming(&data_dir), &dest)
@@ -1222,10 +1203,11 @@ impl Follower {
             state.answers_run = 0;
             state.answers_taken = 0;
         }
-        if answers_from != state.answers_from || mode != state.answers_mode {
+        let counts_anew = answers_from != state.answers_from || mode != state.answers_mode;
+        if counts_anew {
             state.answers_from = answers_from;
             state.answers_mode = mode;
-            write_state(&data_dir, &state)?;
+            kept_json::write(&data_dir, STATE_FILE, &state)?;
         }
 
         let solana = match &options.solana {
@@ -1245,7 +1227,7 @@ impl Follower {
         let tip = node.chain().slot();
         node.credit_only_after(tip);
         let counted = node.chain().answers_run();
-        Ok(Follower {
+        let mut follower = Follower {
             node: Arc::new(node),
             state,
             source,
@@ -1261,7 +1243,11 @@ impl Follower {
             source_tip,
             data_dir,
             counted,
-        })
+            daily: Daily::default(),
+            turned: None,
+        };
+        follower.begin_daily(counts_anew)?;
+        Ok(follower)
     }
 
     pub fn key(&self) -> Pubkey {
@@ -1318,10 +1304,12 @@ impl Follower {
                 self.node
                     .set_credit_cap(conversation_credit(self.state.answers_seen));
             }
+            self.end_day_before(records[0].unix_timestamp)
+                .map_err(FollowError::Fatal)?;
             let (node, stop) = (self.node.clone(), self.stop.clone());
             let (rest, ran) = tokio::task::spawn_blocking(move || {
                 let mut done = 0;
-                let ran = run_blocks(&node, &records, &stop, &mut done);
+                let ran = run_blocks(&node, of_one_day(&records), &stop, &mut done);
                 records.drain(..done);
                 (records, ran.map(|()| done).map_err(|e| (done, e)))
             })
@@ -1342,8 +1330,10 @@ impl Follower {
                         source_tip: self.source_tip,
                     })
                 }
-                Ok(_) => return Ok(Step::Stopped),
+                Ok(_) if self.stop.load(Ordering::Relaxed) => return Ok(Step::Stopped),
+                Ok(_) => {}
                 Err((_, NotRun::Disagrees(d))) => return Err(FollowError::Disagrees(d)),
+                Err((_, NotRun::CantCheck(fault))) => return Err(FollowError::CantCheck(fault)),
                 // Its file wasn't here in time. What it must be is in this copy's own state, so
                 // it may come from the followed node like any other.
                 Err((_, NotRun::Needs(needed))) => {
@@ -1384,7 +1374,15 @@ impl Follower {
         self.state.answers_taken += now.taken - self.counted.taken;
         self.state.answers_run += now.credited - self.counted.credited;
         self.counted = now;
-        write_state(&self.data_dir, &self.state).map_err(FollowError::Fatal)
+        kept_json::write(&self.data_dir, STATE_FILE, &self.state).map_err(FollowError::Fatal)
+    }
+
+    fn count_answers_anew(&mut self, from: Slot) -> Result<()> {
+        self.state.answers_seen = 0;
+        self.state.answers_run = 0;
+        self.state.answers_taken = 0;
+        self.state.answers_from = self.state.answers_from.map(|_| from);
+        kept_json::write(&self.data_dir, STATE_FILE, &self.state)
     }
 
     /// Ask the followed node whether the chain has a rule change this copy doesn't have.
@@ -1414,51 +1412,6 @@ impl Follower {
             self.anchored = Some(self.anchored.map_or(slot, |a| a.max(slot)));
         }
         Ok(Some(checkpoint))
-    }
-
-    /// What this node has reached, signed. With `disagreement`, the block that differed.
-    pub fn report(&self, disagreement: Option<&Disagreement>) -> SignedReport {
-        let chain = self.node.chain();
-        // After a disagreement the chain in memory has run the block its own way: what
-        // agreed ends at the block before it.
-        let header = match disagreement {
-            Some(d) => chain
-                .header(d.slot.saturating_sub(1))
-                .unwrap_or_else(|| chain.tip()),
-            None => chain.tip(),
-        };
-        let answers = chain
-            .has_lane()
-            .then(|| AnswersChecked::of(&self.state, &chain.taken_as_recorded()));
-        Report {
-            // Version 3 says how many answers were seen and how many were run again, and 4 also
-            // which models' answers were taken as recorded: one that collects only older versions
-            // turns it down, rather than read it as more than it says.
-            v: answers.as_ref().map_or(1, AnswersChecked::version),
-            genesis: chain.genesis_hash().to_string(),
-            key: self.key.pubkey().to_string(),
-            slot: header.slot,
-            blockhash: header.blockhash.to_string(),
-            state_root: hex::encode(header.state_root),
-            since: self.state.since,
-            from: self.state.from,
-            checked: header.slot.saturating_sub(self.state.from),
-            solana: self.anchored,
-            // Kept short: a report is a small thing.
-            disagrees: disagreement.map(|d| Disagreement {
-                slot: d.slot,
-                details: d
-                    .details
-                    .iter()
-                    .map(|s| s.chars().take(300).collect())
-                    .take(8)
-                    .collect(),
-            }),
-            answers,
-            software: sync::software(),
-            at: now_unix(),
-        }
-        .sign(&self.key)
     }
 
     pub async fn send_report(&self, report: &SignedReport) -> Result<()> {
@@ -1553,9 +1506,11 @@ impl Follower {
         let started = Instant::now();
         let mut said = Instant::now();
         let mut solana_checked: Option<Instant> = None;
-        let mut reported: Option<Instant> = None;
+        let mut tried_to_report: Option<Instant> = None;
         let mut failing: Option<String> = None;
         let mut backoff = Duration::from_secs(1);
+        let mut unable: Option<Fault> = None;
+        let mut pause = CANT_CHECK_RETRY;
         if let Some(change) = &self.change {
             warn!("{change}");
         }
@@ -1584,6 +1539,25 @@ impl Follower {
                         info!("{} is answering again", self.source.base());
                     }
                     backoff = Duration::from_secs(1);
+                    pause = CANT_CHECK_RETRY;
+                    let fault = self.node.chain().fault().cloned();
+                    if unable.is_some() && fault.is_none() {
+                        info!("this machine can check answers again");
+                    }
+                    unable = fault;
+                }
+                Err(FollowError::CantCheck(fault)) => {
+                    if unable.as_ref() != Some(&fault) {
+                        warn!("{fault}. Trying again until it can");
+                        unable = Some(fault);
+                    }
+                    self.report_if_due(&mut tried_to_report).await;
+                    tokio::select! {
+                        _ = tokio::time::sleep(pause) => {}
+                        _ = stopped.wait_for(|stop| *stop) => break Ok(Ended::Stopped),
+                    }
+                    pause = (pause * 2).min(CANT_CHECK_RETRY_MOST);
+                    continue;
                 }
                 Err(FollowError::Source(e)) => {
                     let why = format!("{e:#}");
@@ -1607,7 +1581,7 @@ impl Follower {
                             };
                         }
                     }
-                    let report = self.report(Some(&d));
+                    let report = self.difference_report(&d);
                     if let Err(e) = self.send_report(&report).await {
                         warn!("couldn't send the report of it: {e:#}");
                     }
@@ -1632,14 +1606,22 @@ impl Follower {
                     Ok(Some(Checkpoint::Matches { slot })) if before != Some(slot) => {
                         info!("the checkpoint at slot {slot} on Solana matches this node's block")
                     }
-                    Ok(Some(Checkpoint::Differs { slot, solana, mine })) => {
+                    Ok(Some(Checkpoint::Differs {
+                        slot,
+                        solana,
+                        mine,
+                        roots,
+                    })) => {
                         let d = Disagreement {
                             slot,
-                            details: vec![format!(
-                                "the checkpoint on Solana says {solana}; this node has {mine}"
+                            details: vec![Difference::new(
+                                roots,
+                                format!(
+                                    "the checkpoint on Solana says {solana}; this node has {mine}"
+                                ),
                             )],
                         };
-                        let report = self.report(Some(&d));
+                        let report = self.difference_report(&d);
                         if let Err(e) = self.send_report(&report).await {
                             warn!("couldn't send the report of it: {e:#}");
                         }
@@ -1656,18 +1638,8 @@ impl Follower {
                     Err(e) => warn!("couldn't compare with Solana: {e:#}"),
                 }
             }
-            if let Some(every) = self.report.as_ref().map(|r| r.every) {
-                if caught_up && reported.is_none_or(|at| at.elapsed() >= every) {
-                    reported = Some(Instant::now());
-                    match self.send_report(&self.report(None)).await {
-                        Ok(()) => info!("reported slot {tip}"),
-                        Err(e) if e.downcast_ref::<NobodyCollects>().is_some() => {
-                            info!("{e}: carrying on without reports");
-                            self.report = None;
-                        }
-                        Err(e) => warn!("couldn't report: {e:#}"),
-                    }
-                }
+            if caught_up {
+                self.report_if_due(&mut tried_to_report).await;
             }
             if said.elapsed() >= SAY_EVERY {
                 said = Instant::now();
@@ -1723,7 +1695,15 @@ impl Follower {
 /// Why a block wasn't run through.
 enum NotRun {
     Disagrees(Disagreement),
+    CantCheck(Fault),
     Needs(ModelNeeded),
+}
+
+fn of_one_day(records: &[BlockRecord]) -> &[BlockRecord] {
+    let first_at = records[0].unix_timestamp;
+    let is_next_day = |r: &BlockRecord| !date::is_same_day(first_at, r.unix_timestamp);
+    let end = records.iter().position(is_next_day);
+    &records[..end.unwrap_or(records.len())]
 }
 
 /// Re-execute `records` in order, counting them in `done`, until one can't be or `stop`.
@@ -1738,35 +1718,16 @@ fn run_blocks(
             break;
         }
         node.hold_models(record).map_err(NotRun::Needs)?;
-        node.apply(record).map_err(|m| {
-            NotRun::Disagrees(Disagreement {
+        node.apply(record).map_err(|e| match e {
+            NotReplayed::Differs(m) => NotRun::Disagrees(Disagreement {
                 slot: m.slot,
                 details: m.details,
-            })
+            }),
+            NotReplayed::Fault(fault) => NotRun::CantCheck(fault),
         })?;
         *done += 1;
     }
     Ok(())
-}
-
-fn read_state(data_dir: &Path) -> Result<Option<FollowerState>> {
-    let path = data_dir.join(STATE_FILE);
-    match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .with_context(|| format!("reading {}", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-    }
-}
-
-fn write_state(data_dir: &Path, state: &FollowerState) -> Result<()> {
-    let path = data_dir.join(STATE_FILE);
-    let tmp = data_dir.join(format!("{STATE_FILE}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(state)?)
-        .with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).with_context(|| format!("replacing {}", path.display()))?;
-    sync_dir(data_dir)
 }
 
 #[cfg(test)]
@@ -1797,187 +1758,6 @@ mod tests {
         ] {
             assert!(!safe_genesis_path(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn a_report_is_signed_by_the_key_it_names() {
-        let key = Keypair::new_from_array([7; 32]);
-        let report = Report {
-            v: 1,
-            genesis: "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B".into(),
-            key: key.pubkey().to_string(),
-            slot: 1_200,
-            blockhash: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin".into(),
-            state_root: "ab".repeat(32),
-            since: 1_797_000_000,
-            from: 1_000,
-            checked: 200,
-            solana: Some(1_050),
-            disagrees: None,
-            answers: None,
-            software: "neuron-node 0.1.0".into(),
-            at: 1_797_000_600,
-        };
-        let signed = report.sign(&key);
-        // The exact text and signature: apps/api/operators/reports/tests/operators.test.ts checks the same pair, so what
-        // this side signs is what the side that collects reports reads.
-        assert_eq!(
-            signed.message,
-            "Neuron Network: an operator's report\n{\"v\":1,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"solana\":1050,\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
-        );
-        assert_eq!(signed.signature, "3vC4pHkNnjjdbZe3qMpxeoarG24kkTOwD+XSl8asdLAc40MBoyjEpEECHPBETLlrVmvCWdi72Cf7I/ilPqa9DA==");
-        assert!(signed
-            .message
-            .starts_with("Neuron Network: an operator's report\n{"));
-        assert_eq!(signed.verify().unwrap(), report);
-
-        // Another key's signature, or a changed report, doesn't verify.
-        let other = Report {
-            key: Keypair::new_from_array([8; 32]).pubkey().to_string(),
-            ..report.clone()
-        };
-        let forged = SignedReport {
-            message: other.sign(&key).message,
-            signature: signed.signature.clone(),
-        };
-        assert!(forged.verify().is_err());
-        let changed = SignedReport {
-            message: signed.message.replace("\"slot\":1200", "\"slot\":1201"),
-            signature: signed.signature.clone(),
-        };
-        assert!(changed.verify().is_err());
-        let bare = SignedReport {
-            message: signed
-                .message
-                .trim_start_matches(REPORT_HEADING)
-                .trim_start()
-                .to_string(),
-            signature: signed.signature,
-        };
-        assert!(bare.verify().is_err());
-
-        // On a chain with the model lane: version 3, which says how many answers were seen and
-        // how many were run again. apps/api/operators/reports/tests/operators.test.ts checks this pair too.
-        let lane = Report {
-            v: 3,
-            solana: None,
-            answers: Some(AnswersChecked::Counted {
-                mode: AnswersMode::Picked,
-                from: Some(1_100),
-                seen: 81_200,
-                run: 4_060,
-                taken: None,
-                recorded: vec![],
-            }),
-            ..report.clone()
-        };
-        let signed = lane.sign(&key);
-        assert_eq!(
-            signed.message,
-            "Neuron Network: an operator's report\n{\"v\":3,\"genesis\":\"2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B\",\"key\":\"GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB\",\"slot\":1200,\"blockhash\":\"9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin\",\"stateRoot\":\"abababababababababababababababababababababababababababababababab\",\"since\":1797000000,\"from\":1000,\"checked\":200,\"answers\":{\"mode\":\"picked\",\"from\":1100,\"seen\":81200,\"run\":4060},\"software\":\"neuron-node 0.1.0\",\"at\":1797000600}"
-        );
-        assert_eq!(signed.signature, "Aj8JKqLr3m+/xyCeAmjbQ19JFC3gkbv/hWTy8w04Na0hMkK8StitkmlyLpRNvrzGC1vJYecvAiWTAnqZlOzABQ==");
-        assert_eq!(signed.verify().unwrap(), lane);
-        let state = FollowerState {
-            since: 0,
-            from: 1_000,
-            answers_from: Some(1_100),
-            answers_mode: Some(AnswersMode::Picked),
-            answers_seen: 10_000,
-            answers_run: 1_234,
-            answers_taken: 0,
-        };
-        assert_eq!(
-            AnswersChecked::of(&state, &[]),
-            AnswersChecked::Counted {
-                mode: AnswersMode::Picked,
-                from: Some(1_100),
-                seen: 10_000,
-                run: 1_000,
-                taken: None,
-                recorded: vec![],
-            }
-        );
-        let every = FollowerState {
-            answers_mode: Some(AnswersMode::All),
-            answers_run: 10_000,
-            ..state
-        };
-        assert_eq!(
-            AnswersChecked::of(&every, &[]),
-            AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(1_100),
-                seen: 10_000,
-                run: 10_000,
-                taken: None,
-                recorded: vec![],
-            }
-        );
-        let trusted = Report {
-            answers: Some(AnswersChecked::Counted {
-                mode: AnswersMode::None,
-                from: None,
-                seen: 7,
-                run: 0,
-                taken: None,
-                recorded: vec![],
-            }),
-            ..lane
-        };
-        assert!(trusted
-            .sign(&key)
-            .message
-            .contains("\"answers\":{\"mode\":\"none\",\"seen\":7,\"run\":0},"));
-
-        // Version 4 counts the answers taken as recorded for want of room apart from `seen`, so
-        // `all` still runs every answer it counts as seen, and names the models taken as recorded
-        // now. Version 3, which never has them, still reads, and versions 2 and 3 are what the
-        // others are.
-        let model = Pubkey::new_from_array([7; 32]);
-        let short = FollowerState {
-            answers_taken: 4_000,
-            ..every
-        };
-        let named = AnswersChecked::of(&short, &[model]);
-        assert_eq!(named.version(), 4);
-        assert_eq!(AnswersChecked::of(&every, &[]).version(), 3);
-        // After a start where the model fits again, the answers taken before are still counted.
-        assert_eq!(
-            AnswersChecked::of(&short, &[]),
-            AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(1_100),
-                seen: 10_000,
-                run: 10_000,
-                taken: Some(4_000),
-                recorded: vec![],
-            }
-        );
-        // Taking every answer as recorded is version 3's `none`, whatever was taken before.
-        let trusting = FollowerState {
-            answers_mode: Some(AnswersMode::None),
-            ..short
-        };
-        assert_eq!(AnswersChecked::of(&trusting, &[model]).version(), 3);
-        assert_eq!(
-            AnswersChecked::Whether {
-                checked: true,
-                from: Some(1)
-            }
-            .version(),
-            2
-        );
-        let four = Report {
-            v: 4,
-            answers: Some(named),
-            ..trusted
-        };
-        let signed = four.sign(&key);
-        assert!(signed.message.contains(&format!(
-            "\"answers\":{{\"mode\":\"all\",\"from\":1100,\"seen\":10000,\"run\":10000,\"taken\":4000,\"recorded\":[\"{model}\"]}},"
-        )));
-        assert_eq!(signed.verify().unwrap(), four);
     }
 
     #[test]

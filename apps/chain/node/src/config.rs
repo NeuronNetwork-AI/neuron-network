@@ -188,6 +188,8 @@ pub struct OutsideConfig {
     pub invite_key: Option<String>,
     #[serde(default)]
     pub gate_key: Option<String>,
+    #[serde(default)]
+    pub site: Option<String>,
     /// Joining is open: any key may take work, and the list isn't looked at.
     #[serde(default)]
     pub open: bool,
