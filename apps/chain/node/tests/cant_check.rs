@@ -20,8 +20,11 @@ use {
 };
 
 const MARKER: &str = "someone-private";
+const TODAY: &str = "2026-12-28";
+const NEXT_DAY: &str = "2026-09-22";
 const NEARLY_ALL: Share = Share::Of(u32::MAX - 1, u32::MAX);
 const PAST_EVERY_DELAY: i64 = 1_200;
+const A_DAY: i64 = 86_400;
 
 fn in_a_private_folder(chain: &OneAnswer, share: Share) -> FollowOptions {
     let options = chain.follower(share);
@@ -49,27 +52,26 @@ async fn fault_met(follower: &mut Follower) -> String {
 }
 
 fn sent(follower: &Follower) -> (String, Report) {
-    let signed = follower.report(None);
+    let signed = follower.daily_report(TODAY).unwrap();
     let report = signed.verify().unwrap();
     (serde_json::to_string(&signed).unwrap(), report)
 }
 
 fn assert_only_says(follower: &Follower, reason: &str) {
     let (bytes, report) = sent(follower);
-    let slot = follower.node.chain().slot() + 1;
     let fault: Value = serde_json::to_value(&report.fault).unwrap();
     assert_eq!(
         fault,
-        json!({"reason": reason, "model": lane_model().to_string(), "slot": slot})
+        json!({"reason": reason, "model": lane_model().to_string()})
     );
-    assert_eq!((report.v, report.disagrees), (5, None));
+    assert_eq!(report.disagrees, None);
     assert!(!bytes.contains(MARKER), "{bytes}");
 }
 
 async fn assert_recovers(chain: &OneAnswer, follower: &mut Follower) {
     chain.catch_up(follower).await;
     let (_, report) = sent(follower);
-    assert_eq!((report.v, report.fault), (3, None));
+    assert_eq!(report.fault, None);
     assert_eq!(follower.node.chain().answers_run().answers, 1);
 }
 
@@ -148,7 +150,7 @@ async fn a_held_answer_that_cant_be_checked_yet_is_kept_and_checked_later() {
     assert_eq!(follower.node.chain().pending_answers(), 1);
     let (bytes, report) = sent(&follower);
     let fault = serde_json::to_value(&report.fault).unwrap();
-    assert_eq!((report.v, &fault["reason"]), (5, &json!("engine")));
+    assert_eq!(fault["reason"], "engine");
     assert!(!bytes.contains(MARKER), "{bytes}");
 
     follower.node.chain().fake_engine_error(None);
@@ -158,7 +160,29 @@ async fn a_held_answer_that_cant_be_checked_yet_is_kept_and_checked_later() {
     assert_eq!(follower.node.chain().pending_answers(), 0);
     assert_eq!(follower.node.chain().answers_run().answers, 1);
     let (_, report) = sent(&follower);
-    assert_eq!((report.v, report.fault), (3, None));
+    assert_eq!(report.fault, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_that_cant_check_for_days_still_reports_each_day_as_of_the_last_one_it_reached() {
+    let Some(mut chain) = OneAnswer::open().await else {
+        return;
+    };
+    let mut follower = Follower::open(&chain.follower(Share::All)).await.unwrap();
+    chain.later(A_DAY);
+    chain.catch_up(&mut follower).await;
+    let reached = follower.daily_report(NEXT_DAY).unwrap().verify().unwrap();
+    assert!(reached.slot > 0);
+    assert_eq!(follower.daily_report(TODAY), None);
+    let engine_fails = Some(MARKER.to_string());
+    follower.node.chain().fake_engine_error(engine_fails);
+    chain.ask_again();
+
+    fault_met(&mut follower).await;
+
+    let (_, report) = sent(&follower);
+    assert_eq!((report.day.as_str(), report.slot), (TODAY, reached.slot));
+    assert!(report.fault.is_some());
 }
 
 type Collected = Arc<Mutex<Vec<Bytes>>>;
@@ -198,36 +222,34 @@ async fn wait_for(got: &Collected, count: usize) -> Value {
     serde_json::to_value(signed.verify().unwrap()).unwrap()
 }
 
-async fn faults_after_a_report(share: Share, cause: impl FnOnce(&mut OneAnswer)) {
-    let Some(mut chain) = OneAnswer::open().await else {
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_follower_reports_the_fault_once_that_day_and_goes_on_trying() {
+    let Some(chain) = OneAnswer::open().await else {
         return;
     };
     let (to, got) = collector().await;
-    let options = reporting(&chain, share, to);
+    let options = reporting(&chain, Share::All, to);
     let follower = Follower::open(&options).await.unwrap();
     let node = follower.node.clone();
+    let file = model_file(&options.data_dir);
+    let aside = file.with_extension("aside");
+    std::fs::rename(&file, &aside).unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let running = tokio::spawn(follower.run(async {
         let _ = stopped.await;
     }));
-    assert_eq!(wait_for(&got, 1).await.get("fault"), None);
 
-    node.chain().fake_engine_error(Some(MARKER.to_string()));
-    cause(&mut chain);
+    let report = wait_for(&got, 1).await;
 
-    let report = wait_for(&got, 2).await;
-    assert_eq!(report["fault"]["reason"], "engine");
+    assert_eq!(report["fault"]["reason"], "model-file");
     assert_eq!(report.get("disagrees"), None);
+    assert!(!node.disagreed());
     stop.send(()).unwrap();
     running.await.unwrap().unwrap();
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_new_answer_that_cant_be_checked_is_told_before_the_next_report_is_due() {
-    faults_after_a_report(Share::All, OneAnswer::ask_again).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_held_answer_that_cant_be_checked_is_told_before_the_next_report_is_due() {
-    faults_after_a_report(NEARLY_ALL, |chain| chain.later(PAST_EVERY_DELAY)).await;
+    assert_eq!(got.lock().unwrap().len(), 1);
+    std::fs::rename(&aside, &file).unwrap();
+    let again = Follower::open(&options).await.unwrap();
+    assert!(again
+        .daily_report(report["day"].as_str().unwrap())
+        .is_none());
 }

@@ -21,15 +21,12 @@ test("the ones working come first, then the pending, then the rest", () => {
   expect(rowsOf(list).map(keyOf)).toEqual(["writing", "on", "joining", "out", "quiet"]);
 });
 
-test("a machine reconnecting after a restart stays with the working ones", () => {
+test("a writer reconnecting after a restart stays with the working ones", () => {
   const list = listWith({
-    list: [
-      checker({ key: "quiet", active: false }),
-      checker({ key: "away", active: false, reconnecting: true }),
-    ],
+    writers: [writer({ key: "out", out: true }), writer({ key: "away", reconnecting: true })],
   });
 
-  expect(rowsOf(list).map(keyOf)).toEqual(["away", "quiet"]);
+  expect(rowsOf(list).map(keyOf)).toEqual(["away", "out"]);
 });
 
 test("the counters add both jobs together and count every answer written", () => {

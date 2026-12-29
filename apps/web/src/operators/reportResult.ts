@@ -1,5 +1,5 @@
 import { counted } from "../words/counted.ts";
-import type { Checker, Fault } from "./checker.ts";
+import type { Checker } from "./checker.ts";
 import { grouped } from "./wording.ts";
 
 export type ResultKind = "same" | "differs" | "joining" | "reconnecting" | "unable" | "none";
@@ -7,7 +7,7 @@ export type ResultKind = "same" | "differs" | "joining" | "reconnecting" | "unab
 export type Result = {
   readonly text: string;
   readonly kind: ResultKind;
-  readonly block: number;
+  readonly block: number | null;
   readonly note: string | null;
 };
 
@@ -33,9 +33,9 @@ function othersResult({ verdict }: Judged): Result | null {
   return { text: "Says it differs", kind: "differs", block: verdict.slot, note };
 }
 
-function faultResult({ slot, reason }: Fault): Result {
+function faultResult(reason: string): Result {
   const note = FAULTS.get(reason) ?? OTHER_FAULT;
-  return { text: "Can't check here", kind: "unable", block: slot, note };
+  return { text: "Can't check here", kind: "unable", block: null, note };
 }
 
 function ownResult({ disagrees, agrees, fault, slot }: Judged): Result {

@@ -2,10 +2,11 @@ import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
 import { WordsToSign } from "../signatures/index.ts";
 import { STATUSES } from "./lending/machines.ts";
-import { FAULT_REASONS } from "./reports/trouble.ts";
+import { FAULT_REASONS } from "./reports/daily-report.ts";
 
 const Key = z.string().meta({ description: "The machine's address" });
 const Slot = z.number().meta({ description: "A block's number" });
+const Day = z.string().meta({ description: "A day in UTC, such as 2026-12-11" });
 const Time = z.string().meta({ description: "A time, such as 2026-12-11T12:04:00.000Z" });
 
 export const ReportPosted = z
@@ -14,14 +15,14 @@ export const ReportPosted = z
 
 const Counts = {
   operators: z.number().meta({ description: "Checkers on the list" }),
-  active: z.number().meta({ description: "Checkers on the list that reported in the last 30 minutes" }),
+  active: z.number().meta({ description: "Checkers on the list that reported today or yesterday" }),
   reports: z.number().meta({ description: "Reports from checkers on the list" }),
 };
 const Agrees = z.boolean().nullable().meta({ description: "Whether the report's block is ours, or null when we don't hold that block" });
 
 export const TakenReport = z
-  .strictObject({ ok: z.literal(true), id: z.string().meta({ description: "The report's name in the log" }), agrees: Agrees, ...Counts })
-  .meta({ title: "The report is in the log" });
+  .strictObject({ ok: z.literal(true), id: z.string().meta({ description: "The report's name" }), agrees: Agrees, ...Counts })
+  .meta({ title: "The report is taken" });
 
 const AnswersChecked = z.strictObject({ checked: z.boolean(), from: Slot.nullable() }).meta({ title: "Whether every answer was run again" });
 const AnswersCounted = z
@@ -40,14 +41,14 @@ const Verdict = z.union([
   z.strictObject({ slot: Slot, kind: z.literal("odd"), agree: z.number() }).meta({ title: "Other checkers ran that block and match ours" }),
 ]);
 
-const FaultHere = z.strictObject({ reason: z.enum(FAULT_REASONS), model: z.string().meta({ description: "The model's address" }), slot: Slot }).meta({ title: "Why the machine can't check there, which says nothing about the block" });
+const FaultHere = z.strictObject({ reason: z.enum(FAULT_REASONS), model: z.string().meta({ description: "The model's address" }), }).meta({ title: "Why the machine can't check, which says nothing about any block" });
 
 const Reconnecting = z.boolean().meta({ description: "It was working just before this server restarted" });
 
 const Checker = z.strictObject({
   key: Key,
-  first: Time,
-  last: Time,
+  first: Day,
+  last: Day,
   active: z.boolean(),
   reports: z.number(),
   slot: Slot,
@@ -62,7 +63,6 @@ const Checker = z.strictObject({
   solana: z.number().nullable().meta({ description: "The newest block it has read from Solana" }),
   answers: z.union([AnswersChecked, AnswersCounted]).nullable(),
   software: z.string(),
-  reconnecting: Reconnecting,
 });
 
 const Writer = z.strictObject({
@@ -79,7 +79,7 @@ const Writer = z.strictObject({
 
 const Pending = z.union([
   z.strictObject({ key: Key, job: z.literal("writes"), since: Time.nullable(), step: z.enum(["linked", "asked"]) }).meta({ title: "A machine that will write answers" }),
-  z.strictObject({ key: Key, job: z.literal("checks"), since: Time, matched: z.number(), needs: z.number() }).meta({ title: "A machine that has begun to check blocks" }),
+  z.strictObject({ key: Key, job: z.literal("checks"), since: Day }).meta({ title: "A machine that has begun to check blocks" }),
 ]);
 
 export const OperatorsList = z.strictObject({
@@ -111,10 +111,10 @@ const SignedOut = z.strictObject({ signedOut: z.literal(true) });
 
 export const ReportAnswers = {
   200: TakenReport,
-  400: refusal(["body", "report", "old", "chain", "stale", "signature", "again", "ahead"]),
+  400: refusal(["body", "report", "old", "chain", "stale", "signature", "ahead", "day"]),
   404: refusal(["closed"]),
   413: refusal(["size"]),
-  429: refusal(["rate", "hour", "soon", "full"]),
+  429: refusal(["rate", "hour", "full"]),
   500: z.null().meta({ description: "Something went wrong here. The answer is empty" }),
   503: refusal(["log", "down"]),
 };

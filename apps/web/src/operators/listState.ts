@@ -15,9 +15,7 @@ export type ListState =
   | { readonly kind: "loading" | "retrying" | "not-collected" | "unreachable" };
 
 function needsNames({ checkers }: OperatorList): boolean {
-  return checkers.some(
-    ({ answers }) => answers && "mode" in answers && answers.recorded.length > 0,
-  );
+  return checkers.some(({ answers }) => answers !== null && answers.recorded.length > 0);
 }
 
 export async function loadListing(

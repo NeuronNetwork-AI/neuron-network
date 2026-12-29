@@ -30,20 +30,16 @@ async fn answers_taken_for_want_of_room_are_still_reported_after_a_restart_with_
 
     let follower = Follower::open(&chain.follower(Share::All)).await.unwrap();
 
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        (report.v, report.answers),
-        (
-            4,
-            Some(AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(0),
-                seen: 0,
-                run: 0,
-                taken: Some(1),
-                recorded: vec![],
-            })
-        )
+        follower.answers(),
+        Some(AnswersChecked {
+            mode: AnswersMode::All,
+            from: Some(0),
+            seen: 0,
+            run: 0,
+            taken: Some(1),
+            recorded: vec![],
+        })
     );
 }
 
@@ -58,7 +54,6 @@ async fn changing_how_many_answers_are_checked_starts_the_count_taken_again() {
 
     assert_eq!(follower.state.answers_mode, Some(AnswersMode::Picked));
     assert_eq!(follower.state.answers_taken, 0);
-    assert_eq!(follower.report(None).verify().unwrap().v, 3);
 }
 
 #[tokio::test(flavor = "multi_thread")]

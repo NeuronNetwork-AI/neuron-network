@@ -1298,7 +1298,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The log of operators' signed reports */
+        /** Operators' reports of the last 30 days, each day's once it is over */
         get: {
             parameters: {
                 query?: {
@@ -1399,7 +1399,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** An operator's signed report */
+        /** An operator's signed report for a day */
         post: {
             parameters: {
                 query?: never;
@@ -1429,13 +1429,13 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
-                            /** @description The report's name in the log */
+                            /** @description The report's name */
                             id: string;
                             /** @description Whether the report's block is ours, or null when we don't hold that block */
                             agrees: boolean | null;
                             /** @description Checkers on the list */
                             operators: number;
-                            /** @description Checkers on the list that reported in the last 30 minutes */
+                            /** @description Checkers on the list that reported today or yesterday */
                             active: number;
                             /** @description Reports from checkers on the list */
                             reports: number;
@@ -1453,7 +1453,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "again" | "ahead";
+                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "ahead" | "day";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1510,7 +1510,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "rate" | "hour" | "soon" | "full";
+                            error: "rate" | "hour" | "full";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1577,7 +1577,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             count: number;
-                            /** @description Checkers on the list that reported in the last 30 minutes */
+                            /** @description Checkers on the list that reported today or yesterday */
                             active: number;
                             /** @description Reports from checkers on the list */
                             reports: number;
@@ -1586,9 +1586,9 @@ export interface paths {
                             list: {
                                 /** @description The machine's address */
                                 key: string;
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 first: string;
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 last: string;
                                 active: boolean;
                                 reports: number;
@@ -1606,8 +1606,6 @@ export interface paths {
                                     reason: "model-file" | "model-refused" | "no-card" | "engine";
                                     /** @description The model's address */
                                     model: string;
-                                    /** @description A block's number */
-                                    slot: number;
                                 } | null;
                                 verdict: ({
                                     /** @description A block's number */
@@ -1646,8 +1644,6 @@ export interface paths {
                                     recorded: string[];
                                 }) | null;
                                 software: string;
-                                /** @description It was working just before this server restarted */
-                                reconnecting: boolean;
                             }[];
                             /** @description Machines that write answers, or null where nobody can lend one */
                             writers: {
@@ -1677,10 +1673,8 @@ export interface paths {
                                 key: string;
                                 /** @enum {string} */
                                 job: "checks";
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 since: string;
-                                matched: number;
-                                needs: number;
                             })[];
                         };
                     };

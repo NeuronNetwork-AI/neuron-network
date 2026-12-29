@@ -26,7 +26,6 @@ export function viewOf(state: ListState) {
     rows,
     hasRows,
     models: state.kind === "listed" ? state.models : [],
-    shownAt: list ? Date.parse(list.at) : 0,
     counts: list ? countsText(list) : null,
     more: list && hasRows ? moreText(list) : null,
     isEmpty: list !== null && !hasRows,

@@ -39,7 +39,7 @@ function readAsRefusal(method: string, at: string, { status, text }: Answer): vo
 }
 
 export const reportsFrom = (part: object) => part as NonNullable<OperatorsParts["reports"]>;
-export const COLLECTING = reportsFrom({ file: null, take: async () => ({}), list: () => ({ list: [] }), pending: () => [] });
+export const COLLECTING = reportsFrom({ file: () => null, take: async () => ({}), list: () => [], pending: () => [], info: () => ({ operators: 0, active: 0, reports: 0 }) });
 
 export const address = (): string => Keypair.generate().publicKey.toBase58();
 

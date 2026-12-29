@@ -2754,7 +2754,7 @@
     },
     "/feed/operators": {
       "get": {
-        "summary": "The log of operators' signed reports",
+        "summary": "Operators' reports of the last 30 days, each day's once it is over",
         "parameters": [
           {
             "schema": {
@@ -2908,7 +2908,7 @@
         }
       },
       "post": {
-        "summary": "An operator's signed report",
+        "summary": "An operator's signed report for a day",
         "requestBody": {
           "required": true,
           "content": {
@@ -2954,7 +2954,7 @@
                     },
                     "id": {
                       "type": "string",
-                      "description": "The report's name in the log"
+                      "description": "The report's name"
                     },
                     "agrees": {
                       "description": "Whether the report's block is ours, or null when we don't hold that block",
@@ -2969,7 +2969,7 @@
                     },
                     "active": {
                       "type": "number",
-                      "description": "Checkers on the list that reported in the last 30 minutes"
+                      "description": "Checkers on the list that reported today or yesterday"
                     },
                     "reports": {
                       "type": "number",
@@ -2985,7 +2985,7 @@
                     "reports"
                   ],
                   "additionalProperties": false,
-                  "title": "The report is in the log"
+                  "title": "The report is taken"
                 }
               }
             }
@@ -3006,8 +3006,8 @@
                         "chain",
                         "stale",
                         "signature",
-                        "again",
-                        "ahead"
+                        "ahead",
+                        "day"
                       ],
                       "description": "What went wrong, for the page"
                     },
@@ -3105,7 +3105,6 @@
                       "enum": [
                         "rate",
                         "hour",
-                        "soon",
                         "full"
                       ],
                       "description": "What went wrong, for the page"
@@ -3183,7 +3182,7 @@
                     },
                     "active": {
                       "type": "number",
-                      "description": "Checkers on the list that reported in the last 30 minutes"
+                      "description": "Checkers on the list that reported today or yesterday"
                     },
                     "reports": {
                       "type": "number",
@@ -3204,11 +3203,11 @@
                           },
                           "first": {
                             "type": "string",
-                            "description": "A time, such as 2026-12-11T12:04:00.000Z"
+                            "description": "A day in UTC, such as 2026-12-11"
                           },
                           "last": {
                             "type": "string",
-                            "description": "A time, such as 2026-12-11T12:04:00.000Z"
+                            "description": "A day in UTC, such as 2026-12-11"
                           },
                           "active": {
                             "type": "boolean"
@@ -3265,19 +3264,14 @@
                                   "model": {
                                     "type": "string",
                                     "description": "The model's address"
-                                  },
-                                  "slot": {
-                                    "type": "number",
-                                    "description": "A block's number"
                                   }
                                 },
                                 "required": [
                                   "reason",
-                                  "model",
-                                  "slot"
+                                  "model"
                                 ],
                                 "additionalProperties": false,
-                                "title": "Why the machine can't check there, which says nothing about the block"
+                                "title": "Why the machine can't check, which says nothing about any block"
                               },
                               {
                                 "type": "null"
@@ -3460,10 +3454,6 @@
                           },
                           "software": {
                             "type": "string"
-                          },
-                          "reconnecting": {
-                            "type": "boolean",
-                            "description": "It was working just before this server restarted"
                           }
                         },
                         "required": [
@@ -3483,8 +3473,7 @@
                           "odd",
                           "solana",
                           "answers",
-                          "software",
-                          "reconnecting"
+                          "software"
                         ],
                         "additionalProperties": false
                       }
@@ -3605,21 +3594,13 @@
                               },
                               "since": {
                                 "type": "string",
-                                "description": "A time, such as 2026-12-11T12:04:00.000Z"
-                              },
-                              "matched": {
-                                "type": "number"
-                              },
-                              "needs": {
-                                "type": "number"
+                                "description": "A day in UTC, such as 2026-12-11"
                               }
                             },
                             "required": [
                               "key",
                               "job",
-                              "since",
-                              "matched",
-                              "needs"
+                              "since"
                             ],
                             "additionalProperties": false,
                             "title": "A machine that has begun to check blocks"

@@ -5,7 +5,7 @@ import { clientOf, sendLog } from "../../http/index.ts";
 import type { Allowed } from "../../http/index.ts";
 import { ReportAnswers, ReportPosted } from "../schemas.ts";
 import { OperatorError, REFUSALS } from "./refusals.ts";
-import type { OpenReports } from "./reports-log.ts";
+import type { OpenReports } from "./open-reports.ts";
 
 const REPORT_MAX_BYTES = 8192;
 const REPORT_CALLS = 5;
@@ -27,14 +27,14 @@ function refuseReport(error: FastifyError | OperatorError, reply: FastifyReply):
 
 export function reportsRoutes({ allowed, reports, log }: ReportsParts): Feature {
   return async (app) => {
-    typed(app).get("/feed/operators", { schema: { summary: "The log of operators' signed reports", ...logOf("Operators") } }, async ({ raw }, reply) => {
-      sendLog(raw, reply.raw, { file: reports ? reports.file : null, name: "Operators", none: "No operator has reported here.", allowed });
+    typed(app).get("/feed/operators", { schema: { summary: "Operators' reports of the last 30 days, each day's once it is over", ...logOf("Operators") } }, async ({ raw }, reply) => {
+      sendLog(raw, reply.raw, { file: reports ? reports.file() : null, name: "Operators", none: "No operator has reported here.", allowed });
       reply.hijack();
     });
 
     typed(app).post("/feed/operators", {
       bodyLimit: REPORT_MAX_BYTES,
-      schema: { summary: "An operator's signed report", body: documented(ReportPosted), response: ReportAnswers },
+      schema: { summary: "An operator's signed report for a day", body: documented(ReportPosted), response: ReportAnswers },
       onRequest: async ({ raw }, reply) => {
         if (!reports) return reply.code(404).send(NO_REPORTS);
         return allowed(clientOf(raw), REPORT_CALLS) ? undefined : reply.code(429).send(TOO_MANY_REPORTS);

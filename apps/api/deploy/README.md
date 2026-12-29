@@ -122,7 +122,8 @@ What is on the volume:
 |---|---|
 | `chain/` | The chain, with its keys in `payer.json`, `faucet.json` and `keys/`. Each key belongs to its chain, so keep them together |
 | `terminal-state.json` | Where the story is, and who waits in line |
-| `story.jsonl`, `asks.jsonl`, `picks.jsonl`, `profiles.jsonl`, `operators.jsonl`, `pages.jsonl` | The records. They grow and never shrink. The scripts above copy the first four |
+| `story.jsonl`, `asks.jsonl`, `picks.jsonl`, `profiles.jsonl`, `pages.jsonl` | The records. They grow and never shrink. The scripts above copy the first four |
+| `operators-by-day.jsonl`, `operators-today.jsonl` | Operators' reports of the last 30 days, which are public, and today's, which aren't yet. An `operators.jsonl` is the older log with times in it. It is never sent, and the server deletes it once its last report is over 30 days old |
 | `reader-sessions*.json` | The chats' accounts on the chain, used again after a restart |
 | `lender-verdicts.json` | Which linked wallets passed the gate at the last read of their balance, and when that was. Without it linked machines wait until each balance is read again |
 | `machine-passes.json` | Who is signed in to see the machines they lend, by the hash of each pass. Without it they sign in again |
@@ -318,8 +319,10 @@ The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new o
 
 ### Operators
 
-`OPERATORS=1`. Anyone can run a copy of the chain, which runs every block again and sends signed reports to the site ([how](../../chain/README.md#following-a-chain)). It needs a kept chain. The page is `https://neuronnetwork.dev/operators/`, and the log is `operators.jsonl`, at `/feed/operators`.
+`OPERATORS=1`. Anyone can run a copy of the chain, which runs every block again and sends signed reports to the site ([how](../../chain/README.md#following-a-chain)). It needs a kept chain. The page is `https://neuronnetwork.dev/operators/`, and the log of the last 30 days is at `/feed/operators`.
 
+- Each machine reports once a day, and a day's reports are public once it is over, in UTC ([why](../../../docs/checking-answers.md#what-a-report-shows-of-its-operators-day)). Update this server before publishing a new `neuron-node`: a server from before this change refuses the new reports.
+- Never publish `operators-today.jsonl` or `operators.jsonl`. They show when people's computers were on.
 - A report doesn't prove that the blocks were run again, and a report that a block differs can be made up. The page says so. No report stops or changes a block.
 - When two listed operators say the same block differs, the rows show a disagreement. Look into it: nobody is marked for it.
 - Each operator costs the service data: about 480 MB to start, then about 1.5 GB a day, an estimate from a local trial.

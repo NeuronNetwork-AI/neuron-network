@@ -22,7 +22,7 @@ export function jobOf(row: Row): Job {
 export function isWorking(row: Row): boolean {
   if (row.kind === "writer") return !row.writer.out;
   if (row.kind === "pending") return false;
-  return row.checker.active || row.checker.reconnecting;
+  return row.checker.active;
 }
 
 export function rowsOf({ writers, checkers, pending }: OperatorList): readonly Row[] {

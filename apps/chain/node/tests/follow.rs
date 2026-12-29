@@ -171,18 +171,8 @@ async fn a_follower_starts_from_a_snapshot_and_ends_at_the_same_block() {
     assert_eq!(tip(&follower.node), tip(&node));
     assert_eq!(follower.applied, 10);
 
-    // What it reports: its tip, and that it re-executed every block after slot 10.
-    let report = follower.report(None).verify().unwrap();
-    assert_eq!((report.slot, report.from, report.checked), (20, 10, 10));
-    assert_eq!(
-        (report.blockhash.clone(), report.state_root.clone()),
-        (tip(&node).1, tip(&node).2)
-    );
-    assert_eq!(report.key, follower.key().to_string());
-    assert_eq!(report.genesis, node.chain().genesis_hash().to_string());
-    assert!(report.solana.is_none() && report.disagrees.is_none());
-    // A chain without the model lane: a version 1 report, with nothing about answers.
-    assert_eq!((report.v, report.answers), (1, None));
+    assert_eq!(follower.state.from, 10);
+    assert_eq!(follower.answers(), None);
 
     // It takes no transactions of its own.
     let alice = alice();
@@ -221,7 +211,6 @@ async fn a_follower_starts_from_a_snapshot_and_ends_at_the_same_block() {
     assert_eq!(follower.node.chain().slot(), 20);
     follow_to(&mut follower, 23).await;
     assert_eq!(tip(&follower.node), tip(&node));
-    assert_eq!(follower.report(None).verify().unwrap().checked, 13);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -374,7 +363,7 @@ async fn a_block_that_differs_stops_the_follower() {
         disagreement.details
     );
     // Its report says what it last agreed with, and which block differed.
-    let report = follower.report(Some(&disagreement)).verify().unwrap();
+    let report = follower.difference_report(&disagreement).verify().unwrap();
     assert_eq!((report.slot, report.checked), (3, 3));
     assert_eq!(
         report.blockhash,
@@ -640,12 +629,13 @@ async fn reports_go_to_whoever_collects_them() {
     };
     let mut follower = Follower::open(&options).await.unwrap();
     follow_to(&mut follower, 3).await;
-    follower.send_report(&follower.report(None)).await.unwrap();
+    let today = follower.daily_report("2026-12-28").unwrap();
+    follower.send_report(&today).await.unwrap();
     let sent = got.lock().unwrap().pop().expect("a report arrived");
     let report_in = sent.verify().unwrap();
     assert_eq!(
         (report_in.slot, report_in.key),
-        (3, follower.key().to_string())
+        (0, follower.key().to_string())
     );
     drop(follower);
 
@@ -657,7 +647,7 @@ async fn reports_go_to_whoever_collects_them() {
     };
     let follower = Follower::open(&options).await.unwrap();
     let refused = follower
-        .send_report(&follower.report(None))
+        .send_report(&follower.daily_report("2026-12-28").unwrap())
         .await
         .err()
         .expect("nobody collects there");
@@ -790,27 +780,21 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     let run = follower.node.chain().answers_run();
     assert_eq!(run.answers, 1);
     assert!(run.positions > 1, "{run:?}");
-    // Its report is version 3 and says it saw one answer from genesis on, and ran it.
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        (report.v, report.answers),
-        (
-            3,
-            Some(AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(0),
-                seen: 1,
-                run: 1,
-                taken: None,
-                recorded: vec![],
-            })
-        )
+        follower.answers(),
+        Some(AnswersChecked {
+            mode: AnswersMode::All,
+            from: Some(0),
+            seen: 1,
+            run: 1,
+            taken: None,
+            recorded: vec![],
+        })
     );
     drop(follower);
 
     // A follower whose machine has no room for the model takes its answers as recorded, reaches
-    // the same block, and its report is version 4: it names the model and counts its answer
-    // apart, so the answers it counts as seen are the ones it runs, every one of them.
+    // the same block, names the model and counts its answer apart, so the answers it counts as seen are the ones it runs, every one of them.
     let mut follower = Follower::open(&FollowOptions {
         data_dir: dir.join("follower-no-room"),
         ..all(follow_options(format!("http://{addr}"), &dir))
@@ -822,20 +806,16 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     assert_eq!(tip(&follower.node), tip(&node));
     assert_eq!(follower.node.chain().answers_run().answers, 0);
     assert_eq!(follower.node.chain().taken_as_recorded(), [lane_model()]);
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        (report.v, report.answers),
-        (
-            4,
-            Some(AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(0),
-                seen: 0,
-                run: 0,
-                taken: Some(1),
-                recorded: vec![lane_model().to_string()],
-            })
-        )
+        follower.answers(),
+        Some(AnswersChecked {
+            mode: AnswersMode::All,
+            from: Some(0),
+            seen: 0,
+            run: 0,
+            taken: Some(1),
+            recorded: vec![lane_model().to_string()],
+        })
     );
     drop(follower);
 
@@ -856,20 +836,16 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     follow_to(&mut follower, t as u64 - GENESIS as u64).await;
     assert_eq!(tip(&follower.node), tip(&node));
     assert_eq!(follower.node.chain().answers_run().answers, 0);
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        (report.v, report.answers),
-        (
-            3,
-            Some(AnswersChecked::Counted {
-                mode: AnswersMode::None,
-                from: None,
-                seen: 1,
-                run: 0,
-                taken: None,
-                recorded: vec![],
-            })
-        )
+        follower.answers(),
+        Some(AnswersChecked {
+            mode: AnswersMode::None,
+            from: None,
+            seen: 1,
+            run: 0,
+            taken: None,
+            recorded: vec![],
+        })
     );
     drop(follower);
 
@@ -882,8 +858,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     };
     let follower = Follower::open(&again).await.unwrap();
     assert_eq!(
-        follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked::Counted {
+        follower.answers(),
+        Some(AnswersChecked {
             mode: AnswersMode::Picked,
             from: Some(at),
             seen: 0,
@@ -895,8 +871,8 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
     drop(follower);
     let follower = Follower::open(&again).await.unwrap();
     assert_eq!(
-        follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked::Counted {
+        follower.answers(),
+        Some(AnswersChecked {
             mode: AnswersMode::Picked,
             from: Some(at),
             seen: 0,
@@ -937,10 +913,9 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         ),
         (0, 1)
     );
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        report.answers,
-        Some(AnswersChecked::Counted {
+        follower.answers(),
+        Some(AnswersChecked {
             mode: AnswersMode::Picked,
             from: Some(0),
             seen: 1,
@@ -984,7 +959,7 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         "{:?}",
         d.details
     );
-    let report = follower.report(Some(&d)).verify().unwrap();
+    let report = follower.difference_report(&d).verify().unwrap();
     assert_eq!(report.disagrees.unwrap().slot, answered);
     drop(follower);
 
@@ -1024,11 +999,11 @@ async fn a_follower_runs_each_answer_again_and_stops_at_a_wrong_one() {
         disagreement.details
     );
     // The report of it: the block before agreed, with every answer run again, and this one didn't.
-    let report = follower.report(Some(&disagreement)).verify().unwrap();
+    let report = follower.difference_report(&disagreement).verify().unwrap();
     assert_eq!((report.v, report.slot), (5, answered - 1));
     assert_eq!(
         report.answers,
-        Some(AnswersChecked::Counted {
+        Some(AnswersChecked {
             mode: AnswersMode::All,
             from: Some(0),
             seen: 0,

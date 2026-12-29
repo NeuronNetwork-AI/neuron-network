@@ -1,0 +1,114 @@
+import { dayOf } from "./days.ts";
+import type { Day } from "./days.ts";
+import { differsAt, keptOf } from "./facts.ts";
+import type { Fact, ReportEntry } from "./facts.ts";
+import { Listing } from "./listing.ts";
+import type { OperatorsInfo, PendingChecker, ShownOperator } from "./listing.ts";
+import { NewKeys } from "./new-keys.ts";
+import { OperatorError } from "./refusals.ts";
+import { ReportFiles } from "./report-files.ts";
+import type { ReportPaths } from "./report-files.ts";
+
+const HOUR_MS = 3600_000;
+const PER_HOUR = 1200;
+const NOT_SAVED = "The report couldn't be saved just now. The next one will do.";
+
+export type KeptRules = { chain: string; oddAfter: number; maxBytes: number; now: () => number };
+
+export class KeptReports {
+  readonly #files: ReportFiles;
+  readonly #rules: KeptRules;
+  readonly #newKeys = new NewKeys();
+  #lastHour: number[] = [];
+  #turned: Day | null = null;
+  #listing: Listing | null = null;
+
+  constructor(paths: ReportPaths, rules: KeptRules) {
+    this.#files = new ReportFiles(paths);
+    this.#rules = { ...rules };
+  }
+
+  #turnDay(): Day {
+    const today = dayOf(this.#rules.now());
+    if (this.#turned !== today) {
+      this.#files.beginDay(today);
+      this.#listing = null;
+      this.#turned = today;
+    }
+    return today;
+  }
+
+  get #shown(): Listing {
+    const { chain, oddAfter } = this.#rules;
+    const today = this.#turnDay();
+    this.#listing ??= new Listing(this.#files.published, { chain, oddAfter, today });
+    return this.#listing;
+  }
+
+  publicFile(): string {
+    this.#turnDay();
+    return this.#files.paths.published;
+  }
+
+  list(): ShownOperator[] {
+    return this.#shown.list();
+  }
+
+  pending(): PendingChecker[] {
+    return this.#shown.pending(this.#files.waiting);
+  }
+
+  info(): OperatorsInfo {
+    return this.#shown.info();
+  }
+
+  record(): { bytes: number; head: string | null } {
+    this.#turnDay();
+    return this.#files.info();
+  }
+
+  reset(chain: string): void {
+    this.#rules.chain = chain;
+    this.#listing = null;
+  }
+
+  refuseWhenFull(): void {
+    if (this.#files.bytes >= this.#rules.maxBytes) throw new OperatorError("log");
+  }
+
+  add(entry: ReportEntry, client: string): void {
+    const fact = keptOf(entry)?.fact;
+    this.#turnDay();
+    if (!fact || this.#isKnown(fact)) return;
+    this.#refuseTooMany(fact, client);
+    const isDifference = differsAt(fact) !== null;
+    const isSaved = isDifference ? this.#files.publish(entry) : this.#files.hold(entry);
+    if (!isSaved) throw new OperatorError("down", { message: NOT_SAVED });
+    if (isDifference) this.#listing = null;
+  }
+
+  #ofKey({ key, genesis }: Fact): Fact[] {
+    return [...this.#files.published, ...this.#files.waiting].filter((f) => f.key === key && f.genesis === genesis);
+  }
+
+  #isKnown(fact: Fact): boolean {
+    const isSameDay = (f: Fact): boolean => f.at === fact.at && differsAt(f) === null && differsAt(fact) === null;
+    return this.#ofKey(fact).some((f) => f.id === fact.id || isSameDay(f));
+  }
+
+  #refuseTooMany(fact: Fact, client: string): void {
+    const now = this.#rules.now();
+    const own = this.#ofKey(fact);
+    const isAnotherDifference = differsAt(fact) !== null && own.some((f) => f.at === fact.at && differsAt(f) !== null);
+    this.#lastHour = this.#lastHour.filter((at) => now - at < HOUR_MS);
+    const isLimited = own.length === 0 || isAnotherDifference;
+    const oldest = this.#lastHour[0] ?? now;
+    if (isLimited && this.#lastHour.length >= PER_HOUR) throw new OperatorError("hour", { retryIn: Math.ceil((oldest + HOUR_MS - now) / 1000) });
+    if (own.length === 0) this.#newKeys.count(client, { now, known: this.#knownKeys() });
+    if (isLimited) this.#lastHour.push(now);
+  }
+
+  #knownKeys(): number {
+    return new Set([...this.#files.published, ...this.#files.waiting].map((f) => f.key)).size;
+  }
+}

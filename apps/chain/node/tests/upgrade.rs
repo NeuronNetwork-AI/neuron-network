@@ -692,20 +692,16 @@ async fn followers_go_through_the_upgrade_and_get_the_new_model() {
     assert_eq!(follower.node.chain().answers_run().answers, 2);
     let file = models::path(&accepting.data_dir, &model);
     assert_eq!(std::fs::read(&file).unwrap(), second);
-    let report = follower.report(None).verify().unwrap();
     assert_eq!(
-        (report.v, report.answers),
-        (
-            3,
-            Some(AnswersChecked::Counted {
-                mode: AnswersMode::All,
-                from: Some(8),
-                seen: 2,
-                run: 2,
-                taken: None,
-                recorded: vec![]
-            })
-        )
+        follower.answers(),
+        Some(AnswersChecked {
+            mode: AnswersMode::All,
+            from: Some(8),
+            seen: 2,
+            run: 2,
+            taken: None,
+            recorded: vec![]
+        })
     );
     drop(follower);
     // And as any data dir: it replays by itself.

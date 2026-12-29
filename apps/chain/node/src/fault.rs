@@ -19,7 +19,6 @@ pub struct Fault {
 pub struct ToldFault {
     pub reason: FaultKind,
     pub model: String,
-    pub slot: Slot,
 }
 
 impl Fault {
@@ -37,7 +36,6 @@ impl Fault {
         ToldFault {
             reason: self.kind,
             model: self.model.to_string(),
-            slot: self.slot,
         }
     }
 }

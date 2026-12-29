@@ -1,4 +1,4 @@
-use neuron_node::invite::utc;
+use neuron_node::date::utc;
 
 #[test]
 fn the_leap_day_of_a_leap_century_is_named() {

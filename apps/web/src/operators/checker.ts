@@ -2,25 +2,18 @@ import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
 import { booleanOr, listIn, numberOr } from "./fields.ts";
 
-export type Answers =
-  | { readonly checked: boolean }
-  | {
-      readonly mode: string;
-      readonly seen: number;
-      readonly run: number;
-      readonly taken: number;
-      readonly recorded: readonly string[];
-    };
+export type Answers = {
+  readonly mode: string;
+  readonly seen: number;
+  readonly run: number;
+  readonly taken: number;
+  readonly recorded: readonly string[];
+};
 
 export type Verdict = {
   readonly slot: number;
   readonly kind: string;
   readonly agree: number;
-};
-
-export type Fault = {
-  readonly slot: number;
-  readonly reason: string;
 };
 
 export type OddBlocks = {
@@ -37,18 +30,17 @@ export type Checker = {
   readonly checked: number;
   readonly agrees: boolean | null;
   readonly disagrees: number | null;
-  readonly fault: Fault | null;
+  readonly fault: string | null;
   readonly solana: number | null;
   readonly answers: Answers | null;
   readonly verdict: Verdict | null;
   readonly odd: OddBlocks;
-  readonly reconnecting: boolean;
 };
 
 function parseAnswers(answers: unknown): Answers | null {
   if (!isRecord(answers)) return null;
-  const { mode, checked, seen, run, taken, recorded } = answers;
-  if (typeof mode !== "string") return { checked: checked === true };
+  const { mode, seen, run, taken, recorded } = answers;
+  if (typeof mode !== "string") return null;
   return {
     mode,
     seen: numberOr(seen, 0),
@@ -65,11 +57,9 @@ function parseVerdict(verdict: unknown): Verdict | null {
   return { slot, kind, agree: numberOr(agree, 0) };
 }
 
-function parseFault(fault: unknown): Fault | null {
-  if (!isRecord(fault)) return null;
-  const { slot, reason } = fault;
-  if (typeof slot !== "number" || typeof reason !== "string") return null;
-  return { slot, reason };
+function parseFault(fault: unknown): string | null {
+  const { reason } = isRecord(fault) ? fault : {};
+  return typeof reason === "string" ? reason : null;
 }
 
 function parseOdd(odd: unknown): OddBlocks {
@@ -97,6 +87,5 @@ export function parseChecker(checker: unknown): Checker | null {
     answers: parseAnswers(checker["answers"]),
     verdict: parseVerdict(checker["verdict"]),
     odd: parseOdd(checker["odd"]),
-    reconnecting: checker["reconnecting"] === true,
   };
 }

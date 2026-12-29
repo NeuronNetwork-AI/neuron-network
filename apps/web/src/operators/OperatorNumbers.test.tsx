@@ -64,7 +64,7 @@ test("a click anywhere on a row opens its numbers, and Close shuts them", async 
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("a checking node's numbers give its whole history, by the server's clock", async () => {
+test("a checking node's numbers give its whole history, with its days and no time", async () => {
   const odd = { at: [812, 4000], after: 3 };
   await showing({ list: [checker({ odd })] });
 
@@ -72,7 +72,7 @@ test("a checking node's numbers give its whole history, by the server's clock", 
 
   expect(factsShown()).toEqual([
     ["Reporting since", "Dec 1, 2026"],
-    ["Last report", "5 min ago"],
+    ["Last report", "Dec 19, 2026"],
     ["Blocks run again", "1,200"],
     ["Its result", "Same as ours at block 5,000"],
     ["Odd one out", "At blocks 812, 4,000. A node is taken off the list at 3 blocks."],
@@ -159,15 +159,15 @@ test("a node nobody else has weighed in on names no block in the list", async ()
   expect(cellsOfRows()[0]?.[3]).toBe("Says it differs");
 });
 
-test("a machine that can't check says why in the list, and at which block in its numbers", async () => {
-  await showing({ list: [checker({ fault: { slot: 5001, reason: "no-card", model: "M" } })] });
+test("a machine that can't check says why in the list and in its numbers", async () => {
+  await showing({ list: [checker({ fault: { reason: "no-card", model: "M" } })] });
 
   open();
 
   expect(cellsOfRows()[0]?.[3]).toBe("Can't check hereno card could start the model");
   expect(factsShown()).toContainEqual([
     "Its result",
-    "Can't check here at block 5,001 (no card could start the model)",
+    "Can't check here (no card could start the model)",
   ]);
 });
 

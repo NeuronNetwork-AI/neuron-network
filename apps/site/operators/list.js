@@ -1,10 +1,8 @@
 (() => {
   const PAGE = 25;
 
-  // A machine that was working before the server restarted and hasn't come back yet is
-  // `reconnecting` (apps/api/operators/reconnecting.ts): it stays with the working ones.
   const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, cardBytes: w.cardBytes ?? 0, shared: w.shared === true, reconnecting: Boolean(w.reconnecting) });
-  const checker = (f) => ({ job: "checks", key: f.key, working: f.active || Boolean(f.reconnecting), report: f, reconnecting: Boolean(f.reconnecting) });
+  const checker = (f) => ({ job: "checks", key: f.key, working: f.active, report: f });
   const joiner = (p) => ({ job: p.job, key: p.key, working: false, pending: p });
   const fmt = (n) => Number(n).toLocaleString("en-US");
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
@@ -23,7 +21,7 @@
     if (v && v.kind === "shared") return { text: "Says it differs", kind: "differs", block: v.slot, note: "other nodes say so too" };
     if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, note: "not confirmed" };
     if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, note: "not confirmed" };
-    if (f.fault) return { text: "Can't check here", kind: "unable", block: f.fault.slot, note: FAULTS.get(f.fault.reason) ?? OTHER_FAULT };
+    if (f.fault) return { text: "Can't check here", kind: "unable", block: null, note: FAULTS.get(f.fault.reason) ?? OTHER_FAULT };
     if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
     return { text: "Not compared", kind: "none", block: f.slot };
   }

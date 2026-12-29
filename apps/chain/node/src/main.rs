@@ -260,6 +260,8 @@ struct FollowArgs {
     /// Don't send reports.
     #[arg(long)]
     no_report: bool,
+    /// Reports go out once a day. This is how long to wait before trying again to send one that
+    /// didn't get through.
     #[arg(long, default_value_t = 600)]
     report_every_secs: u64,
     /// Serve this copy over JSON-RPC here (read-only: it takes no transactions). Another
@@ -690,7 +692,7 @@ fn invite(args: InviteArgs) -> Result<()> {
             .enable_all()
             .build()?;
         for (key, at) in runtime.block_on(neuron_node::invite::requests(&args.node, token, key))? {
-            println!("{key}  {}", neuron_node::invite::utc(at));
+            println!("{key}  {}", neuron_node::date::utc(at));
         }
         return Ok(());
     }

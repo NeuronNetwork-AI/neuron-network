@@ -106,7 +106,7 @@ Whatever the setting, the node runs every transaction of every block and compare
 
 **When one is wrong.** The node stops, as it does at any difference, and its report names the answer and the first word that differs. Anyone can then run `check-answer` on that one answer and see for themselves within seconds. Nobody has to take the reporter's word for it, or the block maker's.
 
-**Reports** are version 3, and say how many answers the node has seen and how many it ran:
+**Reports** say how many answers the node has seen and how many it ran:
 
 ```
 "answers": { "mode": "picked", "from": 120400, "seen": 81200, "run": 4060 }
@@ -116,18 +116,18 @@ The Operators page shows that as "checked 1 in 20 answers". Its lead says an ope
 
 ### What a report may hold
 
-A report is public and stays in a log, so it holds only addresses, hashes, numbers and codes from a fixed list. No field takes text made on the operator's computer, because an error message can hold a folder's path, and with it a user name. The whole message is in the node's own log.
+A report is public, so it holds only addresses, hashes, numbers, days and codes from a fixed list. No field takes text made on the operator's computer, because an error message can hold a folder's path, and with it a user name. The whole message is in the node's own log.
 
-When something is wrong the report is version 5, and holds one of these two:
+A report has `day`, the day it is for, and `since`, the day the copy started. When something is wrong it also has one of these two:
 
 ```
 "disagrees": { "slot": 1201, "parts": [{ "what": "answer", "index": 0, "conversation": "…", "requestSlot": 1190, "at": 2, "recorded": 17, "ran": 16 }] }
-"fault": { "reason": "model-file", "model": "…", "slot": 1201 }
+"fault": { "reason": "model-file", "model": "…" }
 ```
 
 **A block that differs** comes with up to eight parts. A part is about an answer (`answer`, `not-asked`, `not-an-answer`), a hash with both values (`state-root`, `checkpoint`), a transaction by its place in the block (`transaction`), or only says what differs (`blockhash`, `parent-blockhash`, `time`, `work`, `unreadable`, `order`). In an answer, `at` is the position of the first word that differs, and `recorded` and `ran` are the two words as token numbers.
 
-**A fault on the computer** says nothing about the block, so the block isn't counted as different. The node reports it at once, tries again after 30 seconds and then less and less often, up to every 5 minutes, and goes on where it was once it can check again. An answer picked for later goes back among those waiting. The reasons are:
+**A fault on the computer** says nothing about the block, so the block isn't counted as different. The node says so in its report of the day, tries again after 30 seconds and then less and less often, up to every 5 minutes, and goes on where it was once it can check again. An answer picked for later goes back among those waiting. The reasons are:
 
 | `reason` | What happened |
 |---|---|
@@ -138,7 +138,19 @@ When something is wrong the report is version 5, and holds one of these two:
 
 `model-refused` is a fault here even when the file is the one the chain names: the chain wrote an answer with that model, so it does load elsewhere. Too little memory has no reason of its own. A model that doesn't fit has its answers taken as recorded, and the report says so. An answer that no engine could have written (it ended in a way no answer does, or it doesn't fit its conversation) is a block that differs.
 
-An ordinary report keeps its older version (1, 3 or 4), so a node with this change can still report to a server without it.
+### What a report shows of its operator's day
+
+Many checking machines are home computers. If anyone could see when one reported, they could see when its owner's computer is on. So everything public about a checking machine goes by whole days, in UTC.
+
+- **One report a day.** Leaving out the time isn't enough. Blocks come several a second, so the newest block a machine has reached tells the time, and so do its counts of answers. A report is therefore about the last block of the day before, with every number as it was at that block. A machine that was off at midnight runs the blocks it missed and signs the same report as one that was on.
+- **Shown once the day is over.** The server holds a day's reports back until the next day begins, then adds them to the public log in the order of their keys. Reading the log every minute doesn't show which machine reported when. The server doesn't write down when a report arrived.
+- **Thirty days.** Then a report is deleted from the log, and the list goes by what is left.
+- **A block that differs is public at once,** because everyone needs to know. That report does show that the machine was on just then.
+- **A new machine shows as Pending** from its first report, so its owner can see that it works. That shows once, on its first day, that it was on.
+
+Everyone can still work out the list from the log and check each signature. A copy of the log made earlier still holds what was in it then.
+
+A `neuron-node` older than 0.2.0 signs the second it reported. Its reports can't be shown without that time, so the log holds a line in the server's own words (`told`) for each of its days, with no signature. The server's older log, which holds times, was turned into such lines and is never sent. It is deleted once its last report is more than 30 days old.
 
 ### How likely is a wrong answer to be caught?
 

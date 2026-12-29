@@ -5,9 +5,6 @@ import { grouped, listed, shortKey } from "./wording.ts";
 
 export function answersText(answers: Answers | null): string | null {
   if (!answers) return null;
-  if (!("mode" in answers)) {
-    return answers.checked ? "checked every answer" : "took answers as recorded";
-  }
   const { mode, seen, run } = answers;
   if (mode === "none") return "took answers as recorded";
   if (run === 0) return "checked no answers yet";
@@ -15,15 +12,11 @@ export function answersText(answers: Answers | null): string | null {
   return `checked 1 in ${grouped(Math.round(seen / run))} answers`;
 }
 
-function recordedIn(answers: Answers | null): readonly string[] {
-  return answers && "mode" in answers ? answers.recorded : [];
-}
-
 export function recordedText(
   answers: Answers | null,
   models: readonly ChainModel[],
 ): string | null {
-  const recorded = recordedIn(answers);
+  const recorded = answers?.recorded ?? [];
   if (recorded.length === 0) return null;
   const nameOf = (address: string) =>
     models.find((model) => model.address === address)?.name ?? shortKey(address);
@@ -37,11 +30,11 @@ function checkedToo(took: string, recorded: readonly string[], models: readonly 
 }
 
 export function modelsText(answers: Answers | null, models: readonly ChainModel[]): string | null {
-  const taken = answers && "mode" in answers ? answers.taken : 0;
+  const taken = answers?.taken ?? 0;
   const took = recordedText(answers, models);
   if (!took) {
     return taken ? `took ${counted(taken, "answer")} as recorded before, for want of memory` : null;
   }
-  const said = checkedToo(took, recordedIn(answers), models);
+  const said = checkedToo(took, answers?.recorded ?? [], models);
   return taken ? `${said} (${counted(taken, "answer")} so far)` : said;
 }

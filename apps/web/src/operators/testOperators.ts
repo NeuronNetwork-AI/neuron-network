@@ -7,8 +7,8 @@ export const LIST_PATH = "/feed/operators/list";
 export function checker(changes: object = {}) {
   return {
     key: "NodeKeyAAAAAAAAAAAAAAAAAAAAzzzz",
-    first: "2026-12-01T12:00:00Z",
-    last: "2026-12-20T11:55:00Z",
+    first: "2026-12-01",
+    last: "2026-12-19",
     active: true,
     reports: 4,
     slot: 5000,

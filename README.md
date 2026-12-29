@@ -168,7 +168,7 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 | Answers written on other machines | `neuron-node write` lets another machine write answers for a node on its own cards. It checks every card when it starts and offers the ones that pass. The node lists the operators' keys that may, reads every answer again on its own cards before a block holds it, never records a wrong one, and gives a key no more work after three. The story's driver passes such a machine's calls on to its node | **Live** on the test network: the operator app for Windows, Mac and Linux is on the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest). Step 1 of [outside graphics cards](docs/outside-cards.md) | [apps/chain/](apps/chain/README.md#answers-written-on-other-machines), [the operator package](apps/chain/deploy/operator/README.md) |
 | Changing a running chain | A chain that is already running takes the model lane on from a set block, and new models after that, with its history kept. A model is announced with its hash, and every node checks the file before the block that puts it in the chain's state | **Live**: the live chain took the lane on at block 4,047,724 with its history kept, and Qwen3-4B joined it | [apps/chain/](apps/chain/README.md#adding-a-model) |
 | Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built | [apps/chain/sequencer](apps/chain/sequencer), [packages/model-client/pq.ts](packages/model-client/pq.ts) |
-| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched the chain's blocks | **Live** since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu | [apps/chain/](apps/chain/README.md#following-a-chain), [apps/api/operators/reports](apps/api/operators/reports), [apps/site/operators](apps/site/operators) |
+| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report once a day. A page lists each operator once the day of its first matching report is over, and shows days and no times | **Live** since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu | [apps/chain/](apps/chain/README.md#following-a-chain), [apps/api/operators/reports](apps/api/operators/reports), [apps/site/operators](apps/site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built, tested on a local validator | [neuron_bridge](programs/neuron_bridge/README.md), [packages/sdk/src/bridge.ts](packages/sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [packages/model/scorecard](packages/model/scorecard/README.md) |
 
@@ -234,17 +234,17 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
-| The site's pages, in a small fake browser | `tests/site/` | 308 | `npm run site:test` | Yes |
-| The site's pages in React | `apps/web/` | 596 | `npm run web:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 307 | `npm run site:test` | Yes |
+| The site's pages in React | `apps/web/` | 595 | `npm run web:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
-| The rollup's node | `apps/chain/node/` | 644 (1 only run when asked for) | `npm run chain:test` | Yes |
+| The rollup's node | `apps/chain/node/` | 659 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1619 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1613 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **4063** | | |
+| **All** | | **4070** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

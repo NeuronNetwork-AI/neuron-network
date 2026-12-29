@@ -52,7 +52,7 @@ async function served(t: TestContext, deps: Given = {}) {
   return { call, asked, costs, waiting };
 }
 
-const openReports = (file: string | null) => reportsFrom({ file, take: async (body: unknown) => ({ ok: true, got: body }), list: () => ({ list: [] }), pending: () => [{ key: "a" }] });
+const openReports = (file: string | null) => reportsFrom({ file: () => file, take: async (body: unknown) => ({ ok: true, got: body }), list: () => [{ key: "b" }], pending: () => [{ key: "a" }], info: () => ({ operators: 1, active: 0, reports: 4 }) });
 const lendingFrom = (part: object) => part as NonNullable<OperatorsParts["lending"]>;
 
 const WALLET = address();
@@ -148,7 +148,9 @@ test("the list holds the checkers, the writers and the machines joining", async 
   const { call } = await served(t, { reports: openReports(null) });
   const { status, body } = await call("GET", "/feed/operators/list");
   assert.equal(status, 200);
-  assert.deepEqual(body, { list: [], writers: [], pending: [{ key: "a" }] });
+  const { at, ...rest } = body;
+  assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000);
+  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b" }], writers: [], pending: [{ key: "a" }] });
 });
 
 test("a machine asks where it stands, and only a real address is answered", async (t) => {

@@ -6,7 +6,7 @@ import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import { LastAsked, Lending } from "../../index.ts";
-import type { ShownMachines } from "../../reconnecting.ts";
+import type { ShownWriter } from "../../reconnecting.ts";
 import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { address, CALLER, COLLECTING, dataDirWith, served } from "../../tests/fixtures/served.ts";
 import type { Given } from "../../tests/fixtures/served.ts";
@@ -31,7 +31,6 @@ const KEPT_BY_THE_NODE = {
   },
 };
 
-type ShownWriter = NonNullable<ShownMachines["writers"]>[number];
 type GateCall = Parameters<NonNullable<LendingParts["fetch"]>>;
 type Lent = Partial<LendingParts> & { ok?: boolean | undefined };
 type LendingServer = Given & { files?: Record<string, unknown>; ok?: boolean };
