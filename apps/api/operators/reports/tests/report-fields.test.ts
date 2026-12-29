@@ -30,3 +30,12 @@ for (const [what, changes] of DAMAGED) {
     assert.equal(read(changes), null);
   });
 }
+
+test("a message that says more than what is read from it is no report", () => {
+  const signed = `${HEADING}\n${JSON.stringify(BODY)}`;
+  const hiding = signed.replace("{", '{"software":"/Users/someone",');
+  assert.equal(JSON.parse(hiding.slice(HEADING.length)).software, "neuron-node 0.1.0");
+
+  assert.equal(parseReport(signed)?.slot, 1200);
+  assert.deepEqual([hiding, `${signed} `, signed.replace("{", "{ ")].map(parseReport), [null, null, null]);
+});

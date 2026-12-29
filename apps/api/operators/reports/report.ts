@@ -93,7 +93,9 @@ function isReport(r: unknown): r is Report {
 
 function parsed(text: string): unknown {
   try {
-    return JSON.parse(text);
+    const read: unknown = JSON.parse(text);
+    const saysMoreThanIsRead = JSON.stringify(read) !== text;
+    return saysMoreThanIsRead ? null : read;
   } catch {
     return null;
   }
