@@ -3,7 +3,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { Forwarders, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
+import { Forwarders, Purse, straightTo, trustingTheSite } from "../../../../packages/private-question/ask/index.ts";
 import { Refused } from "../../../../packages/private-question/post.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import type { PrivateDesk } from "../open.ts";
@@ -58,7 +58,7 @@ test("only what is about one question can be forwarded, because tokens are count
 
 test("the token goes along with the question", async (t) => {
   const { forwarders, url } = await forwarded(t);
-  const token = Buffer.from(await new Purse(straightTo(url)).take(signal)).toString("base64url");
+  const token = Buffer.from(await new Purse(straightTo(url), trustingTheSite).take(signal)).toString("base64url");
   const ask = (paid: string) => forwarders.forOneQuestion()({ name: "ask", body: {}, signal, token: paid });
 
   await assert.rejects(ask(token), { code: "body" });

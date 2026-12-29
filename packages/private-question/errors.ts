@@ -14,6 +14,7 @@ export type Refusal =
   | "bundle-full"
   | "not-a-receipt"
   | "not-tokens"
+  | "another-token-key"
   | "not-kept"
   | "wrong-passphrase"
   | "short-passphrase"
@@ -35,6 +36,7 @@ const MEANING: Record<Refusal, string> = {
   "bundle-full": "This bundle can't hold that many receipts.",
   "not-a-receipt": "This file isn't a receipt, or it was damaged.",
   "not-tokens": "These aren't tokens this site gives out.",
+  "another-token-key": "The site's key for tokens isn't the one shown to everybody, so it could use it to recognise you. Nothing was asked.",
   "not-kept": "This file isn't a kept conversation, or it was damaged.",
   "wrong-passphrase": "That passphrase doesn't open this file, or the file was damaged.",
   "short-passphrase": "A passphrase needs at least 12 characters.",

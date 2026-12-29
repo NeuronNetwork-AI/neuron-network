@@ -24,6 +24,11 @@ export function anAccount({ machine, key = new Uint8Array(1_216).fill(7), measur
 
 export const resealed = (account: Bytes): Bytes => joinBytes(account.slice(0, 8), createHash("sha256").update(account.slice(40)).digest(), account.slice(40));
 
+export function aTokenKey(key: Bytes, { from = NOW - 100, until = NOW + 100, ended = 0 } = {}): Bytes {
+  const kind = createHash("sha256").update("account:TokenKey").digest().subarray(0, 8);
+  return joinBytes(kind, key, littleEndian(from, 8), littleEndian(until, 8), Uint8Array.of(ended));
+}
+
 export type Accounts = Map<string, Bytes>;
 export const accountsFor = (count: number): Accounts => new Map(Array.from({ length: count }, (_, at) => [`address-${at}`, anAccount({ machine: at })]));
 
@@ -43,8 +48,9 @@ export class StandInService implements Service {
   readonly ask = async (method: string, params: readonly unknown[]): Promise<unknown> => {
     this.asked.push({ method, params });
     if (method === "getMultipleAccounts") return { value: (params[0] as string[]).map((address) => (this.given.has(address) ? shown(this.given.get(address) as Bytes) : null)) };
-    const { dataSlice } = params[1] as { dataSlice: Slice };
-    return [...this.listed].map(([pubkey, account]) => ({ pubkey, account: shown(account, dataSlice) }));
+    const { dataSlice, filters } = params[1] as { dataSlice?: Slice; filters: { memcmp: { bytes: string } }[] };
+    const ofThatKind = [...this.listed].filter(([, account]) => toBase64(account.slice(0, 8)) === filters[0]?.memcmp.bytes);
+    return ofThatKind.map(([pubkey, account]) => ({ pubkey, account: shown(account, dataSlice) }));
   };
 }
 

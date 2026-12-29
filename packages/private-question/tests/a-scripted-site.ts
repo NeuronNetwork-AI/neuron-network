@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import { found } from "../../../tests/shared/found.ts";
-import { askPrivately, Purse, straightTo } from "../ask/index.ts";
+import { askPrivately, Purse, straightTo, trustingTheSite } from "../ask/index.ts";
 import type { Step } from "../ask/index.ts";
 import { fromBase64, textBytes, toBase64 } from "../bytes.ts";
 import { AnswerStream, openQuestion, signAnswer } from "../index.ts";
@@ -115,7 +115,7 @@ export async function askAt(t: TestContext, plays: readonly Play[], { signal = n
   t.after(() => void server.close());
   const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const way = straightTo(site);
-  const purse = new Purse(way);
+  const purse = new Purse(way, trustingTheSite);
   const approved = machines.map(listed);
   return { posts, till, purse, way, approved, steps: askPrivately({ way, purse, question: aQuestion(), approved, signal }) };
 }

@@ -56,6 +56,29 @@ Nobody has settled how an entry is stored yet. This is the layout the code reads
 - **Machines that take no questions** (#113) need another kind of account, so no device ever sees them here.
 - The processor and card kinds go in once #112 and #113 say how. The device decides nothing by them.
 
+## The key that signs tokens
+
+[Tokens](../tokens/README.md) hide who asks only if everybody's are signed with one key. `TokenKeys` reads that key from the same program:
+
+```ts
+await new TokenKeys(services, program).confirm(keyTheSiteShows, now); // throws unless it is the one for everybody
+```
+
+- Two services have to show it alike, as with the machines.
+- Two keys for the same time are both refused, because each could be meant for one person.
+- A key counts for five minutes before and after its time, because clocks differ.
+
+The layout it reads now, numbers little-endian. Only `token-key.ts`, `service.ts` and the test helper know it:
+
+| At | Bytes | What |
+|---|---|---|
+| 0 | 8 | The kind of account, as Anchor writes it for `TokenKey` |
+| 8 | 32 | The key |
+| 40 | 8 + 8 | When it starts and runs out, in seconds |
+| 56 | 1 | 0, or 1 once it was ended |
+
+The program has to accept one key for each period, and close old ones, so that the list stays short.
+
 ## What the research found, 2026-12-29
 
 - **Comparing copies from several places is the known way** to make sure everyone gets the same key. An IETF draft for [consistency mirrors](https://datatracker.ietf.org/doc/html/draft-ietf-privacypass-consistency-mirror-00) does it, and [another](https://datatracker.ietf.org/doc/html/draft-ietf-privacypass-key-consistency-00) explains the danger: a key shown to one person only singles them out.

@@ -7,9 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import type { TestContext } from "node:test";
-import { askPrivately, Forwarders, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
+import { askPrivately, Forwarders, Purse, straightTo, trustingTheSite } from "../../../../packages/private-question/ask/index.ts";
 import type { Answered, Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
+import type { Bytes } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
 import { PrivateLane } from "../../../../packages/lane-client/private/index.ts";
 import type { PrivateAnswer } from "../../../../packages/lane-client/private/index.ts";
@@ -23,7 +24,7 @@ import type { Turn } from "../../../../packages/private-question/machine-link/se
 import { checkShown, writeShown } from "../../../../packages/private-question/receipt/index.ts";
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
-import { anAccount, RULES, StandInService } from "../../../../packages/private-question/tests/a-registry.ts";
+import { anAccount, aTokenKey, RULES, StandInService } from "../../../../packages/private-question/tests/a-registry.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import { trialsFrom } from "../trials.ts";
 import { aForwarder } from "./a-forwarder.ts";
@@ -37,6 +38,7 @@ const PROGRAM = inModels("target/release/neuron-private-machine");
 const whyNot = (...files: string[]): string | false => ![PROGRAM, ...files].every((file) => existsSync(file)) && "build neuron-private-machine and convert the small models first";
 
 const DAY = 86_400;
+const SLOWEST_MS = 10_000;
 const NAMES_WITHOUT_A_MACHINE = 6;
 
 const entryOf = (machine: string, key: Entry["key"], model: string): Entry => {
@@ -68,14 +70,21 @@ async function aRunningSite(t: TestContext, { model: options, asks, change = (kn
     leaving.abort();
     await Promise.all([...links, ...programs.map((program) => program.leave())]);
   });
-  const purse = new Purse(straightTo(url));
+  const purse = new Purse(straightTo(url), trustingTheSite);
   const forwarder = await aForwarder(t, url);
   const forwarders = new Forwarders(url, [forwarder.url]);
   return { url, forwarders, purse, approved, signal: leaving.signal, model, tells, logged, failed, room: desk.room, passed: forwarder.passed };
 }
 
-async function aListService(t: TestContext, entries: readonly Entry[]): Promise<string> {
-  const accounts = new Map(entries.map(({ machine, key, from, until, models }, at) => [`address-${at}`, anAccount({ machine, key, from, until, models })]));
+async function keyShownBy(site: string): Promise<Bytes> {
+  const { key } = (await straightTo(site)({ name: "till", body: {}, signal: AbortSignal.timeout(SLOWEST_MS) })) as { key: string };
+  return fromBase64(key);
+}
+
+async function aListService(t: TestContext, entries: readonly Entry[], tokenKey: Bytes): Promise<string> {
+  const machines = entries.map(({ machine, key, from, until, models }, at): [string, Bytes] => [`address-${at}`, anAccount({ machine, key, from, until, models })]);
+  const now = Math.floor(Date.now() / 1000);
+  const accounts = new Map([...machines, ["token-key", aTokenKey(tokenKey, { from: now - DAY, until: now + DAY })]]);
   const service = new StandInService("", accounts);
   const server = http.createServer(async (req, res) => {
     const { method, params } = JSON.parse(Buffer.concat(await req.toArray()).toString("utf8"));
@@ -152,7 +161,7 @@ describe("two real machines", { concurrency: true }, () => {
   test("an app asks three questions in one private conversation through the kit, and the last answer knows what the opening one said", { skip: whyNot(CHAT_MODEL, CHAT_FOLDER), timeout: 240_000 }, async (t) => {
     const { url, approved, model, logged } = await aRunningSite(t, CHAT);
     const forwarders = await Promise.all([1, 2].map(async () => aForwarder(t, url)));
-    const solana = await Promise.all([1, 2].map(async () => aListService(t, approved)));
+    const solana = await Promise.all([1, 2].map(async () => aListService(t, approved, await keyShownBy(url))));
     const lane = new PrivateLane({ site: url, forwarders: forwarders.map((one) => one.url), solana, program: "list", rules: { ...RULES, models: new Set([model]) } });
     const conversation = await lane.open(model, { sampling: GREEDY, maxNew: 24 });
     const answers: PrivateAnswer[] = [];
