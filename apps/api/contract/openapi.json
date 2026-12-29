@@ -13422,7 +13422,7 @@
                       "enum": [
                         "not-listed",
                         "not-signed",
-                        "needs-a-test",
+                        "failed",
                         "resting"
                       ],
                       "description": "What went wrong, for the page"

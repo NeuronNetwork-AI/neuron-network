@@ -1,15 +1,12 @@
 import { toBase64 } from "../../../packages/private-question/relay/index.ts";
 import type { Order, PrivateRelay, WrongMark } from "../../../packages/private-question/relay/index.ts";
 import type { Boxes } from "./boxes.ts";
-import type { Machines } from "./machines.ts";
-import type { Owed, What } from "./owed.ts";
-import type { ToMachine } from "./schemas.ts";
+import type { Machines, Resting } from "./machines.ts";
+import type { Due } from "./due.ts";
+import type { Post } from "./post.ts";
+import type { Tester } from "./tester.ts";
 
-const TO_START_MS = 30_000;
-const TO_SIGN_MS = 10_000;
-const START: What = { tell: "start" };
-
-export type Carried = { readonly relay: PrivateRelay; readonly boxes: Boxes; readonly machines: Machines; readonly owed: Owed; readonly onWrong: (mark: WrongMark) => void };
+export type Carried = { readonly relay: PrivateRelay; readonly boxes: Boxes; readonly machines: Machines; readonly post: Post; readonly due: Due; readonly tester: Tester; readonly onWrong: (mark: WrongMark) => void };
 type Delivery = Extract<Order, { do: "deliver" }>;
 
 export class Courier {
@@ -26,25 +23,33 @@ export class Courier {
   }
 
   free(machine: string): void {
-    const { machines, relay } = this.#carried;
-    if (machines.of(machine)) this.follow(relay.ready(machine));
+    const { machines, relay, due, tester } = this.#carried;
+    if (!machines.of(machine)) return;
+    if (due.isDue(machine, Date.now())) return tester.begin(machine);
+    this.follow(relay.ready(machine));
   }
 
   leave(machine: string): void {
-    const { machines, relay } = this.#carried;
+    const { machines, relay, tester } = this.#carried;
+    tester.drop(machine);
     machines.leave(machine);
     this.follow(relay.gone(machine));
   }
 
+  putOut(machine: string, why: Resting): void {
+    this.#carried.machines.rest(machine, why, Date.now());
+    this.leave(machine);
+  }
+
   #carryOut(order: Order): void {
-    const { boxes, machines, onWrong } = this.#carried;
+    const { boxes, post, due, onWrong } = this.#carried;
     switch (order.do) {
       case "answer":
         return this.#handOut(order);
       case "sign":
-        return this.#send(order.machines, { ...order, machines: [...order.machines] }, { tell: "signature", attempt: order.attempt });
+        return post.send(order.machines, { ...order, machines: [...order.machines] }, { tell: "signature", attempt: order.attempt });
       case "stop":
-        return this.#stop(order);
+        return post.stop(order.machines, order.question);
       case "deliver":
         return this.#deliver(order);
       case "check-again":
@@ -57,7 +62,7 @@ export class Courier {
         return this.#dropLate(order);
       case "retest":
         for (const machine of order.machines) {
-          machines.keepOut(machine);
+          due.doubted(machine);
           this.leave(machine);
         }
         return;
@@ -68,24 +73,7 @@ export class Courier {
 
   #handOut({ question, machines }: Extract<Order, { do: "answer" }>): void {
     const locked = this.#carried.boxes.about(question)?.locked;
-    if (locked) this.#send(machines, { do: "answer", question, locked }, START);
-  }
-
-  #send(to: readonly string[], order: ToMachine, what: What): void {
-    const { machines, owed } = this.#carried;
-    const by = Date.now() + (what.tell === "start" ? TO_START_MS : TO_SIGN_MS);
-    for (const machine of to) {
-      owed.expect({ machine, question: order.question }, what, by);
-      machines.of(machine)?.order(order);
-    }
-  }
-
-  #stop({ question, machines: writing }: Extract<Order, { do: "stop" }>): void {
-    const { machines, owed } = this.#carried;
-    for (const machine of writing) {
-      owed.settle({ machine, question });
-      machines.of(machine)?.order({ do: "stop", question });
-    }
+    if (locked) this.#carried.post.send(machines, { do: "answer", question, locked }, { tell: "start" });
   }
 
   #deliver({ question, agreed, at }: Delivery): void {
@@ -94,10 +82,9 @@ export class Courier {
   }
 
   #dropLate({ question, machine }: Extract<Order, { do: "mark-late" }>): void {
-    const { boxes, machines, owed } = this.#carried;
-    owed.settle({ machine, question });
+    const { boxes, post } = this.#carried;
+    post.forget({ machine, question });
     boxes.tell(question, { tell: "left", machine });
-    machines.rest(machine, Date.now());
-    this.leave(machine);
+    this.putOut(machine, "resting");
   }
 }

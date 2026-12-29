@@ -4,9 +4,12 @@ import { PrivateRefusal } from "./refusals.ts";
 import { Session } from "./session.ts";
 
 const CLOCKS_APART_SECONDS = 60;
-const REST_MS = 60_000;
+const REST_MS = { resting: 60_000, failed: 3_600_000 } as const;
 const SILENCE_MS = 60_000;
 const SECOND_MS = 1000;
+
+export type Resting = keyof typeof REST_MS;
+type Rest = { readonly why: Resting; readonly until: number };
 
 export class Machines {
   readonly #listed: ReadonlySet<string>;
@@ -14,8 +17,7 @@ export class Machines {
   readonly #byMachine = new Map<string, Session>();
   readonly #byPass = new Map<string, Session>();
   readonly #lastJoin = new Map<string, number>();
-  readonly #restUntil = new Map<string, number>();
-  readonly #needTest = new Set<string>();
+  readonly #resting = new Map<string, Rest>();
 
   constructor({ listed, site }: { listed: readonly string[]; site: string }) {
     this.#listed = new Set(listed);
@@ -38,8 +40,8 @@ export class Machines {
     const isGenuine = isOnTime && isLater && isJoinSigned(this.#site, join);
     if (!isGenuine) throw new PrivateRefusal("not-signed");
     this.#lastJoin.set(machine, at);
-    if (this.#needTest.has(machine)) throw new PrivateRefusal("needs-a-test");
-    if (now < (this.#restUntil.get(machine) ?? 0)) throw new PrivateRefusal("resting");
+    const rest = this.#resting.get(machine);
+    if (rest && now < rest.until) throw new PrivateRefusal(rest.why);
   }
 
   open(machine: string, now: number): Session {
@@ -67,14 +69,8 @@ export class Machines {
     session.close();
   }
 
-  rest(machine: string, now: number): void {
-    this.leave(machine);
-    this.#restUntil.set(machine, now + REST_MS);
-  }
-
-  keepOut(machine: string): void {
-    this.leave(machine);
-    this.#needTest.add(machine);
+  rest(machine: string, why: Resting, now: number): void {
+    this.#resting.set(machine, { why, until: now + REST_MS[why] });
   }
 
   silent(now: number): string[] {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evidenceOf } from "../marks.ts";
-import { aLockedQuestion, answer, ARoom, askersKey, LISTED, NONCE, PIECE, until } from "./a-room.ts";
+import { aLockedQuestion, askersKey, LISTED, NONCE, PIECE } from "./a-listed-machine.ts";
+import { ARoom } from "./a-room.ts";
+import { answer, until } from "./a-stand-in.ts";
 
 const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();

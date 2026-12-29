@@ -7,6 +7,8 @@ import { askPrivately, Forwarders, Purse, straightTo } from "../../../../package
 import type { Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
+import { askProgram } from "../../../../packages/private-question/known/ask-program.ts";
+import type { Failure, KnownQuestion } from "../../../../packages/private-question/known/index.ts";
 import { MachineLink } from "../../../../packages/private-question/machine-link/link.ts";
 import { MachineProgram } from "../../../../packages/private-question/machine-link/program.ts";
 import type { News } from "../../../../packages/private-question/machine-link/program.ts";
@@ -17,7 +19,9 @@ import type { Entry } from "../../../../packages/private-question/registry/index
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import { aForwarder } from "./a-forwarder.ts";
-import { aDesk, SITE } from "./a-room.ts";
+import { SITE } from "./a-listed-machine.ts";
+import { aDesk } from "./a-room.ts";
+import { trialsFrom } from "../trials.ts";
 import { aSite } from "./a-site.ts";
 
 const inModels = (file: string): string => path.join(import.meta.dirname, "../../../../packages/model", file);
@@ -37,13 +41,18 @@ const entryOf = (machine: string, key: Entry["key"], model: string): Entry => {
   return { machine, key, measurement: "", from: now - DAY, until: now + DAY, provider: 1, dataCenter: 1, hasEnded: false, models: [model] };
 };
 
-async function aRunningSite(t: TestContext) {
+const spoiled = ({ question, answer }: KnownQuestion): KnownQuestion => ({ question, answer: { ...answer, work: new Uint8Array(32) } });
+
+async function aRunningSite(t: TestContext, change = (known: KnownQuestion) => known) {
   const programs = await Promise.all([1, 2].map(() => MachineProgram.start(PROGRAM, [MODEL])));
   const model = found(programs[0]).listed.model;
   const others = (await makeMachines(NAMES_WITHOUT_A_MACHINE)).map(({ key }, at) => entryOf(String(at).repeat(64), key, model));
   const approved = [...programs.map(({ listed }) => entryOf(listed.machine, fromBase64(listed.lockKey), model)), ...others];
   const leaving = new AbortController();
-  const desk = await aDesk({ listed: approved.map(({ machine }) => machine) });
+  const known = change(await askProgram(found(programs[0]), aQuestion({ model, conversation: { kind: "tokens", tokens: [1, 2, 3] }, longestAnswer: 5 })));
+  const failed: Failure[] = [];
+  const startTrial = trialsFrom({ machines: approved.map(({ machine, key }) => ({ id: machine, key, model })), known: new Map([[model, [known]]]) });
+  const desk = await aDesk({ listed: approved.map(({ machine }) => machine), startTrial, onFailed: (proof) => failed.push(proof) });
   const tells: News[] = [];
   const { url, logged } = await aSite(t, { desk, allowed: () => true });
   const links = programs.map((program) => {
@@ -64,7 +73,7 @@ async function aRunningSite(t: TestContext) {
     for await (const step of askPrivately({ way: forwarders.forOneQuestion(), purse, question, approved, signal: leaving.signal })) steps.push(step);
     return steps;
   };
-  return { ask, model, tells, logged, passed: forwarder.passed };
+  return { ask, model, tells, logged, failed, room: desk.room, passed: forwarder.passed };
 }
 
 test("a device gets a proven answer from two real machines through a forwarder and the site, in locked pieces of one size", { skip, timeout: 90_000 }, async (t) => {
@@ -85,4 +94,13 @@ test("a device gets a proven answer from two real machines through a forwarder a
   assert.deepEqual(refused.filter(({ step }) => step !== "waiting"), [{ step: "no-answer", why: "unreadable" }]);
   assert.deepEqual([...new Set(passed.map(({ sent }) => sent.length))].sort((one, other) => one - other), [2_167, 66_679]);
   assert.deepEqual(logged, []);
+});
+
+test("two real machines whose answers aren't the known one get no question, and their signatures are the proof", { skip, timeout: 60_000 }, async (t) => {
+  const { failed, room, tells } = await aRunningSite(t, spoiled);
+  while (failed.length < 2) await new Promise((done) => setTimeout(done, 100));
+
+  assert.equal(room.machines, 0);
+  assert.equal(new Set(failed.map(({ machine }) => machine)).size, 2);
+  assert.equal(tells.filter(({ tell }) => tell === "signed").length, 2);
 });

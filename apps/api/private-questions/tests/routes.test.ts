@@ -4,7 +4,8 @@ import type { TestContext } from "node:test";
 import { fromBase64, toBase64 } from "../../../../packages/private-question/relay/index.ts";
 import { blindTokens, finishTokens } from "../../../../packages/private-question/tokens/index.ts";
 import type { PrivateDesk } from "../open.ts";
-import { aDesk, aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS } from "./a-room.ts";
+import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS } from "./a-listed-machine.ts";
+import { aDesk } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
 const KEY = askersKey("k");
@@ -34,6 +35,15 @@ async function served(t: TestContext, { desk, allowed }: Given = {}) {
   return { post, buy, costs, logged };
 }
 
+type Post = Awaited<ReturnType<typeof served>>["post"];
+
+async function joinAndPassTest(post: Post, machine: string) {
+  const { pass } = (await post("machine/join", joinBody(machine))).body;
+  const { question } = (await post("machine/turn", { pass, turn: 1, tells: [] })).body["orders"][0];
+  await post("machine/turn", { pass, turn: 2, tells: [{ tell: "started", question, nonce: NONCE }, { tell: "piece", question, piece: PIECE }, { tell: "written", question }] });
+  return { pass, next: post("machine/turn", { pass, turn: 3, tells: [{ tell: "signed", question, attempt: 0, statement: { question: NONCE, answer: NONCE, rest: NONCE }, signature: `${"A".repeat(86)}==` }] }) };
+}
+
 const joinBody = (machine: string) => ({ ...joinFor(machine), signature: Buffer.from(joinFor(machine).signature).toString("base64") });
 
 test("every address is closed where no machines are listed", async (t) => {
@@ -47,11 +57,11 @@ test("every address is closed where no machines are listed", async (t) => {
 test("a question goes to a machine as it was locked, and its asker reads what the machine sends", async (t) => {
   const { post, buy, costs, logged } = await served(t);
   const [token] = await buy();
-  const passes = await Promise.all(LISTED.slice(0, 2).map(async (machine) => (await post("machine/join", joinBody(machine))).body["pass"]));
+  const machines = await Promise.all(LISTED.slice(0, 2).map((machine) => joinAndPassTest(post, machine)));
   const asked = await post("ask", { key: KEY, locked: LOCKED }, token);
-  const [turn] = await Promise.all(passes.map((pass: string) => post("machine/turn", { pass, turn: 1, tells: [] })));
+  const [turn] = await Promise.all(machines.map(({ next }) => next));
   const question: string = turn?.body["orders"][0].question;
-  await post("machine/turn", { pass: passes[0], turn: 2, tells: [{ tell: "started", question, nonce: NONCE }, { tell: "piece", question, piece: PIECE }] });
+  await post("machine/turn", { pass: machines[0]?.pass, turn: 4, tells: [{ tell: "started", question, nonce: NONCE }, { tell: "piece", question, piece: PIECE }] });
   const read = await post("read", { key: KEY, from: 1 });
 
   assert.deepEqual(asked, { status: 200, body: { kept: true } });
