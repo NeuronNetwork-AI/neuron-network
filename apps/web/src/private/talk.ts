@@ -25,11 +25,10 @@ const approvedAround = (now: number) => ({
 });
 
 export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
-  const [{ forgetQuestion, PrivateConversation, Purse, straightTo }, { fromBase64 }] =
-    await Promise.all([
-      import("../../../../packages/private-question/ask/index.ts"),
-      import("../../../../packages/private-question/bytes.ts"),
-    ]);
+  const [asking, { fromBase64 }] = await Promise.all([
+    import("../../../../packages/private-question/ask/index.ts"),
+    import("../../../../packages/private-question/bytes.ts"),
+  ]);
   const approvedNow = async () =>
     machines.map(({ machine, lockKey }) => ({
       ...approvedAround(Math.floor(Date.now() / 1000)),
@@ -37,10 +36,10 @@ export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
       key: fromBase64(lockKey),
       models: [model],
     }));
-  const way = straightTo(site);
-  const conversation = new PrivateConversation({
+  const way = asking.straightTo(site);
+  const conversation = new asking.PrivateConversation({
     wayForOneQuestion: () => way,
-    purse: new Purse(way),
+    purse: new asking.Purse(way, asking.trustingTheSite),
     approvedNow,
     model,
     sampling: SAMPLING,
@@ -50,7 +49,7 @@ export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
   return {
     ask: (text, signal) => conversation.ask(text, signal),
     comeBack: (slip, signal) => conversation.comeBack(slip, signal),
-    forget: (slip) => forgetQuestion(way, slip),
+    forget: (slip) => asking.forgetQuestion(way, slip),
     end: () => conversation.end(),
   };
 };

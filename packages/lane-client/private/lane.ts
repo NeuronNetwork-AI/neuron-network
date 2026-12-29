@@ -1,5 +1,5 @@
 import { Forwarders, PrivateConversation, Purse, straightTo } from "../../private-question/ask/index.ts";
-import { approvedFor, Registry, serviceAt } from "../../private-question/registry/index.ts";
+import { approvedFor, Registry, serviceAt, TokenKeys } from "../../private-question/registry/index.ts";
 import type { Entry, Rules } from "../../private-question/registry/index.ts";
 import { LaneError } from "../errors.ts";
 import { PrivateLaneConversation } from "./conversation.ts";
@@ -21,9 +21,12 @@ function checkForwarders(site: string, forwarders: readonly string[]): void {
   if (hosts.has(hostOf(site))) throw new LaneError("refused", "The site can't be its own forwarder: it would see who asks.");
 }
 
-function registryFrom(solana: readonly string[], program: string): Registry {
+const nowSecs = (): number => Math.floor(Date.now() / SECOND_MS);
+
+function listsOn(solana: readonly string[], program: string): { registry: Registry; tokenKeys: TokenKeys } {
   try {
-    return new Registry(solana.map(serviceAt), program);
+    const services = solana.map(serviceAt);
+    return { registry: new Registry(services, program), tokenKeys: new TokenKeys(services, program) };
   } catch (thrown) {
     throw explainPrivate(thrown);
   }
@@ -37,10 +40,11 @@ export class PrivateLane {
 
   constructor({ site, forwarders, solana, program, rules }: PrivateLaneOptions) {
     checkForwarders(site, forwarders);
-    this.#registry = registryFrom(solana, program);
+    const { registry, tokenKeys } = listsOn(solana, program);
+    this.#registry = registry;
     this.#rules = rules;
     this.#forwarders = new Forwarders(site, forwarders);
-    this.#purse = new Purse(straightTo(site));
+    this.#purse = new Purse(straightTo(site), (key) => tokenKeys.confirm(key, nowSecs()));
   }
 
   open(model: string, { system, sampling, maxNew = LONGEST_ANSWER }: PrivateConversationOptions = {}): Promise<PrivateLaneConversation> {
@@ -61,6 +65,6 @@ export class PrivateLane {
   }
 
   async #approvedFor(model: string): Promise<Entry[]> {
-    return approvedFor(model, await this.#registry.read(), this.#rules, Math.floor(Date.now() / SECOND_MS));
+    return approvedFor(model, await this.#registry.read(), this.#rules, nowSecs());
   }
 }

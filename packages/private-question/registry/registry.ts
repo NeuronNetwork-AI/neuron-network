@@ -7,6 +7,7 @@ import type { Entry } from "./entry.ts";
 import { coveredByDigest, readEntry } from "./entry.ts";
 import type { Listing, Service } from "./service.ts";
 import { listEntries, readAccounts } from "./service.ts";
+import { differentServices, whatCameBack } from "./several-services.ts";
 
 const MOST_IN_ONE_CALL = 100;
 
@@ -15,16 +16,13 @@ type Accounts = Map<string, Bytes>;
 const chunksOf = <Item>(items: readonly Item[], size: number): Item[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, at) => items.slice(at * size, (at + 1) * size));
 
-const whatCameBack = <Value>(settled: readonly PromiseSettledResult<Value>[]): Value[] => settled.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
-
 export class Registry {
   readonly #services: readonly Service[];
   readonly #program: string;
   #byDigest: Accounts = new Map();
 
   constructor(services: readonly Service[], program: string) {
-    if (new Set(services.map(({ name }) => name)).size < 2) throw new PrivateQuestionError("too-few-services");
-    this.#services = services;
+    this.#services = differentServices(services);
     this.#program = program;
   }
 

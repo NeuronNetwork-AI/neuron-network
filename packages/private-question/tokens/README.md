@@ -9,14 +9,15 @@ What pays for a private question without saying who asked ([#132](https://github
 
 ## What can be counted on
 
-- **A token can't be matched to who got it.** That holds even for somebody who keeps everything the site ever saw. It takes one thing for granted: that everybody was shown the same key. See below.
+- **A token can't be matched to who got it.** That holds even for somebody who keeps everything the site ever saw. It takes one thing for granted: that everybody was shown the same key. See the next point.
+- **A key made for one person is refused.** A dishonest site could show somebody a key of their own, and then know their tokens. So before it asks for tokens, the device [compares the site's key](../registry/README.md#the-key-that-signs-tokens) with the one posted on Solana for everybody. With any other key it asks for nothing.
 - **A token is good once.** The same question sent again after a lost answer costs nothing more. A question the site had no room for doesn't use the token up.
 - **Everybody gets five,** so nobody stands out by how many they take.
 - **Nothing is written down.** The key and the numbers of spent tokens are in memory only. A key signs for a day, or for 500,000 tokens if that comes sooner, and its tokens are good until the next key is replaced too. After a restart, a device gets new ones by itself.
 
 ## What can't be, yet
 
-- **That everybody is shown the same key.** A dishonest site could show one person a key of their own, and then know their tokens. The key has to be read from Solana, as the ticket has it (#113), before tokens protect anybody from the site itself.
+- **That the key is posted.** The program that posts it doesn't exist yet (#113), so the check runs against stand-ins. The site's trial page has no list to read, takes the site's word for the key, and tells people not to type anything private.
 - **The time.** Somebody who gets tokens and asks a second later can be guessed at. A page should call `purse.fill()` when it opens, and not when the person asks.
 - **The address.** The site sees who gets tokens. It sees where a question comes from too, unless it goes through a [forwarder](../ways/README.md).
 

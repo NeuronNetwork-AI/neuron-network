@@ -4,6 +4,7 @@ import { fromBase64, toBase64 } from "../bytes.ts";
 import { DIGEST, KIND } from "./entry.ts";
 
 const DEADLINE_MS = 10_000;
+const TOKEN_KEY = Uint8Array.of(167, 168, 188, 126, 82, 171, 208, 146);
 
 export type Service = { readonly name: string; readonly ask: (method: string, params: readonly unknown[]) => Promise<unknown> };
 export type Listing = ReadonlyMap<string, string>;
@@ -31,11 +32,15 @@ export function serviceAt(url: string): Service {
   return { name: new URL(url).host, ask };
 }
 
-export async function listEntries({ ask }: Service, program: string): Promise<Listing> {
-  const filters = [{ memcmp: { offset: 0, bytes: toBase64(KIND), encoding: "base64" } }];
-  const found = await ask("getProgramAccounts", [program, { commitment: "finalized", encoding: "base64", dataSlice: DIGEST, filters }]);
+async function list({ ask }: Service, program: string, kind: Uint8Array, part: object): Promise<Listing> {
+  const filters = [{ memcmp: { offset: 0, bytes: toBase64(kind), encoding: "base64" } }];
+  const found = await ask("getProgramAccounts", [program, { commitment: "finalized", encoding: "base64", ...part, filters }]);
   return new Map(listed.parse(found).map(({ pubkey, account }) => [pubkey, account.data]));
 }
+
+export const listEntries = (service: Service, program: string): Promise<Listing> => list(service, program, KIND, { dataSlice: DIGEST });
+
+export const listTokenKeys = async (service: Service, program: string): Promise<ReadonlySet<string>> => new Set((await list(service, program, TOKEN_KEY, {})).values());
 
 export async function readAccounts({ ask }: Service, addresses: readonly string[]): Promise<(Bytes | null)[]> {
   const found = await ask("getMultipleAccounts", [addresses, { commitment: "finalized", encoding: "base64" }]);
