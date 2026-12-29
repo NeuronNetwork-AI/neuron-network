@@ -143,6 +143,27 @@ test("a restart in the middle of the day loses no report and shows none early", 
   assert.deepEqual(after.list().map(({ key }) => key), [known.key]);
 });
 
+test("a day that can't be closed is tried again, and until then the list and the log stay as they were", async (t) => {
+  const { reports, until, clock, byDay, today, said } = await keeping(t);
+  const known = machine();
+  await takes(reports, known.daily("2026-12-28"));
+  await until("2026-12-29T09:00");
+  await takes(reports, known.daily("2026-12-29"));
+  const before = isPublic(reports);
+  for (const file of [byDay, today]) fs.mkdirSync(`${file}.next`);
+
+  await until("2027-01-28T00:00");
+  const whileStuck = reports.list().map(({ last }) => last);
+  await assert.rejects(reports.take({ message: "", signature: "" }, "8.8.8.8"), { code: "report" });
+  for (const file of [byDay, today]) fs.rmdirSync(`${file}.next`);
+  clock.t += 60_000;
+
+  assert.deepEqual([before.list.map(({ last }) => last), whileStuck], [["2026-12-28"], ["2026-12-29"]]);
+  assert.deepEqual(linesOf(reports.file()).map(({ at: day }) => day), ["2026-12-29"]);
+  assert.equal(textOf(today), "");
+  assert.match(said[0] ?? "", /^operators' reports: the day before couldn't be closed \(EISDIR/);
+});
+
 test("a server that stopped halfway through publishing a day publishes the rest once", async (t) => {
   const { reports, until, byDay, today, reopened } = await keeping(t);
   await takes(reports, machine().daily("2026-12-28"), machine().daily("2026-12-28"));
