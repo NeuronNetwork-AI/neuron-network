@@ -109,7 +109,7 @@ test("what agreed in today's part of the older log waits for the day to end like
   await until("2026-12-29T00:00");
 
   assert.deepEqual(before, ["2026-12-27"]);
-  assert.deepEqual(linesOf(reports.file()).slice(1).map(({ at: day, key }) => [day, key]), [who.key, again.key].sort().map((key) => ["2026-12-28", key]));
+  assert.deepEqual(linesOf(reports.file()).slice(1).map(({ at: day, key }) => [day, key]), [who.key, again.key].sort((a, b) => a.localeCompare(b)).map((key) => ["2026-12-28", key]));
 });
 
 test("a start while the chain doesn't answer reads the older log all the same", async (t) => {
