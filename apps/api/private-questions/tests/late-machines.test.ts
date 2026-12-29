@@ -186,7 +186,7 @@ test("a machine that can't read a question its partner wrote is replaced, and ge
 
 test("somebody who locks junk over and over can't put a machine out, or keep it from the next real question", async (t) => {
   const here = new ARoom(t).join(2);
-  for (const letter of "abcdefghijkl") {
+  for (const letter of "abcdefghijlm") {
     const { fingerprint } = aLockedQuestion(letter);
     here.room.ask(askersKey(letter), aLockedQuestion(letter));
     for (const machine of await here.writersOf(fingerprint)) machine.say({ tell: "refused", question: fingerprint });
