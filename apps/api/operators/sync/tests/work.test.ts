@@ -175,7 +175,7 @@ test("an operator's machine writes the answer through the driver, and nobody els
 
     const call = (headers: Record<string, string>, body = "{}") => fetch(`${url}/sync/work/take`, { method: "POST", headers, body });
     const unsigned = Buffer.alloc(64).toString("base64");
-    assert.deepStrictEqual(await said(await call({ "x-neuron-key": address(), "x-neuron-signature": unsigned })), [403, "key"]);
+    assert.deepStrictEqual(await said(await call({ "x-neuron-key": address(), "x-neuron-signature": unsigned })), [403, "signature"]);
     assert.deepStrictEqual(await said(await call({})), [403, "key"]);
     assert.deepStrictEqual(await said(await call({ "x-neuron-key": key.publicKey.toBase58(), "x-neuron-signature": unsigned })), [403, "signature"]);
 
