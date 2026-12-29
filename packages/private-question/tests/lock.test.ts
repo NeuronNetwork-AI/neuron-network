@@ -152,7 +152,7 @@ test("a question is locked for 20 machines picked at random when more hold the m
   const names = locked.openings.map(({ machine }) => machine);
   assert.strictEqual(new Set(names).size, 20);
   assert.deepStrictEqual([...answerKeys.keys()], names);
-  const seen = new Set(Array.from({ length: 200 }, () => inRandomOrder(machines)).flatMap((group) => found(group[0]).id));
+  const seen = new Set(Array.from({ length: 1000 }, () => inRandomOrder(machines)).flatMap((group) => found(group[0]).id));
   assert.strictEqual(seen.size, 25);
 });
 
