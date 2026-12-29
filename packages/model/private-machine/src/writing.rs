@@ -38,7 +38,7 @@ impl GoesOn {
         }))
     }
 
-    pub fn into_next_pass(&self) -> bool {
+    pub fn begins_a_pass(&self) -> bool {
         let last_pass = &self.0.last_pass;
         *last_pass.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
         self.0.is_wanted.load(Ordering::Relaxed)
