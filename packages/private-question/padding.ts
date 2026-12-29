@@ -4,7 +4,10 @@ import { PrivateQuestionError } from "./errors.ts";
 const KIB = 1024;
 const LENGTH_BYTES = 4;
 
-const QUESTION_SIZES = [16 * KIB, 64 * KIB, 256 * KIB, 1024 * KIB] as const;
+const LARGEST = 1024 * KIB;
+const QUESTION_SIZES = [16 * KIB, 64 * KIB, 256 * KIB, LARGEST] as const;
+
+export const LONGEST_QUESTION = LARGEST - LENGTH_BYTES;
 
 export function padQuestion(content: Bytes): Bytes {
   const size = QUESTION_SIZES.find((candidate) => content.length + LENGTH_BYTES <= candidate);

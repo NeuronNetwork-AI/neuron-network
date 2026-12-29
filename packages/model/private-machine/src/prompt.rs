@@ -22,9 +22,12 @@ fn mark(tokenizer: &Bpe, text: &str) -> Result<u32, String> {
     }
 }
 
+fn starts_with_system(turns: &[Turn]) -> bool {
+    turns.first().is_some_and(|turn| turn.from == Role::System)
+}
+
 fn is_a_conversation(turns: &[Turn]) -> bool {
-    let has_system = turns.first().is_some_and(|turn| turn.from == Role::System);
-    let spoken = &turns[usize::from(has_system)..];
+    let spoken = &turns[usize::from(starts_with_system(turns))..];
     let expected = [Role::User, Role::Model].into_iter().cycle();
     let takes_turns = spoken
         .iter()
@@ -66,21 +69,37 @@ impl Chat {
         .concat()
     }
 
-    fn prompt(&self, turns: &[Turn]) -> Vec<u32> {
-        let mut tokens = self.first.clone();
-        tokens.extend(turns.iter().flat_map(|turn| self.turn(turn)));
-        tokens.push(self.starts);
-        tokens.extend(self.reply_starts());
+    fn prompt(&self, turns: &[Turn], most: usize) -> Vec<u32> {
+        let (system, spoken) = turns.split_at(usize::from(starts_with_system(turns)));
+        let written = |turns: &[Turn]| turns.iter().map(|turn| self.turn(turn)).collect::<Vec<_>>();
+        let before = [self.first.clone(), written(system).concat()].concat();
+        let after = [vec![self.starts], self.reply_starts()].concat();
+        let spoken = written(spoken);
+        let kept = latest_that_fit(&spoken, most.saturating_sub(before.len() + after.len()));
         self.tokenizer.forget();
-        tokens
+        [before, kept.concat(), after].concat()
     }
 }
 
-pub fn prompt_for(conversation: &Conversation, chat: Option<&Chat>) -> Option<Vec<u32>> {
+fn latest_that_fit(spoken: &[Vec<u32>], most: usize) -> &[Vec<u32>] {
+    let mut length: usize = spoken.iter().map(Vec::len).sum();
+    let mut kept = spoken;
+    while let ([question, answer, later @ ..], true) = (kept, length > most) {
+        length -= question.len() + answer.len();
+        kept = later;
+    }
+    kept
+}
+
+pub fn prompt_for(
+    conversation: &Conversation,
+    chat: Option<&Chat>,
+    most: usize,
+) -> Option<Vec<u32>> {
     match (conversation, chat) {
         (Conversation::Tokens { tokens }, _) => Some(tokens.clone()),
         (Conversation::Text { turns }, Some(chat)) if is_a_conversation(turns) => {
-            Some(chat.prompt(turns))
+            Some(chat.prompt(turns, most))
         }
         (Conversation::Text { .. }, _) => None,
     }
