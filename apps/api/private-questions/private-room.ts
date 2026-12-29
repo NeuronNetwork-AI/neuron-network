@@ -1,40 +1,61 @@
-import { randomBytes } from "node:crypto";
 import { fromBase64, PrivateRelay } from "../../../packages/private-question/relay/index.ts";
 import type { Join, LockedQuestion, WrongMark } from "../../../packages/private-question/relay/index.ts";
+import type { Failure } from "../../../packages/private-question/known/index.ts";
 import { AnswerBox } from "./answer-box.ts";
 import type { Reading } from "./answer-box.ts";
+import { Asked } from "./asked.ts";
 import { Boxes } from "./boxes.ts";
 import { Courier } from "./courier.ts";
+import { Due } from "./due.ts";
+import type { Hearing } from "./hearing.ts";
 import { Machines } from "./machines.ts";
+import { newName } from "./new-name.ts";
 import { Owed } from "./owed.ts";
+import type { Debt } from "./owed.ts";
+import { Post } from "./post.ts";
 import { PrivateRefusal } from "./refusals.ts";
 import type { FromMachine, ToMachine } from "./schemas.ts";
+import { Tester } from "./tester.ts";
+import type { StartTrial } from "./tester.ts";
 
-const LARGEST_ANSWER = 16 * 1024 * 1024;
 const LONGEST_HOLD_MS = 20_000;
 const BETWEEN_PIECES_MS = 10_000;
-const SECOND_MS = 1000;
-const NAME_BYTES = 32;
 
-export type PrivateRoomParts = { readonly listed: readonly string[]; readonly site: string; readonly mostBytes: number; readonly onWrong: (mark: WrongMark) => void };
+export type PrivateRoomParts = {
+  readonly listed: readonly string[];
+  readonly site: string;
+  readonly mostBytes: number;
+  readonly startTrial: StartTrial;
+  readonly onWrong: (mark: WrongMark) => void;
+  readonly onFailed: (proof: Failure) => void;
+};
 export type Turn = { readonly pass: string; readonly turn: number; readonly tells: readonly FromMachine[] };
 type Signing = Extract<FromMachine, { tell: "signed" }>;
 
-const PIECE = { tell: "piece" } as const;
-const newName = (): string => randomBytes(NAME_BYTES).toString("base64");
+const signedBy = (machine: string, { statement: { question, answer, rest }, signature }: Signing) => ({
+  machine,
+  statement: { question: fromBase64(question), answer: fromBase64(answer), rest: fromBase64(rest) },
+  signature: fromBase64(signature),
+});
 
 export class PrivateRoom {
   readonly #relay: PrivateRelay;
   readonly #boxes: Boxes;
   readonly #owed = new Owed();
+  readonly #due = new Due();
   readonly #machines: Machines;
   readonly #courier: Courier;
+  readonly #asked: Asked;
+  readonly #tester: Tester;
 
-  constructor({ listed, site, mostBytes, onWrong }: PrivateRoomParts) {
-    this.#relay = new PrivateRelay(mostBytes);
-    this.#boxes = new Boxes(mostBytes);
-    this.#machines = new Machines({ listed, site });
-    this.#courier = new Courier({ relay: this.#relay, boxes: this.#boxes, machines: this.#machines, owed: this.#owed, onWrong });
+  constructor({ listed, site, mostBytes, startTrial, onWrong, onFailed }: PrivateRoomParts) {
+    const [relay, boxes, owed, due] = [new PrivateRelay(mostBytes), new Boxes(mostBytes), this.#owed, this.#due];
+    const machines = new Machines({ listed, site });
+    const post = new Post(machines, owed);
+    this.#tester = new Tester({ start: startTrial, due, post, machines, onFailed, free: (machine) => this.#courier.free(machine), putOut: (machine, why) => this.#courier.putOut(machine, why) });
+    this.#courier = new Courier({ relay, boxes, machines, post, due, tester: this.#tester, onWrong });
+    this.#asked = new Asked({ relay, boxes, owed, due, courier: this.#courier });
+    [this.#relay, this.#boxes, this.#machines] = [relay, boxes, machines];
   }
 
   get machines(): number {
@@ -75,6 +96,7 @@ export class PrivateRoom {
     this.#machines.check(join, now);
     this.#courier.leave(join.machine);
     const { pass } = this.#machines.open(join.machine, now);
+    this.#due.joined(join.machine);
     this.#courier.free(join.machine);
     return pass;
   }
@@ -90,47 +112,29 @@ export class PrivateRoom {
 
   sweep(): void {
     const now = Date.now();
-    for (const { machine, question } of this.#owed.overdue(now)) this.#late(machine, question);
+    for (const debt of this.#owed.overdue(now)) this.#hearing(debt).late(debt);
     for (const machine of this.#machines.silent(now)) this.#courier.leave(machine);
     for (const box of this.#boxes.outOfTime(now)) this.#drop(box);
   }
 
+  #hearing(debt: Debt): Hearing {
+    return this.#tester.isAbout(debt) ? this.#tester : this.#asked;
+  }
+
   async #hear(machine: string, tell: FromMachine): Promise<void> {
-    const { question } = tell;
-    const owed = this.#owed.whatOwes({ machine, question });
+    const debt = { machine, question: tell.question };
+    const owed = this.#owed.whatOwes(debt);
     if (owed === null) return;
-    const owes = owed.tell;
-    if (tell.tell === "started" && owes === "start") return this.#pass(machine, question, { tell: "started", machine, nonce: tell.nonce });
-    if (tell.tell === "piece" && owes === "piece") return this.#pass(machine, question, { tell: "piece", machine, piece: tell.piece });
-    if (tell.tell === "written" && owes === "piece") return this.#ended(machine, question, "written");
-    if (tell.tell === "refused" && owes !== "signature") return this.#ended(machine, question, "refused");
-    if (tell.tell === "signed" && owed.tell === "signature") return this.#signed(machine, tell, owed.attempt);
-    this.#late(machine, question);
-  }
-
-  #pass(machine: string, question: string, told: Parameters<Boxes["tell"]>[1]): void {
-    const written = this.#boxes.about(question)?.bytesFrom(machine) ?? 0;
-    if (written > LARGEST_ANSWER) return this.#late(machine, question);
-    this.#owed.expect({ machine, question }, PIECE, Date.now() + BETWEEN_PIECES_MS);
-    this.#boxes.tell(question, told);
-  }
-
-  #ended(machine: string, question: string, how: "written" | "refused"): void {
-    this.#owed.settle({ machine, question });
-    this.#courier.follow(this.#relay[how](question, machine, Math.floor(Date.now() / SECOND_MS)));
-    this.#courier.free(machine);
-  }
-
-  async #signed(machine: string, { question, attempt, statement, signature }: Signing, awaited: number): Promise<void> {
-    if (attempt !== awaited) return;
-    this.#owed.settle({ machine, question });
-    const words = { question: fromBase64(statement.question), answer: fromBase64(statement.answer), rest: fromBase64(statement.rest) };
-    this.#courier.follow(await this.#relay.signed({ question, attempt, signed: { machine, statement: words, signature: fromBase64(signature) } }));
-  }
-
-  #late(machine: string, question: string): void {
-    this.#owed.settle({ machine, question });
-    this.#courier.follow(this.#relay.late(question, machine));
+    const hearing = this.#hearing(debt);
+    const isWriting = (tell.tell === "started" && owed.tell === "start") || (tell.tell === "piece" && owed.tell === "piece");
+    if (isWriting) {
+      this.#owed.expect(debt, { tell: "piece" }, Date.now() + BETWEEN_PIECES_MS);
+      return hearing.wrote(debt, tell);
+    }
+    if (tell.tell === "written" && owed.tell === "piece") return hearing.ended(debt, "written");
+    if (tell.tell === "refused" && owed.tell !== "signature") return hearing.ended(debt, "refused");
+    if (tell.tell !== "signed" || owed.tell !== "signature") return hearing.late(debt);
+    if (tell.attempt === owed.attempt) await hearing.signed(debt, tell.attempt, signedBy(machine, tell));
   }
 
   #boxOf(key: string): AnswerBox {

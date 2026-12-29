@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aLockedQuestion, answer, ARoom, askersKey, LISTED } from "./a-room.ts";
+import { aLockedQuestion, askersKey, LISTED } from "./a-listed-machine.ts";
+import { ARoom } from "./a-room.ts";
+import { answer } from "./a-stand-in.ts";
 
 const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
@@ -51,7 +53,7 @@ test("an answer is kept for an hour after it ended", async (t) => {
 });
 
 test("a full server lets go of finished answers first, and refuses a question when none is left", async (t) => {
-  const here = new ARoom(t, 1_500).join(4);
+  const here = new ARoom(t, { mostBytes: 1_500 }).join(4);
   here.room.ask(KEY, QUESTION);
   await answer(await here.writersOf(QUESTION.fingerprint), QUESTION.fingerprint, ["a", "a"]);
   await here.whole(KEY);

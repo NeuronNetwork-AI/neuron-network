@@ -7,7 +7,8 @@ import { Forwarders, Purse, straightTo } from "../../../../packages/private-ques
 import { found } from "../../../../tests/shared/found.ts";
 import type { PrivateDesk } from "../open.ts";
 import { aForwarder } from "./a-forwarder.ts";
-import { aDesk, askersKey } from "./a-room.ts";
+import { askersKey } from "./a-listed-machine.ts";
+import { aDesk } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
 const DAY_MS = 86_400_000;

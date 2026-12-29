@@ -1,4 +1,3 @@
-import { Refused } from "../post.ts";
 import { rest } from "../rest.ts";
 import type { MachineProgram, News, Work } from "./program.ts";
 import type { Server } from "./server.ts";
@@ -7,7 +6,6 @@ const TURN_EVERY_MS = 1000;
 const JOIN_AGAIN_MS = 10_000;
 const MOST_TELLS = 64;
 const SECOND_MS = 1000;
-const FOR_GOOD = "needs-a-test";
 
 type Linked = { readonly program: Pick<MachineProgram, "listed" | "listen" | "join" | "send">; readonly server: Pick<Server, "site" | "join" | "turn">; readonly signal: AbortSignal; readonly say: (line: string) => void };
 
@@ -28,7 +26,6 @@ export class MachineLink {
         await this.#takeTurns();
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof Refused && error.code === FOR_GOOD) throw error;
         say(`joining again: ${error instanceof Error ? error.message : error}`);
         await rest(JOIN_AGAIN_MS, signal);
       }

@@ -335,11 +335,11 @@ The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new o
 
 Not for real people yet: [what has to be done first](../../../packages/private-question/README.md#what-was-decided-2026-12-29). To try it on a copy of the server that nobody else uses:
 
-1. Start eight machines or more ([how](../private-questions/README.md#run-a-machine)). Each prints its key, and tries again every 10 seconds until it is listed.
-2. Set `PRIVATE_MACHINES` to the keys, with commas between them, and `SITE_URL` to the address the machines join. A key lasts as long as its machine runs, so keep the machines on.
+1. Start eight machines or more ([how](../private-questions/README.md#run-a-machine)). Each prints one line, and tries again every 10 seconds until it is listed.
+2. Put the lines in `machines.jsonl` and some questions with known answers in `known-questions.jsonl`, both in one folder on the service's disk ([what goes in them](../private-questions/README.md#open-it)). Set `PRIVATE_QUESTIONS` to that folder, and `SITE_URL` to the address the machines join. A key lasts as long as its machine runs, so keep the machines on.
 3. `privateMachines` in `/feed/health` counts the ones that are here.
 
-To close it again, unset `PRIVATE_MACHINES`. Questions that are waiting are forgotten.
+To close it again, unset `PRIVATE_QUESTIONS`. Questions that are waiting are forgotten.
 
 ### Post-quantum keys
 

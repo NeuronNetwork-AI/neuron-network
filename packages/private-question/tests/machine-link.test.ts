@@ -14,7 +14,7 @@ const refusal = (error: string) => new Refused(error, error);
 
 function linked(t: TestContext, replies: (Orders | Error)[]) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
-  const [turns, joins, sent]: [Turn[], unknown[], Work[]] = [[], [], []];
+  const [turns, joins, sent, said]: [Turn[], unknown[], Work[], string[]] = [[], [], [], []];
   const leaving = new AbortController();
   let tell: (news: News) => void = () => undefined;
   const program = {
@@ -33,14 +33,14 @@ function linked(t: TestContext, replies: (Orders | Error)[]) {
       return reply;
     },
   };
-  const running = new MachineLink({ program, server, signal: leaving.signal, say: () => undefined }).run();
+  const running = new MachineLink({ program, server, signal: leaving.signal, say: (line) => void said.push(line) }).run();
   t.after(() => leaving.abort());
   const pass = async (seconds: number) => {
     await new Promise(setImmediate);
     t.mock.timers.tick(seconds * 1000);
     await new Promise(setImmediate);
   };
-  return { turns, joins, sent, running, leaving, pass, tell: (news: News) => tell(news) };
+  return { turns, joins, sent, said, running, leaving, pass, tell: (news: News) => tell(news) };
 }
 
 test("a machine joins with its signature, then takes a turn each second with what it did since the last", async (t) => {
@@ -89,10 +89,14 @@ test("an answer that is written isn't stopped when the machine joins again", asy
   assert.deepEqual(sent, [answer]);
 });
 
-test("a machine the site won't have gives up, and says why", async (t) => {
-  const { running } = linked(t, [refusal("needs-a-test")]);
+test("a machine the site won't have for now says why, and asks again every ten seconds", async (t) => {
+  const { joins, said, pass } = linked(t, [refusal("needs-a-test"), refusal("needs-a-test")]);
+  await pass(0);
+  await pass(10);
+  await pass(10);
 
-  await assert.rejects(running, { code: "needs-a-test" });
+  assert.equal(joins.length, 3);
+  assert.deepEqual(said.filter((line) => line.startsWith("joining again")), ["joining again: needs-a-test", "joining again: needs-a-test"]);
 });
 
 test("a machine that is told to leave takes no more turns", async (t) => {

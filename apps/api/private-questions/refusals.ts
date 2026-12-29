@@ -12,7 +12,7 @@ export const REFUSALS = {
   "not-listed": { status: 403, message: "This machine isn't one that answers private questions here." },
   "not-signed": { status: 403, message: "That isn't signed by the machine it names, for this site and this minute." },
   resting: { status: 403, message: "This machine was late with an answer. It can join again in a minute." },
-  "needs-a-test": { status: 403, message: "This machine's answer differed from another's. It gets no question until it is tested again." },
+  "needs-a-test": { status: 403, message: "This machine got a question with a known answer wrong. It can join again in an hour, and is tested again before it gets a question." },
   pass: { status: 401, message: "This pass isn't in use any more. Join again." },
   turn: { status: 409, message: "That turn is over. Join again." },
 } as const;

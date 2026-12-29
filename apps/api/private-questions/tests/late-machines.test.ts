@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { found } from "../../../../tests/shared/found.ts";
-import { aLockedQuestion, answer, ARoom, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS, until } from "./a-room.ts";
+import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, START_MS } from "./a-listed-machine.ts";
+import { ARoom } from "./a-room.ts";
+import { answer, until } from "./a-stand-in.ts";
 
 const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
@@ -122,19 +124,6 @@ test("a machine that joins again gives up its old pass and its question", async 
   assert.equal(one.refused, "pass");
   assert.deepEqual(await here.told(KEY), [{ tell: "left", machine: one.machine }]);
   assert.equal(here.room.machines, 8);
-});
-
-test("a machine whose answer differed can't join until it is tested", async (t) => {
-  const here = new ARoom(t).join(8);
-  const { one, other } = await asked(here);
-  await one.write(ID);
-  await other.write(ID);
-  await one.sign("a");
-  await other.sign("b");
-  await here.writersOf(ID, 4);
-  here.pass(61);
-
-  for (const { machine } of [one, other]) assert.throws(() => here.room.join(joinFor(machine)), { code: "needs-a-test" });
 });
 
 test("a machine that wrote and then won't sign is replaced", async (t) => {
