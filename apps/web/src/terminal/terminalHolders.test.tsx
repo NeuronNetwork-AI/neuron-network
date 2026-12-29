@@ -103,6 +103,18 @@ test("the wallet signs the server's message byte for byte", async () => {
   ]);
 });
 
+test("when the sign-in message can't be made, the wallets can be picked again", async () => {
+  const holder = [answer(503, { message: "Try again in a moment." })];
+  await openTerminal({ models: [HELD], holder });
+  announceWallets(fakeWallet());
+  await click(".side__wallet button");
+
+  await click(".wallet__pick");
+
+  expect(texts("button.wallet__pick .wallet__name")).toEqual(["Testwallet"]);
+  expect(document.body.textContent).toContain("Try again in a moment.");
+});
+
 test("the pass is kept for this tab and goes with a message in its body, never its address", async () => {
   const { terminal } = await signInWith("Sign in");
 

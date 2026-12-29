@@ -39,7 +39,7 @@ async function askForPass(desk: Desk, wallet: ConnectedWallet): Promise<Pass | n
   say(desk, "Getting the sign-in message ready…");
   const first = await postHolder(desk.server, { wallet: wallet.address });
   if (!first.sign) {
-    say(desk, first.message, true);
+    refused(desk, first.message, first.holdsNone);
     return null;
   }
   const signature = await signedMessage(desk, wallet, first.sign);

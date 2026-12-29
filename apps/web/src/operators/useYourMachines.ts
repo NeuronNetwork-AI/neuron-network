@@ -15,7 +15,10 @@ export function useYourMachines(): MachinesView & { readonly isConnected: boolea
     const connected = wallet.current();
     const show = (found: Look) => setView((shown) => afterLook(shown, found));
     if (!connected) return show({ kind: "no-wallet" });
-    void lookAtMachines(server, connected.address).then(show);
+    const { address: asked } = connected;
+    void lookAtMachines(server, asked).then((found) => {
+      if (wallet.current()?.address === asked) show(found);
+    });
   }, [server, wallet]);
   useEffect(look, [look, address]);
   useEffect(() => {

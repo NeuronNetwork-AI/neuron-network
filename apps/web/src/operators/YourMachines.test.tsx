@@ -114,7 +114,7 @@ test("forgetting the wallet takes its machines off the page", async () => {
   expect(rows()).toEqual([]);
 });
 
-test.fails("a slow list for a forgotten wallet doesn't come back onto the page", async () => {
+test("a slow list for a forgotten wallet doesn't come back onto the page", async () => {
   let arrive: (response: Response) => void = () => undefined;
   const slow = () => new Promise<Response>((resolve) => (arrive = resolve));
   const { wallet } = await connected({ [MINE]: slow });
