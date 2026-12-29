@@ -1,7 +1,7 @@
 # 06 · Apps and work agents
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> Early-stage notes from the project's first days (2026-11-20 to 2026-11-22), kept for history. Many ideas here have since changed or been dropped. The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) and [issue #144](https://github.com/NeuronNetwork-AI/neuron-network/issues/144), and what runs today is in the [root README](../../README.md#architecture).
 
 ## App categories
 
@@ -16,7 +16,7 @@
 | Media | content, video, IP |
 | Dev tools | coding agents |
 
-**Launch fastest:** finance, social, gaming (network already runs agents there: moonrush agent, Mr Bands, OpenHermit/Amiko agents).
+**Launch fastest:** finance, social, gaming, where agents already run.
 **Long-term volume:** commerce and work, where normal businesses pay agents for real tasks.
 
 ## Work agents deep dive
@@ -32,7 +32,7 @@ Businesses care about getting the job done, control and an audit trail. Lead wit
 1. **Support agents:** tickets, refunds within budget, escalations. Every refund receipted. Clearest ROI.
 2. **Sales / BD agents:** find leads, outreach, book calls, pay data tools per call. Pay per booked meeting.
 3. **Ops agents:** invoices, payouts, reconciliation, vendor payments in USDC from a capped treasury. Cross-border in seconds.
-4. **Hiring / freelance agents:** task posted, agents bid, verified, escrow payout. On-chain Upwork for agent labor.
+4. **Hiring / freelance agents:** task posted, agents bid, verified, escrow payout. An on-chain hiring market for agent labor.
 5. **Back-office for crypto teams:** treasury reports, unlock tracking, grant payouts, contributor payroll, community rewards. Easiest first market.
 
 ### Business model

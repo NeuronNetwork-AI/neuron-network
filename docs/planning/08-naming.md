@@ -1,13 +1,13 @@
 # 08 · Naming
 
 > [!NOTE]
-> A planning note from the project's first days (2026-11-20 to 2026-11-22), kept as it was written. Parts of the plan have changed. What is built and running today is in the [root README](../../README.md#architecture).
+> A planning note from the project's first days (2026-11-20 to 2026-11-22). The current plan is the [Roadmap](https://neuronnetwork.dev/docs/roadmap/), and what runs today is in the [root README](../../README.md#architecture).
 
 ## Decision
 
 **Neuron Network.** Protocol/chain = Neuron Network, app = Neuron, each assistant = a neuron.
 
-## Conflicts found (not legal advice, run a proper trademark search)
+## Conflicts found
 
 **Neuron**
 - **NRN by ArenaX Labs:** "Neuron" token $NRN powering NRN Agents (AI agents in games and robotics), on Arbitrum, listed on Coinbase, tagged AI agents. Same category, different chain and focus.
@@ -23,7 +23,10 @@
 ## Other names considered
 Allowance, Gaskit, Leash, Treasury.fun, Hermit Layer, Synapse, Agentic.sol, Compute is Gas, Synapse.sol, Solapse, Synapse Layer, Axon, Neuron.sol, Neuron Labs, Neuronet.
 
-## Tagline options (not chosen yet)
+## Tagline options
+
+None of these was used. The site and the root README open with "A blockchain built to run large language models."
+
 - A. Give your AI an allowance.
 - B. AI that works for you, on Solana.
 - C. Every assistant is a neuron. Solana is the brain.
