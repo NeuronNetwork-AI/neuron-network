@@ -24,7 +24,7 @@ function changeHint(state: BarState, name: string): string {
 function hint(state: BarState): string {
   const name = characterOf(state)?.name;
   if (!state.isEditing || name === undefined) {
-    return "The narrator introduces your character, and it stays in the story and keeps taking turns.";
+    return "The narrator introduces your character, and it keeps taking turns until newer characters need its place.";
   }
   return changeHint(state, name);
 }

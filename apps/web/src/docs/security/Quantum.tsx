@@ -37,13 +37,13 @@ export function Quantum() {
     <>
       <Heading section={QUANTUM} />
       <p>
-        Neuron Network takes the same path to quantum safety as Solana. Today both prove who sent a
-        transaction with the same kind of signature (Ed25519), and a powerful enough quantum
+        Neuron Network takes the same path to post-quantum keys as Solana. Today both prove who sent
+        a transaction with the same kind of signature (Ed25519), and a powerful enough quantum
         computer could forge one. On December 3, 2026 the Solana Foundation published{" "}
         <a href="https://solana.com/news/solana-is-going-post-quantum">its post-quantum plan</a>. It
         says holders don&apos;t need to do anything today, and it sets two targets: backup keys that
         still work if a signature scheme is broken, on Solana&apos;s main network by March 31, 2027,
-        and quantum-safe signatures on validators&apos; votes by the end of 2027.
+        and post-quantum signatures on validators&apos; votes by the end of 2027.
       </p>
       <p>
         Here is what a broken signature scheme would reach on Neuron Network, and what it

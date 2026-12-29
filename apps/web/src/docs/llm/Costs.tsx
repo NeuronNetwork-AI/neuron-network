@@ -48,9 +48,9 @@ function NextSection() {
         </li>
         <li>
           Bigger open models on Neuron Network, 30 to 60 billion parameters. The largest running
-          today is <a href="https://huggingface.co/Qwen/Qwen3-4B">Qwen3-4B</a>, the Qwen team&apos;s
-          open model with 4 billion parameters, writing on graphics cards connected to the test
-          network.
+          today is <a href="https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507">Qwen3-4B</a>, the
+          Qwen team&apos;s open model with 4 billion parameters, writing on graphics cards connected
+          to the test network.
         </li>
       </ul>
     </>

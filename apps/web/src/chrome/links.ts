@@ -53,7 +53,7 @@ export const EXPLORE_LINKS: readonly ExploreLink[] = [
     page: "explorer",
     label: "Explorer",
     href: "/explorer/",
-    about: "Look up any block, transaction or account",
+    about: "Look up recent blocks, transactions and accounts",
     icon: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   },
   {

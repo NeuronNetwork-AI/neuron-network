@@ -46,7 +46,8 @@ export function Introduction() {
       <p className="lead">
         Neuron Network is a decentralized network for verifiable, private AI on Solana. Open models
         run on independent machines, every answer can be checked on Solana, and questions can stay
-        private, so nobody, the team included, sees what was asked or who asked.
+        private, so nobody, the team included, sees what was asked or who asked. Private questions
+        are not live yet. Until they are, questions on the testnet are public.
       </p>
       <p>
         The small model runs on Solana itself. Its weights are stored in a Solana account and a
@@ -59,8 +60,8 @@ export function Introduction() {
       </p>
       <p>
         Neuron Network also gives an AI assistant a wallet with spending rules it can&apos;t break,
-        and keeps a record of everything the assistant does that anyone can verify. Both are kept on
-        Solana.
+        live on devnet. A record of everything the assistant does, which anyone can verify, is built
+        and not on Solana yet.
       </p>
       <StandingToday />
     </>

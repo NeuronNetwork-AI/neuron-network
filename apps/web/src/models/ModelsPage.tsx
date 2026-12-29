@@ -33,9 +33,10 @@ export function ModelsPage() {
         <header className="mods__head">
           <h1>Models on the network</h1>
           <p className="lead">
-            Each model is a program on the chain that anyone can ask a question. Its answers are
-            written by machines that operators lend to the network, and a new graphics card helps
-            most on a model that few machines host.
+            Each model is stored on the chain. Its answers are written by machines that operators
+            lend to the network, or by our own node when none of them does. A new graphics card
+            helps most on a model that few machines host. In the terminal, our larger models are for
+            wallets that hold NEURON.
           </p>
           <p className="caption" hidden={models.length === 0}>
             {counted(models.length, "model")}

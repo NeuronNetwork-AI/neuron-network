@@ -34,8 +34,9 @@ export function CastPanel({ cast, readers, me }: CastPanelProps) {
           characters share one. Each new chapter tells the model what everyone has come to like.
         </p>
         <p className="cast__note" hidden={readers.length === 0}>
-          Once a reader&apos;s character joins, it stays in the story. Up to three of them appear in
-          each chapter, and they take turns when there are more.
+          Up to three readers&apos; characters appear in each chapter, and they take turns when
+          there are more. The story has room for 24. After that, each new one takes the place of the
+          one that has been there longest.
         </p>
       </details>
     </aside>

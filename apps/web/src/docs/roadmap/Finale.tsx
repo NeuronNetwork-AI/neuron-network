@@ -11,7 +11,7 @@ export function Finale({ watcher }: { readonly watcher: Watcher | undefined }) {
         The goal is a large language model of our own, stored and run entirely on Neuron Network.
         People will be able to chat with it, developers will be able to build on it, and assistants
         will be able to use it to act for their owners. Every word it writes will be chosen on chain
-        and can be checked on Solana, and questions to it can stay private.
+        and can be checked on Solana, and private questions will work with it too.
       </p>
       <p className="rm__note">
         Neuron Network&apos;s main network is the only step with a target date. We post on X each

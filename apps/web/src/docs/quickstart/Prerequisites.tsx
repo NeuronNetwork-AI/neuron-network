@@ -30,7 +30,11 @@ const TOOLS = [
       </>
     ),
   },
-  { tool: "Node.js", version: "22 or newer", notes: "For the SDK, plugin and tests" },
+  {
+    tool: "Node.js",
+    version: "22.18 or later, but not 24",
+    notes: "For the SDK, plugin and tests",
+  },
   { tool: "Python 3", version: "any", notes: "Only to preview the website" },
 ];
 

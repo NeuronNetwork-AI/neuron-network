@@ -99,10 +99,10 @@ describe("how it works", () => {
 });
 
 describe("the live story", () => {
-  it("shows the lines it is told, and says when they are only recent ones", () => {
+  it("shows the lines it is told, and says when they are only earlier ones", () => {
     const feeds = fakeFeeds();
     open(fakeEnvironment({ openFeed: feeds.open }));
-    expect(screen.getByText("Recent lines from the story.")).toBeDefined();
+    expect(screen.getByText("Lines from earlier in the story.")).toBeDefined();
 
     act(() => {
       feeds.tell({ type: "turn", n: 1, who: "narrator", kind: "narration" });
@@ -110,7 +110,7 @@ describe("the live story", () => {
     });
 
     expect(found(".lines")?.textContent).toBe("NarratorRain begins.");
-    expect(screen.queryByText("Recent lines from the story.")).toBeNull();
+    expect(screen.queryByText("Lines from earlier in the story.")).toBeNull();
   });
 
   it("says when it is out of reach after it has started", () => {

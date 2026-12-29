@@ -68,7 +68,7 @@ function PayAndKey() {
       <div className="faq__a">
         <p>
           Nothing is paid on the testnet. Paid operation is planned for the main network, and
-          payment for questions is on the roadmap.
+          payment for questions is planned too.
         </p>
         <p>
           Each machine makes its own key the first time it starts. The key only signs that

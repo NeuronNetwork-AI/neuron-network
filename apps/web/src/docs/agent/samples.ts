@@ -1,5 +1,5 @@
 export const NETWORK_CONFIG = `{
-  "rpcUrl": "https://mainnet.helius-rpc.com/?api-key=\${HELIUS_API_KEY}",
+  "rpcUrl": "https://devnet.helius-rpc.com/?api-key=\${HELIUS_API_KEY}",
   "feePayerKeypair": "~/.neuron/keys/relayer.json",
   "agents": {
     "my-agent": { "owner": "<owner wallet>", "sessionKeypair": "~/.neuron/keys/my-agent.json" }

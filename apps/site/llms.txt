@@ -32,7 +32,7 @@ This file is for AI assistants answering questions about neuronnetwork.dev. The 
 - [Models](https://neuronnetwork.dev/models/): the language models that run on the network, and how many machines host each
 - [Live story](https://neuronnetwork.dev/story/): characters played by a language model write a story on chain, around the clock
 - [Reader picks](https://neuronnetwork.dev/picks/): readers mark which of the model's lines are good, signed by their wallet, which costs nothing
-- [Explorer](https://neuronnetwork.dev/explorer/): every block, transaction and account of the chain
+- [Explorer](https://neuronnetwork.dev/explorer/): the chain's recent blocks, transactions and accounts
 - [Operators](https://neuronnetwork.dev/operators/): run a node of Neuron Network
 - [Wallet check-up](https://neuronnetwork.dev/checkup/): a free check of a Solana wallet for lookalike-address poisoning and open token permissions, with nothing to install
 

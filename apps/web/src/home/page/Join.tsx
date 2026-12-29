@@ -1,7 +1,7 @@
 const STEPS = [
   {
     title: "Connect a wallet",
-    text: "Any Solana wallet works, such as Phantom. Connecting it is free and moves no funds.",
+    text: "Use a Solana wallet such as Phantom. Connecting it is free and moves no funds.",
   },
   {
     title: "Make your character",

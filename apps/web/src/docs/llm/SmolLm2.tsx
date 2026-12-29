@@ -18,7 +18,7 @@ const SMOLLM2_ROWS = [
     "365,666,711 bytes in 40 accounts: one per layer, the classifier in 6 blocks, and the tables. It's placed in each chain's first block, already locked, so nothing is uploaded",
   ),
   tableRow(
-    "Per token",
+    "Per token, one Step at a time",
     "8 Step transactions to write one, about 7 to read one, and 6 to 7M compute units. Each Step brings only the accounts its next layers read, at most 63 MiB (a transaction may load 64 MiB)",
   ),
   tableRow(
@@ -38,7 +38,9 @@ export function SmolLm2() {
         is Hugging Face&apos;s small chat model (Apache 2.0,{" "}
         <a href="/licenses/NOTICE.txt">notice</a>), trained on general text and tuned to follow
         instructions. It&apos;s 24 times bigger than stories15M and knows far more than
-        children&apos;s stories. It&apos;s what the live characters run on.
+        children&apos;s stories. It&apos;s what the live characters run on. Since December 18 they
+        use the model lane, where one transaction asks for a whole answer, and no longer the Steps
+        in the table.
       </p>
       <DocsTable rows={SMOLLM2_ROWS} />
       <p>

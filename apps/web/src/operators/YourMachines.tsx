@@ -15,8 +15,8 @@ export function YourMachines() {
           Your machines
         </h2>
         <p className="mine__lede">
-          Link a machine to your wallet, and it is let in once it passes its card check.{" "}
-          <span>{minimum}</span>
+          Link a machine to your wallet, and it is let in once it passes its card check and your
+          wallet holds enough NEURON. <span>{minimum}</span>
         </p>
       </div>
       <LinkSteps />

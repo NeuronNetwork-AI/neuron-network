@@ -30,7 +30,7 @@ export function NoteWords({ note }: { readonly note: Note }) {
         <>
           {"This conversation is in session "}
           <ExplorerLink hash={`address/${note.session}`} id={note.session} />
-          {" on Neuron Network. Every transaction of every reply in it is listed there."}
+          {" on Neuron Network. Its recent transactions are listed there."}
         </>
       );
     case "unknown-command":

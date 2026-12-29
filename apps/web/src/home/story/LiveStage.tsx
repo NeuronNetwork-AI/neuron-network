@@ -5,7 +5,7 @@ import type { LiveMark } from "./storyState.ts";
 import { useStory } from "./useStory.ts";
 
 const RESTING_NOTES: Record<LiveMark, string> = {
-  recent: "Recent lines from the story.",
+  recent: "Lines from earlier in the story.",
   live: "The model writes the characters' lines around the clock.",
   reconnecting: "Reconnecting to the story.",
 };

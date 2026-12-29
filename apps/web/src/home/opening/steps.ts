@@ -1,7 +1,7 @@
 export const STEPS = [
   {
     name: "The model",
-    text: "A language model is a network of artificial neurons. The one drawn here is the small model we run on Solana, which has about 260,000 parameters.",
+    text: "A language model is a network of artificial neurons. This is a simple drawing of one. The small model we run on Solana has about 260,000 parameters.",
   },
   {
     name: "The chain",

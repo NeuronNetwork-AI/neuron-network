@@ -38,8 +38,7 @@ function Closing({ facts, hasKeys }: { facts: GlossaryFacts | null; hasKeys: boo
       </Term>
       <Term name="Chain">
         Neuron Network keeps one chain going through restarts and updates. It starts a new one only
-        for a change the old chain can&apos;t take, such as a new model, and the story carries on
-        where it left off.
+        for a change the old chain can&apos;t take, and the story carries on where it left off.
       </Term>
       <Term name="Post-quantum key" isHidden={!hasKeys}>
         A second key an account can add, of a kind built to hold up against quantum computers. The

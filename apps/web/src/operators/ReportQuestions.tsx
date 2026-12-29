@@ -7,9 +7,10 @@ function WhatAReportShows() {
       <summary>What does a report show?</summary>
       <div className="faq__a">
         <p>
-          A report shows that a node ran the chain itself and got the same result as the sequencer.
-          Every ten minutes, each node that checks the chain signs the block it has reached and what
-          it got there.
+          A report is a node&apos;s signed word on what it got when it ran the chain. Every ten
+          minutes, each node that checks the chain signs the block it has reached and its result
+          there. The signature shows who said it and when. It doesn&apos;t prove the node ran the
+          blocks, because their results are public.
         </p>
         <p>
           Reports go into a public log, so anyone can read{" "}

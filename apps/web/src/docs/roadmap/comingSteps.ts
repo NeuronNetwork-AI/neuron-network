@@ -25,9 +25,9 @@ export const NEXT_STEPS: readonly RoadmapStep[] = [
   {
     title: "Choosing a model",
     icon: "pickedCard",
-    short: "You will be able to pick which model answers your question.",
+    short: "You can already pick between two models in the terminal, and more will follow.",
     story: [
-      "We will load different models onto specific machines, each matched to the hardware it needs. When you ask a question you will choose the model, and your request will go to the machines that run it.",
+      "The terminal has a small model for everyone and a larger one for NEURON holders. We will load more models onto specific machines, each matched to the hardware it needs, and your question will go to the machines that run the one you choose.",
       "Every model's weights stay public and fixed, so you will always know exactly which model answered you.",
     ],
   },

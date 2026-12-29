@@ -113,7 +113,7 @@ export const COMPONENTS: readonly Component[] = [
     status: "Coming",
   },
   {
-    name: "Quantum-safe keys",
+    name: "Post-quantum keys",
     isCode: false,
     href: "/docs/security.html#quantum",
     does: "Backup keys and signatures that hold up against a quantum computer, taken from Solana's upgrade",

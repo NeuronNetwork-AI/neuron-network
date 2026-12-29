@@ -28,7 +28,7 @@ export const LATER_STEPS: readonly RoadmapStep[] = [
     short:
       "Readers can question the characters, mark the best lines and add a character of their own.",
     story: [
-      "Readers can ask a character a question, mark the best lines, and add a character of their own that stays in the story and keeps taking turns. All of it is free, because the wallet only signs a message and moves no funds. Readers' questions and characters become part of the story.",
+      "Readers can ask a character a question, mark the best lines, and add a character of their own that takes turns with the cast. All of it is free, because the wallet only signs a message and moves no funds. Readers' questions and characters become part of the story.",
     ],
     when: "Dec 2026",
   },
