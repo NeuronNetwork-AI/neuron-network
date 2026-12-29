@@ -3,7 +3,7 @@
 What runs on the asker's device: it locks the question, leaves it at the site, puts the two answers together as they come in, and checks who signed ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **No page uses it yet.**
 
 ```ts
-for await (const step of askPrivately({ site, purse, question, approved, signal })) {
+for await (const step of askPrivately({ way, purse, question, approved, signal })) {
   // { step: "waiting", ahead }            how many questions are before this one
   // { step: "words", text }               more of the answer, once both machines wrote it
   // { step: "starts-over" }               clear what was shown: other machines begin again
@@ -13,7 +13,7 @@ for await (const step of askPrivately({ site, purse, question, approved, signal 
 }
 ```
 
-`approved` is what [`approvedFor`](../registry/README.md) gives. `purse` is one `new Purse(site)` for the whole visit. It holds the [tokens](../tokens/README.md) that pay, and gets new ones when it runs out. Call `purse.fill(signal)` when the page opens. To stop, abort `signal` or leave the loop. Everything else that goes wrong is thrown, with a message a person can read.
+`approved` is what [`approvedFor`](../registry/README.md) gives. `way` is how it reaches the site: [through a forwarder](../ways/README.md) picked for this question, or `straightTo(site)` in a trial. `purse` is one `new Purse(straightTo(site))` for the whole visit. It holds the [tokens](../tokens/README.md) that pay, and gets new ones when it runs out. Call `purse.fill(signal)` when the page opens. To stop, abort `signal` or leave the loop. Everything else that goes wrong is thrown, with a message a person can read.
 
 ## What a page has to know
 
@@ -22,8 +22,8 @@ for await (const step of askPrivately({ site, purse, question, approved, signal 
 - **The site is asked once a second,** and answers when it has something. So words come in steps of about a second, and the page can smooth them out.
 - **If the site restarts, the same locked question is left there again,** up to three times. The site learns nothing new from it.
 - **When it ends, however it ends, the site is told to forget the question.** If the device disappears before that, the site drops it after an hour.
-- No cookie and no address of the page goes with a request. The site still sees where a request comes from, until there are forwarders.
-- With the list of machines and the receipt check, it adds 69 KB to a page, compressed. The code here checks what it is sent with `zod/mini`, because the full `zod` would add 84 KB more.
+- No cookie and no address of the page goes with a request. Through a forwarder, the site doesn't see where it comes from either.
+- With the list of machines and the receipt check, it adds 71 KB to a page, compressed. The code here checks what it is sent with `zod/mini`, because the full `zod` would add 84 KB more.
 
 ## Tests
 

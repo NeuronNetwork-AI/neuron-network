@@ -5,13 +5,14 @@ import type { PrivateQuestion } from "../question.ts";
 import type { Asked, SignedReceipt, WholeAnswer } from "../receipt/index.ts";
 import { asMachine, asRegistryEntry } from "../registry/index.ts";
 import type { Entry } from "../registry/index.ts";
+import type { Way } from "../ways/straight.ts";
 import { Box } from "./box.ts";
 import type { FromBox } from "./box.ts";
 import type { Purse } from "./purse.ts";
 import type { NoAnswerWhy, Signatures } from "./told.ts";
 import { Unfolding } from "./unfolding.ts";
 
-export type PrivateAsk = { readonly site: string; readonly purse: Purse; readonly question: PrivateQuestion; readonly approved: readonly Entry[]; readonly signal: AbortSignal };
+export type PrivateAsk = { readonly way: Way; readonly purse: Purse; readonly question: PrivateQuestion; readonly approved: readonly Entry[]; readonly signal: AbortSignal };
 export type Answered = SignedReceipt & Pick<Asked, "sent"> & { readonly answer: WholeAnswer };
 export type LastStep =
   | ({ readonly step: "answered" } & Answered)
@@ -48,9 +49,9 @@ async function accept(asked: Asked, { answer }: Unfolding, { at, signatures }: S
   return accepted.verdict === "good" ? { step: "answered", ...accepted.signed, sent: asked.sent, answer: whole } : { step: "not-proven", why: accepted.verdict };
 }
 
-export async function* askPrivately({ site, purse, question, approved, signal }: PrivateAsk): AsyncGenerator<Step> {
+export async function* askPrivately({ way, purse, question, approved, signal }: PrivateAsk): AsyncGenerator<Step> {
   const { locked, sent, answerKeys } = await lockQuestion(question, approved.map(asMachine));
-  const box = new Box({ site, purse, locked, signal });
+  const box = new Box({ way, purse, locked, signal });
   const unfolding = new Unfolding(answerKeys);
   try {
     for await (const told of box.read()) {

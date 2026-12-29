@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { IncomingMessage } from "node:http";
 import { isTooLong, isUnreadable } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
+import type { Arrived, Gateway } from "../../../packages/private-question/ways/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { PrivateQuestionError } from "../../../packages/private-question/tokens/index.ts";
 import type { Till } from "../../../packages/private-question/tokens/index.ts";
@@ -34,6 +35,16 @@ export class Door {
 
   get till(): Till {
     return this.#open.till;
+  }
+
+  get gateway(): Gateway {
+    return this.#open.gateway;
+  }
+
+  async arrived(sealed: Buffer<ArrayBuffer>): Promise<Arrived> {
+    return this.gateway.receive(new Uint8Array(sealed)).catch(() => {
+      throw new PrivateRefusal("way-in");
+    });
   }
 
   readonly isOpen = async (): Promise<void> => void this.#open;

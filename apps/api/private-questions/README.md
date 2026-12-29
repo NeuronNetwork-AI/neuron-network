@@ -6,6 +6,8 @@ Which machine answers what, and what happens when two answers differ, is decided
 
 | Address | For |
 |---|---|
+| `/feed/private/way-in` | The key requests are locked with before they go through a [forwarder](../../../packages/private-question/ways/README.md) |
+| `/feed/private/forwarded` | An ask, a read or a stop, locked, from a forwarder. The answer goes back locked |
 | `/feed/private/till` | The key tokens are signed with today |
 | `/feed/private/tokens` | Signs five [tokens](../../../packages/private-question/tokens/README.md) blind |
 | `/feed/private/ask` | Leaves a locked question, with a key the asker's device made up. Costs one token |
@@ -28,6 +30,7 @@ Which machine answers what, and what happens when two answers differ, is decided
 - **A machine proves who it is by signing the site's address and the time.** `SITE_URL` has to be the address machines are told to join. A signature works once, for one site, within a minute.
 - **A machine is late** when it hasn't started within 30 seconds, sends no piece for 10, doesn't sign within 10, or sends something it wasn't asked for. Another takes its place, and it can join again after a minute.
 - **A machine whose answer differed from its partner's gets no more questions** until the server starts again. The test that would let it back in isn't built.
+- **Everybody who comes through one forwarder has one address here.** So asking costs a token and none of the calls an address is allowed. Getting tokens is what the address limits.
 - Reading costs none of the calls a visitor is allowed, because only somebody who asked has the key. A wrong key does.
 
 ## Run a machine
@@ -43,7 +46,7 @@ It prints the machine's key and joins, or tries again every 10 seconds until it 
 ## Still to do
 
 - Paying for the tokens (#132). Until then only the limit by address on getting them stops one visitor from filling the line.
-- The way in through independent forwarders, so this server doesn't see the asker's address. It sees one today, as it does for every request.
+- Choosing two independent forwarders. The way in for them is here, but until a page uses it, this server sees the asker's address as it does for every request.
 - Reading the approved machines from Solana (#113), and the test for a machine that was wrong (#108).
 
 ## Must not

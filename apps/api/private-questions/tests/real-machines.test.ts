@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { askPrivately, Purse } from "../../../../packages/private-question/ask/index.ts";
+import { askPrivately, Forwarders, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
 import type { Step } from "../../../../packages/private-question/ask/index.ts";
 import { fromBase64 } from "../../../../packages/private-question/bytes.ts";
 import type { PrivateQuestion } from "../../../../packages/private-question/index.ts";
@@ -12,13 +12,12 @@ import { MachineProgram } from "../../../../packages/private-question/machine-li
 import type { News } from "../../../../packages/private-question/machine-link/program.ts";
 import { Server } from "../../../../packages/private-question/machine-link/server.ts";
 import type { Turn } from "../../../../packages/private-question/machine-link/server.ts";
-import { Till } from "../../../../packages/private-question/tokens/index.ts";
 import { checkShown } from "../../../../packages/private-question/receipt/index.ts";
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
 import { found } from "../../../../tests/shared/found.ts";
-import { PrivateRoom } from "../private-room.ts";
-import { SITE } from "./a-room.ts";
+import { aForwarder } from "./a-forwarder.ts";
+import { aDesk, SITE } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
 const inModels = (file: string): string => path.join(import.meta.dirname, "../../../../packages/model", file);
@@ -44,9 +43,9 @@ async function aRunningSite(t: TestContext) {
   const others = (await makeMachines(NAMES_WITHOUT_A_MACHINE)).map(({ key }, at) => entryOf(String(at).repeat(64), key, model));
   const approved = [...programs.map(({ listed }) => entryOf(listed.machine, fromBase64(listed.lockKey), model)), ...others];
   const leaving = new AbortController();
-  const room = new PrivateRoom({ listed: approved.map(({ machine }) => machine), site: SITE, mostBytes: 1e7, onWrong: () => undefined });
+  const desk = await aDesk({ listed: approved.map(({ machine }) => machine) });
   const tells: News[] = [];
-  const { url, logged } = await aSite(t, { desk: { room, till: await Till.open(Date.now()) }, allowed: () => true });
+  const { url, logged } = await aSite(t, { desk, allowed: () => true });
   const links = programs.map((program) => {
     const server = new Server(url, leaving.signal);
     const turn = (told: Turn) => (tells.push(...told.tells), server.turn(told));
@@ -57,17 +56,19 @@ async function aRunningSite(t: TestContext) {
     leaving.abort();
     await Promise.all([...links, ...programs.map((program) => program.leave())]);
   });
-  const purse = new Purse(url);
+  const purse = new Purse(straightTo(url));
+  const forwarder = await aForwarder(t, url);
+  const forwarders = new Forwarders(url, [forwarder.url]);
   const ask = async (question: PrivateQuestion): Promise<Step[]> => {
     const steps: Step[] = [];
-    for await (const step of askPrivately({ site: url, purse, question, approved, signal: leaving.signal })) steps.push(step);
+    for await (const step of askPrivately({ way: forwarders.forOneQuestion(), purse, question, approved, signal: leaving.signal })) steps.push(step);
     return steps;
   };
-  return { ask, model, tells, logged };
+  return { ask, model, tells, logged, passed: forwarder.passed };
 }
 
-test("a device gets a proven answer from two real machines through the site, in locked pieces of one size", { skip, timeout: 90_000 }, async (t) => {
-  const { ask, model, tells, logged } = await aRunningSite(t);
+test("a device gets a proven answer from two real machines through a forwarder and the site, in locked pieces of one size", { skip, timeout: 90_000 }, async (t) => {
+  const { ask, model, tells, logged, passed } = await aRunningSite(t);
   const story = aQuestion({ model, conversation: { kind: "tokens", tokens: ONCE_UPON_A_TIME }, sampling: GREEDY, longestAnswer: 30 });
 
   const steps = await ask(story);
@@ -82,5 +83,6 @@ test("a device gets a proven answer from two real machines through the site, in 
   assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
   assert.deepEqual([...sizes], [272]);
   assert.deepEqual(refused.filter(({ step }) => step !== "waiting"), [{ step: "no-answer", why: "unreadable" }]);
+  assert.deepEqual([...new Set(passed.map(({ sent }) => sent.length))].sort((one, other) => one - other), [2_167, 66_679]);
   assert.deepEqual(logged, []);
 });

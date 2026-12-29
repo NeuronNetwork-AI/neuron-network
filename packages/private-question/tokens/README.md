@@ -18,7 +18,7 @@ What pays for a private question without saying who asked ([#132](https://github
 
 - **That everybody is shown the same key.** A dishonest site could show one person a key of their own, and then know their tokens. The key has to be read from Solana, as the ticket has it (#113), before tokens protect anybody from the site itself.
 - **The time.** Somebody who gets tokens and asks a second later can be guessed at. A page should call `purse.fill()` when it opens, and not when the person asks.
-- **The address.** The site still sees where a question comes from, until there are forwarders (#107).
+- **The address.** The site sees who gets tokens. It sees where a question comes from too, unless it goes through a [forwarder](../ways/README.md).
 
 ## What it is made of
 

@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { fromBase64, toBase64 } from "../../../../packages/private-question/relay/index.ts";
-import { blindTokens, finishTokens, Till } from "../../../../packages/private-question/tokens/index.ts";
+import { blindTokens, finishTokens } from "../../../../packages/private-question/tokens/index.ts";
 import type { PrivateDesk } from "../open.ts";
-import { PrivateRoom } from "../private-room.ts";
-import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, SITE } from "./a-room.ts";
+import { aDesk, aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
 const KEY = askersKey("k");
@@ -13,11 +12,9 @@ const EXCHANGE = "A".repeat(1496);
 const WRAPPED = "A".repeat(64);
 const { openings, ...rest } = aLockedQuestion();
 const LOCKED = { ...rest, openings: openings.map(({ machine }) => ({ machine, exchange: EXCHANGE, wrappedKey: WRAPPED })) };
-const PATHS = ["till", "tokens", "ask", "read", "stop", "machine/join", "machine/turn"];
+const PATHS = ["way-in", "forwarded", "till", "tokens", "ask", "read", "stop", "machine/join", "machine/turn"];
 
 type Given = { desk?: PrivateDesk | null; allowed?: (client: string, calls: number) => boolean };
-
-const aDesk = async (mostBytes = 1e7): Promise<PrivateDesk> => ({ room: new PrivateRoom({ listed: LISTED, site: SITE, mostBytes, onWrong: () => {} }), till: await Till.open(Date.now()) });
 
 async function served(t: TestContext, { desk, allowed }: Given = {}) {
   const costs: number[] = [];
@@ -132,7 +129,7 @@ test("a question without a genuine token is refused before it is read, and costs
 });
 
 test("a token isn't spent on a question the site had no room for", async (t) => {
-  const desk = await aDesk(0);
+  const desk = await aDesk({ mostBytes: 0 });
   const { post, buy } = await served(t, { desk });
   const [token = ""] = await buy();
 

@@ -1,9 +1,10 @@
 import { randomBytes, toBase64 } from "../bytes.ts";
 import type { LockedQuestion } from "../locked-question.ts";
-import { post, Refused } from "../post.ts";
+import { isRefusedAs } from "../post.ts";
 import { rest } from "../rest.ts";
 import type { Told } from "./told.ts";
 import { reading } from "./told.ts";
+import type { Way } from "../ways/straight.ts";
 import type { Purse } from "./purse.ts";
 
 const READ_EVERY_MS = 1000;
@@ -12,10 +13,8 @@ const MOST_TIMES_ASKED = 3;
 const GONE = "box";
 const NOT_TAKEN = "token";
 
-export type Left = { readonly site: string; readonly purse: Purse; readonly locked: LockedQuestion; readonly signal: AbortSignal };
+export type Left = { readonly way: Way; readonly purse: Purse; readonly locked: LockedQuestion; readonly signal: AbortSignal };
 export type FromBox = Told | { readonly tell: "waiting"; readonly ahead: number } | { readonly tell: "asked-again" };
-
-const isRefusedAs = (error: unknown, code: string): boolean => error instanceof Refused && error.code === code;
 
 const urlSafe = (base64: string): string => base64.replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 
@@ -66,12 +65,12 @@ export class Box {
   }
 
   async #askWithToken(): Promise<void> {
-    const { site, purse, locked, signal } = this.#left;
+    const { way, purse, locked, signal } = this.#left;
     const token = urlSafe(toBase64(await purse.take(signal)));
-    await post({ url: `${site}/feed/private/ask`, body: { key: this.#key, locked }, signal, token });
+    await way({ name: "ask", body: { key: this.#key, locked }, signal, token });
   }
 
   #post(name: string, body: object, signal = this.#left.signal): Promise<unknown> {
-    return post({ url: `${this.#left.site}/feed/private/${name}`, body: { key: this.#key, ...body }, signal });
+    return this.#left.way({ name, body: { key: this.#key, ...body }, signal });
   }
 }

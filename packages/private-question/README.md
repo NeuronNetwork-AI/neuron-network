@@ -9,7 +9,7 @@ const stream = await AnswerStream.open(answerKey); // write(bytes), finish({ end
 const answer = new AgreedAnswer(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
 ```
 
-The device's whole side, from locking to checking, is one call in [ask/](ask/README.md). How it knows which machines are approved is in [registry/](registry/README.md), how two of them answer each question is in [pair/](pair/README.md), the receipt that proves an answer afterwards is in [receipt/](receipt/README.md), and the tokens that pay for a question without a name are in [tokens/](tokens/README.md).
+The device's whole side, from locking to checking, is one call in [ask/](ask/README.md). How it knows which machines are approved is in [registry/](registry/README.md), how two of them answer each question is in [pair/](pair/README.md), the receipt that proves an answer afterwards is in [receipt/](receipt/README.md), and the tokens that pay for a question without a name are in [tokens/](tokens/README.md), and the way there through a forwarder is in [ways/](ways/README.md).
 
 ## What each side can count on
 

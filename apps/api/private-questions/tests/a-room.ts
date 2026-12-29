@@ -1,7 +1,10 @@
 import { ed25519 } from "@noble/curves/ed25519";
 import type { TestContext } from "node:test";
 import { createHash } from "node:crypto";
+import { Till } from "../../../../packages/private-question/tokens/index.ts";
+import { Gateway } from "../../../../packages/private-question/ways/index.ts";
 import type { WrongMark } from "../../../../packages/private-question/relay/index.ts";
+import type { PrivateDesk } from "../open.ts";
 import { PrivateRoom } from "../private-room.ts";
 import type { FromMachine, Told, ToMachine } from "../schemas.ts";
 
@@ -22,6 +25,11 @@ export const aLockedQuestion = (letter = "q", group: readonly string[] = LISTED.
   fingerprint: hash(letter),
   body: "",
 });
+
+export async function aDesk({ listed = LISTED, mostBytes = 1e7 } = {}): Promise<PrivateDesk> {
+  const [till, gateway] = await Promise.all([Till.open(Date.now()), Gateway.open(Date.now())]);
+  return { room: new PrivateRoom({ listed, site: SITE, mostBytes, onWrong: () => undefined }), till, gateway };
+}
 
 export function joinFor(machine: string, { at = Date.now() / 1000, site = SITE, signer = machine } = {}) {
   const time = Buffer.alloc(8);

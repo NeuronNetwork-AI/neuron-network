@@ -5,6 +5,8 @@ const MOST_TRIES = 5;
 const FIRST_WAIT_MS = 500;
 const BUSY = 500;
 
+export type Answer = { readonly status: number; readonly text: string };
+export type Attempts = { readonly to: string; readonly signal: AbortSignal; readonly send: () => Promise<Answer> };
 export type Posting = { readonly url: string; readonly body: object; readonly signal: AbortSignal; readonly token?: string };
 
 export class Refused extends Error {
@@ -16,7 +18,16 @@ export class Refused extends Error {
   }
 }
 
-type Answer = { readonly status: number; readonly text: string };
+export const isRefusedAs = (error: unknown, code: string): boolean => error instanceof Refused && error.code === code;
+
+export const paidWith = (token: string | undefined): string => (token === undefined ? "" : `PrivateToken token="${token}"`);
+
+export const quietly = (signal: AbortSignal) => ({
+  method: "POST",
+  credentials: "omit" as const,
+  referrerPolicy: "no-referrer" as const,
+  signal: AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]),
+});
 
 const isGood = ({ status }: Answer): boolean => status >= 200 && status < 300;
 
@@ -29,27 +40,25 @@ function refusalIn({ status, text }: Answer): Refused {
   }
 }
 
-async function send({ url, body, signal, token }: Posting): Promise<Answer> {
-  const answer = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(token && { authorization: `PrivateToken token="${token}"` }) },
-    body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(DEADLINE_MS)]),
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  return { status: answer.status, text: await answer.text() };
-}
-
-export async function post(posting: Posting, tries = 1): Promise<unknown> {
-  const { url, signal } = posting;
-  const answer = await send(posting).catch(() => null);
+export async function untilAnswered(attempts: Attempts, tries = 1): Promise<unknown> {
+  const { to, signal, send } = attempts;
+  const answer = await send().catch(() => null);
   signal.throwIfAborted();
   if (answer && isGood(answer)) return JSON.parse(answer.text);
   const isLastTry = tries >= MOST_TRIES;
   if (answer && (isLastTry || answer.status < BUSY)) throw refusalIn(answer);
-  if (isLastTry) throw new Error(`${new URL(url).host} can't be reached.`);
+  if (isLastTry) throw new Error(`${new URL(to).host} can't be reached.`);
   await rest(FIRST_WAIT_MS * 2 ** tries * (1 + Math.random()), signal);
   signal.throwIfAborted();
-  return post(posting, tries + 1);
+  return untilAnswered(attempts, tries + 1);
+}
+
+export function post({ url, body, signal, token }: Posting): Promise<unknown> {
+  const authorization = paidWith(token);
+  const headers = { "content-type": "application/json", ...(authorization && { authorization }) };
+  const send = async (): Promise<Answer> => {
+    const answer = await fetch(url, { ...quietly(signal), headers, body: JSON.stringify(body) });
+    return { status: answer.status, text: await answer.text() };
+  };
+  return untilAnswered({ to: url, signal, send });
 }
