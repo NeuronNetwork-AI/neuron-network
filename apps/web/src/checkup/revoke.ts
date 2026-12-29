@@ -74,13 +74,14 @@ function unsigned(message: Uint8Array): Uint8Array {
   return transaction;
 }
 
+export const transactionsFor = (approvals: number) => Math.ceil(approvals / PER_TRANSACTION);
+
 export function revokeTransactions(
   owner: string,
   approvals: readonly Approval[],
   blockhash: string,
 ): Uint8Array[] {
-  const count = Math.ceil(approvals.length / PER_TRANSACTION);
-  return Array.from({ length: count }, (_, index) => {
+  return Array.from({ length: transactionsFor(approvals.length) }, (_, index) => {
     const from = index * PER_TRANSACTION;
     const batch = approvals.slice(from, from + PER_TRANSACTION);
     return unsigned(revokeMessage(owner, batch, blockhash));
