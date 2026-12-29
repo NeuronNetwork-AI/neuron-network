@@ -2,7 +2,7 @@ import { DayEnds } from "./day-ends.ts";
 import { dayOf } from "./days.ts";
 import { KeptReports } from "./kept-reports.ts";
 import type { OperatorsInfo, PendingChecker, ShownOperator } from "./listing.ts";
-import { forgetOldLog, moveOldLog } from "./old-log.ts";
+import { moveOldLog, oldLogForgetter } from "./old-log.ts";
 import { ourBlocks } from "./our-blocks.ts";
 import { OperatorError } from "./refusals.ts";
 import { pathsBeside } from "./report-files.ts";
@@ -39,10 +39,11 @@ export async function openReports({ file, maxBytes, oddAfter, chain, nodeUrl, no
     return { chain: on, ours: { blocks, dayEnds: new DayEnds({ file: paths.dayEnds, chain: on, blocks }) } };
   };
   let on = chainAt(chain);
-  moveOldLog({ from: file, to: paths.published, chain, today: dayOf(now()) });
+  moveOldLog({ from: file, to: paths, chain, today: dayOf(now()) });
   const kept = new KeptReports(paths, { chain, oddAfter, maxBytes, now, log });
+  const forgetOldLogOnceADay = oldLogForgetter({ file, now, log });
   const noteDayEnd = async (): Promise<void> => {
-    forgetOldLog(file, now());
+    forgetOldLogOnceADay();
     await on.ours.dayEnds.note(dayOf(now())).catch(() => undefined);
   };
   await noteDayEnd();
