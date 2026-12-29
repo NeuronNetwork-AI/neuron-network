@@ -2,8 +2,11 @@
   border-radius: var(--radius-sm);
 }
 .menu__cmd[aria-selected="true"],
-.menu__model:is(:hover, :focus-visible) {
+.menu__model:focus {
   background: var(--color-lit-soft);
+}
+.menu__model:focus-visible {
+  outline-color: transparent;
 }
 .menu__cmd[aria-selected="true"] b {
   color: var(--color-text-primary);

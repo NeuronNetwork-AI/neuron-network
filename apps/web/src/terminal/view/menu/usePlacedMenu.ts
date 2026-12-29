@@ -3,16 +3,11 @@ import type { Desk } from "../../desk/Desk.ts";
 import { isPhone } from "../../desk/media.ts";
 import type { PickButton } from "../../desk/state.ts";
 import { placeUnder } from "./placement.ts";
-import type { Box } from "./placement.ts";
 
-function edges(anchor: HTMLElement): Box {
-  const { left, right, top, bottom } = anchor.getBoundingClientRect();
-  const box = anchor.closest("[data-box]")?.getBoundingClientRect();
-  return { left: box?.left ?? left, right, top: box?.top ?? top, bottom: box?.bottom ?? bottom };
-}
-
-function place(menu: HTMLElement, anchor: HTMLElement): void {
-  const spot = placeUnder(edges(anchor), {
+function place(menu: HTMLElement, button: HTMLElement, chatBox: HTMLElement | null): void {
+  const anchor = (chatBox ?? button).getBoundingClientRect();
+  menu.style.width = chatBox ? `${anchor.width}px` : "";
+  const spot = placeUnder(anchor, {
     width: window.innerWidth,
     height: window.innerHeight,
     menuWidth: menu.offsetWidth,
@@ -20,6 +15,13 @@ function place(menu: HTMLElement, anchor: HTMLElement): void {
     isPhone: isPhone(),
   });
   Object.assign(menu.style, spot);
+}
+
+function followSize(element: HTMLElement, follow: () => void): () => void {
+  if (!("ResizeObserver" in window)) return () => {};
+  const sizes = new ResizeObserver(follow);
+  sizes.observe(element);
+  return () => sizes.disconnect();
 }
 
 function focusChosen(menu: HTMLElement): void {
@@ -31,13 +33,18 @@ export function usePlacedMenu(desk: Desk, from: PickButton | null) {
   const menu = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = menu.current;
-    const anchor = from && desk.pickButtons.get(from);
-    if (!element || !anchor) return undefined;
-    const placeAgain = () => place(element, anchor);
+    const button = from && desk.pickButtons.get(from);
+    if (!element || !button) return undefined;
+    const chatBox = button.closest<HTMLElement>("[data-box]");
+    const placeAgain = () => place(element, button, chatBox);
     placeAgain();
     focusChosen(element);
+    const unfollow = followSize(chatBox ?? button, placeAgain);
     window.addEventListener("resize", placeAgain);
-    return () => window.removeEventListener("resize", placeAgain);
+    return () => {
+      unfollow();
+      window.removeEventListener("resize", placeAgain);
+    };
   }, [desk, from]);
   return menu;
 }

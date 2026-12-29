@@ -58,3 +58,52 @@ test("the models menu opens below the whole chat box, not over its edge", async 
     ["400px", "328px"],
   ]);
 });
+
+test("the models menu is as wide as the chat box and follows it while it grows", async () => {
+  const resized: (() => void)[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(hear: () => void) {
+        resized.push(hear);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  await openTerminal();
+  standAt(find("[data-box]"), 200, 250);
+  await click(".composer__pick");
+
+  standAt(find("[data-box]"), 180, 300);
+  resized.forEach((hear) => hear());
+
+  expect(all('[role="menu"]').map(({ style }) => [style.width, style.top])).toEqual([
+    ["200px", "308px"],
+  ]);
+});
+
+test.for([".composer__pick", ".composer__slash"])(
+  "pressing %s leaves the cursor in the chat box, so the box stays open",
+  async (button) => {
+    await openTerminal();
+    const pressed = find(button);
+    if (!pressed) throw new Error(`there is no ${button}`);
+
+    const movesFocus = fireEvent.mouseDown(pressed);
+
+    expect(movesFocus).toBe(false);
+  },
+);
+
+test("pointing at a model takes the highlight from the one that had it", async () => {
+  await openTerminal();
+  await click(".composer__pick");
+  const [chosen, other] = screen.getAllByRole("menuitemradio");
+  if (!chosen || !other) throw new Error("the menu lists fewer than two models");
+  expect(document.activeElement).toBe(chosen);
+
+  fireEvent.mouseEnter(other);
+
+  expect(document.activeElement).toBe(other);
+});

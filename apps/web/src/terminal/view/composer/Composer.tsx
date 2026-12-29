@@ -10,12 +10,12 @@ import { HintLine } from "./HintLine.tsx";
 import { MessageBox } from "./MessageBox.tsx";
 import { SendButton } from "./SendButton.tsx";
 
-const HAS_OWN_PRESS = "button, textarea, [role='listbox']";
+const HAS_OWN_PRESS = "textarea, [role='listbox']";
 
 function keepTyping(desk: Desk, press: MouseEvent): void {
-  if (press.target instanceof Element && press.target.closest(HAS_OWN_PRESS)) return;
+  if (!(press.target instanceof Element) || press.target.closest(HAS_OWN_PRESS)) return;
   press.preventDefault();
-  focusBox(desk);
+  if (!press.target.closest("button")) focusBox(desk);
 }
 
 function CommandsButton({ desk }: { readonly desk: Desk }) {

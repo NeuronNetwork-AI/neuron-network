@@ -33,6 +33,7 @@ export function ModelItem({ desk, model }: ItemProps) {
       tabIndex={-1}
       role="menuitemradio"
       aria-checked={isOn}
+      onMouseEnter={({ currentTarget }) => currentTarget.focus()}
       onClick={() => chooseFromMenu(desk, model)}
     >
       <span className="menu__name">

@@ -6,6 +6,7 @@
   display: none;
 }
 .menu--models {
+  gap: var(--space-hair);
   position: fixed;
   width: min(440px, calc(100vw - 16px));
   max-height: calc(100dvh - 80px);
