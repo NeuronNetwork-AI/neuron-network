@@ -143,4 +143,22 @@ describe("without a live feed", () => {
 
     expect(FakeFeed.opened).toHaveLength(2);
   });
+
+  test("plays one recording at a time when the feed answers and drops again", async () => {
+    const line = (n: number) => [
+      { ...turn(n), t: n * 2500 },
+      { ...end(n, `line ${n}`), t: n * 2500 },
+    ];
+    const events = [{ ...hello(), t: 0 }, ...[1, 2, 3, 4].flatMap(line)];
+    await replaying(
+      () => json({ ...RECORDING, events }),
+      () => json({ status: "ok" }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+
+    drop();
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+
+    expect(lines()).toEqual(['"line 1"']);
+  });
 });

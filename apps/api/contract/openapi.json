@@ -3002,7 +3002,6 @@
                       "enum": [
                         "body",
                         "report",
-                        "old",
                         "chain",
                         "stale",
                         "signature",

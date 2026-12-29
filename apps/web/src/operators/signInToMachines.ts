@@ -5,7 +5,7 @@ import type { ConnectedWallet } from "../wallet/wallet.ts";
 import { parseWords } from "../wallet/wordsToSign.ts";
 import type { WordsToSign } from "../wallet/wordsToSign.ts";
 import { textOr } from "./fields.ts";
-import { keepMachinesPass, readMachinesPass } from "./machinesPass.ts";
+import { endMachinesSignIn, keepMachinesPass, readMachinesPass } from "./machinesPass.ts";
 import type { PassKeeper } from "./machinesPass.ts";
 import { signedOut } from "./yourMachines.ts";
 import type { Look } from "./yourMachines.ts";
@@ -18,6 +18,7 @@ export type SigningIn = {
   readonly keeper: PassKeeper;
   readonly wallet: ConnectedWallet;
   readonly onAskToSign: () => void;
+  readonly isConnected: () => boolean;
 };
 
 type Answer = { readonly status: number; readonly body: unknown };
@@ -38,13 +39,15 @@ function notSignedIn(wallet: string, { status, body }: Answer): Look {
   return signedOut(wallet, textOr(message, "") || NOT_LOADED);
 }
 
-async function sendSignature({ keeper, wallet }: SigningIn, words: WordsToSign) {
+async function sendSignature(signingIn: SigningIn, words: WordsToSign) {
+  const { keeper, wallet, isConnected } = signingIn;
   const signature = await wallet.signWords(words).catch(() => null);
-  if (!signature) return signedOut(wallet.address, NOT_SIGNED);
+  if (!signature || !isConnected()) return signedOut(wallet.address, NOT_SIGNED);
   const answer = await post(keeper, { message: words.text, signature: toBase64(signature) });
   const pass = passFrom(answer.body);
   if (!pass) return notSignedIn(wallet.address, answer);
   keepMachinesPass(keeper, pass);
+  if (!isConnected()) endMachinesSignIn(keeper);
   return null;
 }
 

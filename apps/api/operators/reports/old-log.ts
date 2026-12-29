@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { AppendLog, eachEntry } from "../../append-log/index.ts";
 import { dayOf, daysBefore } from "./days.ts";
 import type { Day } from "./days.ts";
-import { toldOf } from "./facts.ts";
+import { saysADifference, toldOf } from "./facts.ts";
 import type { ReportEntry } from "./facts.ts";
 import { slotsAtMidnight } from "./midnights.ts";
 import { parseOldReport } from "./old-report.ts";
@@ -22,20 +22,22 @@ function reportsIn(file: string, chain: string): Logged[] {
   return found;
 }
 
-function toldByDay(logged: readonly Logged[], first: Day): ReportEntry[] {
+function toldByDay(logged: readonly Logged[], today: Day): ReportEntry[] {
+  const first = daysBefore(today, KEPT_DAYS);
+  const isPublicNow = (entry: ReportEntry): boolean => entry.at < today || saysADifference(entry);
   const slotAtMidnight = slotsAtMidnight(logged.filter(({ agrees }) => agrees === true).map(({ report, at }) => ({ at, slot: report.slot })));
   const told = new Map<string, ReportEntry>();
   for (const { report, at: arrived, agrees } of logged) {
     const at = dayOf(arrived);
     const entry = at >= first ? toldOf(report, { at, agrees, dayEnd: slotAtMidnight(at) }) : null;
-    if (entry) told.set(entry.id, entry);
+    if (entry && isPublicNow(entry)) told.set(entry.id, entry);
   }
   return [...told.values()].sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key) || a.id.localeCompare(b.id));
 }
 
 export function moveOldLog({ from, to, chain, today }: Moving): void {
   if (!fs.existsSync(from) || fs.existsSync(to)) return;
-  const entries = toldByDay(reportsIn(from, chain), daysBefore(today, KEPT_DAYS));
+  const entries = toldByDay(reportsIn(from, chain), today);
   const next = `${to}.next`;
   fs.writeFileSync(next, "");
   const log = new AppendLog(next);

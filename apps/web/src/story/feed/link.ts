@@ -11,9 +11,10 @@ export type Link = {
   lastId: number;
   isOpened: boolean;
   isReplaying: boolean;
+  replays: number;
 };
 
 export function newLink(room: Room, server: Server): Link {
-  const fresh = { source: null, run: null, lastId: 0, isOpened: false, isReplaying: false };
-  return { room, server, timers: new Timers(), ...fresh };
+  const fresh = { source: null, run: null, lastId: 0, isOpened: false };
+  return { room, server, timers: new Timers(), ...fresh, isReplaying: false, replays: 0 };
 }
