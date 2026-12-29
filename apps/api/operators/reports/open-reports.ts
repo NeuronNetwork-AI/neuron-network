@@ -12,7 +12,7 @@ import type { Checked, OurChain, SignedReport } from "./taking.ts";
 const NOTE_DAY_END_EVERY_MS = 5 * 60_000;
 
 export type LogInfo = { bytes: number; head: string | null };
-export type ReportsSources = { file: string; maxBytes: number; oddAfter: number; chain: string; nodeUrl: () => string; now?: () => number };
+export type ReportsSources = { file: string; maxBytes: number; oddAfter: number; chain: string; nodeUrl: () => string; now?: () => number; log: (line: string) => void };
 export type TakenReport = { ok: true; id: string; agrees: boolean | null } & OperatorsInfo;
 export type OpenReports = {
   file: () => string;
@@ -32,7 +32,7 @@ async function checkedOrDown(checking: Promise<Checked>): Promise<Checked> {
   }
 }
 
-export async function openReports({ file, maxBytes, oddAfter, chain, nodeUrl, now = Date.now }: ReportsSources): Promise<OpenReports> {
+export async function openReports({ file, maxBytes, oddAfter, chain, nodeUrl, now = Date.now, log }: ReportsSources): Promise<OpenReports> {
   const paths = pathsBeside(file);
   const chainAt = (on: string): { chain: string; ours: OurChain & { dayEnds: DayEnds } } => {
     const blocks = ourBlocks(nodeUrl);
@@ -40,9 +40,9 @@ export async function openReports({ file, maxBytes, oddAfter, chain, nodeUrl, no
   };
   let on = chainAt(chain);
   moveOldLog({ from: file, to: paths.published, chain, today: dayOf(now()) });
-  forgetOldLog(file, now());
-  const kept = new KeptReports(paths, { chain, oddAfter, maxBytes, now });
+  const kept = new KeptReports(paths, { chain, oddAfter, maxBytes, now, log });
   const noteDayEnd = async (): Promise<void> => {
+    forgetOldLog(file, now());
     await on.ours.dayEnds.note(dayOf(now())).catch(() => undefined);
   };
   await noteDayEnd();
