@@ -331,6 +331,16 @@ The old names `HOLDERS_MIN_USD` and `HOLDERS_MIN_USD_FROM` count while the new o
 - Switched off, `/sync` answers 404. Operators' nodes wait and try again, and machines that write answers can't fetch the chain's files.
 - `TERMINAL_OPERATORS_ODD_AFTER` (3) is how many times a listed operator may stand alone about a block before it leaves the list. `TERMINAL_OPERATORS_MAX_MB` (1,024) is where the log stops taking reports.
 
+### Private questions
+
+Not for real people yet: [what has to be done first](../../../packages/private-question/README.md#what-was-decided-2026-12-29). To try it on a copy of the server that nobody else uses:
+
+1. Start eight machines or more ([how](../private-questions/README.md#run-a-machine)). Each prints its key, and tries again every 10 seconds until it is listed.
+2. Set `PRIVATE_MACHINES` to the keys, with commas between them, and `SITE_URL` to the address the machines join. A key lasts as long as its machine runs, so keep the machines on.
+3. `privateMachines` in `/feed/health` counts the ones that are here.
+
+To close it again, unset `PRIVATE_MACHINES`. Questions that are waiting are forgotten.
+
 ### Post-quantum keys
 
 `POST_QUANTUM_KEYS=1`. The story and its voices then sign with two keys each, and the chain checks both. **It can't be undone.**
@@ -398,7 +408,7 @@ Other people's machines can write answers on the lane. The node reads each answe
 
 **Set it up.** Set `LANE_INVITE_KEY` to the address of a key made for this alone. That key can't take work itself. `LANE_OPERATORS` can hold the first machines' addresses. It is read until the node has a list of its own.
 
-**Let a machine in, or take it out.** Its owner starts it with `neuron-node write --for https://neuronnetwork.dev --data-dir D`, which prints its address and asks to join. From your own computer, with no restart:
+**Let a machine in, or take it out.** Its owner starts it with `neuron-node write --for https://neuronnetwork.dev --data-dir D --models A,B`, which prints its address and asks to join. From your own computer, with no restart:
 
 ```bash
 neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --requests

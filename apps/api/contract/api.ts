@@ -17,6 +17,12 @@ export type Api = {
   answer: (req: IncomingMessage, res: ServerResponse) => void;
 };
 
+declare module "fastify" {
+  interface FastifyContextConfig {
+    bytes?: string;
+  }
+}
+
 type ErrorHandler = NonNullable<RouteOptions["errorHandler"]>;
 
 class UnreadableBody extends Error {}
@@ -63,7 +69,8 @@ function readAnyBodyAsJson(app: FastifyInstance): void {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser("*", { parseAs: "buffer" }, async (_request: FastifyRequest, body: Buffer) => body);
   app.addHook("preValidation", async (request) => {
-    if (Buffer.isBuffer(request.body)) request.body = parsed(request.body);
+    const takesBytes = request.routeOptions.config.bytes !== undefined;
+    if (!takesBytes && Buffer.isBuffer(request.body)) request.body = parsed(request.body);
   });
 }
 
@@ -98,9 +105,10 @@ function neverSendWhatWasThrown(app: FastifyInstance): void {
 
 function answerPlainJson(app: FastifyInstance): void {
   app.setSerializerCompiler(() => (data) => JSON.stringify(data));
-  app.addHook("onSend", async (_request, reply) => {
+  app.addHook("onSend", async (request, reply, payload) => {
     if (!reply.hasHeader("content-type")) return;
-    reply.header("content-type", "application/json");
+    const { bytes } = request.routeOptions.config;
+    reply.header("content-type", bytes && Buffer.isBuffer(payload) ? bytes : "application/json");
     if (!reply.hasHeader("cache-control")) reply.header("cache-control", "no-store");
   });
 }

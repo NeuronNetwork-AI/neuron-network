@@ -3,7 +3,7 @@ import type { ModelPick } from "./useModelPick.ts";
 
 export function ModelPicker({ models, picked, note, toggle }: ModelPick) {
   return (
-    <fieldset className="pick" hidden={models.length === 0}>
+    <fieldset className="pick" hidden={models.length < 2}>
       <legend>Models to host</legend>
       <p className="pick__lede">The write command below hosts the ones picked.</p>
       <div className="pick__list">

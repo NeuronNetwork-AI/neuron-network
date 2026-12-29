@@ -17,6 +17,7 @@ export const EVERY_PART_CLOSED = {
   operators: { nodeUrl: () => NODE, lane: false, lists: null, startedAt: 0, lastAsked: null, reports: null, lending: null, log: () => {} },
   story: { files: { asks: null, story: null, pages: null }, asks: null, feed: { follow: () => {}, keepOpen: () => {} }, hello: () => ({}) },
   profile: { file: null, site: "https://site.test", profiles: null },
+  privateQuestions: { room: null },
   walletGate: { holders: null },
   chat: { chats: null, refusedByGate: (error: unknown) => error instanceof HolderError },
 };

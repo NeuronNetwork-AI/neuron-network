@@ -30,6 +30,8 @@ Qwen3-4B on a laptop with an M4 Pro and 24 GB of memory. `--bench` measures any 
 
 On the local chain the Step path takes 760 seconds for that question and 12 words. A small model writes more slowly on this card than on the processor, because every word is a trip to the card.
 
+A run can be cut short: `Engine::run_while` asks before each word whether to go on, which is how a stopped answer frees the machine.
+
 ## Checking an answer in one pass
 
 Writing goes a word at a time, but a finished answer can go through the model in one pass, like a question. At each word, the model's pick has to be the word in the text. When something differs, the check names the first place and what the model does there ([`src/reread.rs`](src/reread.rs)).
@@ -49,6 +51,16 @@ It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers
 - **A model split over cards** makes room for a model too big for one. It is no faster than one card, because the cards take turns.
 
 The tests run several cards as one card opened twice.
+
+These have given the processor's answer byte for byte:
+
+| Card | System | Models |
+|---|---|---|
+| Apple M4 Pro's own graphics | macOS, Metal | all seven scored models |
+| Apple M5's own graphics | macOS, Metal | stories260K, SmolLM2-360M |
+| NVIDIA RTX 3060 Ti, 8 GB, driver 621.40 | Windows 10, Vulkan | stories260K, SmolLM2-360M, Qwen3-4B |
+
+On the 3060 Ti, Qwen3-4B reads the question of 1,827 tokens in 20.6 s and writes one reply at 35.5 tokens/s, or 16 at once at 44.6 tokens/s in all. SmolLM2-360M takes 2.0 s, and writes at 70.7 and 149.9 tokens/s.
 
 ### Checking each card on its own
 

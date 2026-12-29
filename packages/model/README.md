@@ -4,7 +4,7 @@ Neuron LLM is the verifiable language model at the heart of Neuron Network. It r
 
 The model's weights sit in a Solana account, and a program works out every word. The math uses whole numbers, so everyone who runs it gets the same answer. The same code in `core/` is built into the program and into the tools here. The program itself is in [apps/chain/programs/neuron_llm](../../apps/chain/programs/neuron_llm), and the [docs page](../../apps/site/docs/llm.html) has how it works, its instructions, its speed and what it cost on mainnet.
 
-Beside it are the [engine](engine/README.md) that writes whole replies at once, the [spend judge](judge/README.md), and the [scorecard](scorecard/README.md) of every model.
+Beside it are the [engine](engine/README.md) that writes whole replies at once, the [program](private-machine/README.md) that answers private questions with it (not in use yet), the [spend judge](judge/README.md), and the [scorecard](scorecard/README.md) of every model.
 
 ## Use it
 

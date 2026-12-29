@@ -14,9 +14,7 @@ function useHostableModels(): readonly ChainModel[] {
   const { server } = useServices();
   const [models, setModels] = useState<readonly ChainModel[]>([]);
   useEffect(() => {
-    void loadChainModels(server).then((found) => {
-      if (found.length >= 2) setModels(found);
-    });
+    void loadChainModels(server).then(setModels);
   }, [server]);
   return models;
 }

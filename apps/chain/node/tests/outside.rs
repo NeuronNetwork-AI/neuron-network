@@ -313,9 +313,10 @@ impl Net {
                 cards: Some(cards.into()),
                 ..Default::default()
             },
-            models: None,
+            models: Some(vec![lane_model()]),
             fake_free_memory: None,
             fake_cards_memory: None,
+            fake_disk: None,
         }
     }
 
@@ -474,7 +475,8 @@ async fn answers_served_for_another_model_are_refused_and_worked_out_here() {
         card_reference::path(&data, &other),
     )
     .unwrap();
-    let options = net.write_options("writer", &key, "processor");
+    let mut options = net.write_options("writer", &key, "processor");
+    options.models = Some(vec![model, other]);
 
     let writer = Writer::open(&options).await.unwrap();
 
@@ -486,26 +488,6 @@ async fn answers_served_for_another_model_are_refused_and_worked_out_here() {
     assert_eq!(kept.model, other.to_string());
 }
 
-/// stories15M as a blob, or `None` without its weights.
-fn stories15m() -> Option<Vec<u8>> {
-    use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
-    let weights = rollup_dir().join("../../packages/model/weights");
-    let (Ok(ck), Ok(tk)) = (
-        std::fs::read(weights.join("stories15M.bin")),
-        std::fs::read(weights.join("tokenizer.bin")),
-    ) else {
-        eprintln!("no stories15M weights; skipped");
-        return None;
-    };
-    let ck = Checkpoint::parse(&ck).unwrap();
-    Some(convert(
-        &ck,
-        &Tokenizer::parse(&tk, ck.shape.vocab).unwrap(),
-    ))
-}
-
-/// A model too big for the memory a machine has free is left out before it is loaded, with both
-/// numbers, and the machine writes with the models that fit; named on its own, it is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_writer_leaves_out_a_model_that_does_not_fit_in_its_memory_and_offers_the_rest() {
     let key = keypair(40);
@@ -533,6 +515,7 @@ async fn a_writer_leaves_out_a_model_that_does_not_fit_in_its_memory_and_offers_
     };
     let mut options = net.write_options("writer", &key, "processor");
     options.fake_free_memory = Some(big_len / 2);
+    options.models = Some(vec![lane_model(), big_model]);
 
     let writer = Writer::open(&options).await.unwrap();
 
@@ -543,7 +526,7 @@ async fn a_writer_leaves_out_a_model_that_does_not_fit_in_its_memory_and_offers_
     assert_eq!(
         said,
         format!(
-            "model {big_model} needs {:.1} GB of free memory to load, and this machine has {:.1} GB free; it isn't offered",
+            "none of the models chosen for this machine runs on it: model {big_model} needs {:.1} GB of free memory to load, and this machine has {:.1} GB free; it isn't offered",
             big_len as f64 / 1e9,
             (big_len / 2) as f64 / 1e9
         )
@@ -715,42 +698,6 @@ async fn a_list_with_a_model_the_chain_does_not_have_is_refused_by_name() {
         said.starts_with(&format!("not models of this chain: {nowhere} ")),
         "{said}"
     );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_model_the_chain_has_later_waits_until_the_owner_adds_it() {
-    let key = keypair(40);
-    let Some(net) = Net::open_with_models("list-later", Some(outside(&[&key])), 1).await else {
-        return;
-    };
-    let (first, later) = (lane_model(), other_model(0));
-    let mut options = net.write_options("writer", &key, "processor");
-    options.models = Some(vec![first]);
-    let before = Writer::open(&options).await.unwrap();
-    assert_eq!(before.models(), &[first][..]);
-    drop(before);
-
-    let restarted = Writer::open(&options).await.unwrap();
-    assert_eq!(restarted.models(), &[first][..]);
-    assert_eq!(restarted.left_out()[0].model, later);
-
-    options.models = Some(vec![first, later]);
-    let added = Writer::open(&options).await.unwrap();
-    assert_eq!(added.models(), &[first, later][..]);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_machine_with_no_list_holds_every_model_the_chain_has() {
-    let key = keypair(40);
-    let Some(net) = Net::open_with_models("list-none", Some(outside(&[&key])), 1).await else {
-        return;
-    };
-    let options = net.write_options("writer", &key, "processor");
-
-    let writer = Writer::open(&options).await.unwrap();
-
-    assert_eq!(writer.models(), &[lane_model(), other_model(0)][..]);
-    assert!(writer.left_out().is_empty());
 }
 
 /// A call for work that doesn't wait.

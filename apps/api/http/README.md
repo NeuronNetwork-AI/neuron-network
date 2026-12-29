@@ -12,4 +12,4 @@ Reads a request and answers it, the same way in every feature.
 ## Must not
 
 - Know any feature, its routes or its rules.
-- Keep a count of its own. `apps/api/server.ts` makes one with `allowance`, and every feature gets that one as `allowed`.
+- Keep a count of its own. `apps/api/server.ts` makes one with `allowance`, and every feature gets that one as `allowed`. Work only one feature does, and that a stranger could use to spend everybody's calls, gets a count of its own there: signing and checking [tokens](../private-questions/README.md) does.

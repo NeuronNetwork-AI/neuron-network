@@ -29,6 +29,7 @@
 
 mod answers;
 mod daily;
+mod refused;
 mod reports;
 
 pub use {
@@ -36,7 +37,10 @@ pub use {
     daily::{Daily, Through, DAILY_FILE},
 };
 
+pub(crate) use refused::may_pass;
+
 use {
+    self::refused::Refused,
     crate::{
         chain::{AnswersRun, Chain, NotReplayed},
         config::{SettlementConfig, StorageConfig},
@@ -516,16 +520,16 @@ impl Source {
         status: reqwest::StatusCode,
         said: &[u8],
     ) -> anyhow::Error {
-        let said = String::from_utf8_lossy(said);
-        anyhow!(
-            "{}{path} answered {status}{}",
-            self.base,
-            if said.is_empty() {
-                String::new()
-            } else {
-                format!(": {}", said.chars().take(200).collect::<String>())
-            }
-        )
+        let said: String = String::from_utf8_lossy(said).chars().take(200).collect();
+        let refused = Refused {
+            address: format!("{}{path}", self.base),
+            status,
+            said: match said.is_empty() {
+                true => said,
+                false => format!(": {said}"),
+            },
+        };
+        refused.into()
     }
 
     /// The first `n` bytes of `path`'s answer, or all of it if it is shorter. The rest isn't read.
@@ -583,7 +587,7 @@ impl Source {
                 response.content_length().unwrap_or(0) / 1_000_000
             );
         }
-        let part = PathBuf::from(format!("{}.part", dest.display()));
+        let part = part_of(dest);
         let mut file = tokio::fs::File::create(&part)
             .await
             .with_context(|| format!("creating {}", part.display()))?;
@@ -770,15 +774,7 @@ pub(crate) fn safe_genesis_path(file: &str) -> bool {
     })
 }
 
-/// Give a new data dir the chain's genesis: the files it names, each checked against its
-/// sha256, then the genesis file itself, last, so that a data dir with a genesis file has
-/// everything it names.
-pub(crate) async fn fetch_genesis(
-    source: &Source,
-    info: &Info,
-    data_dir: &Path,
-    budget: &mut u64,
-) -> Result<()> {
+pub(crate) async fn read_genesis(source: &Source, info: &Info) -> Result<(Genesis, String)> {
     let text = String::from_utf8(source.read("/sync/genesis.json", MAX_GENESIS_BYTES).await?)
         .context("the followed node's genesis file isn't text")?;
     let genesis: Genesis = serde_json::from_str(&text)
@@ -791,40 +787,60 @@ pub(crate) async fn fetch_genesis(
         );
     }
     genesis.check("the followed node's genesis file")?;
-    tokio::fs::create_dir_all(data_dir)
-        .await
-        .with_context(|| format!("creating {}", data_dir.display()))?;
-    for (file, sha256) in genesis_files(&genesis) {
+    for (file, _) in genesis_files(&genesis) {
         if !safe_genesis_path(file) {
             bail!("the followed node's genesis file names {file:?}, which isn't a file in programs/ or models/");
         }
-        let dest = data_dir.join(file);
-        let have = {
-            let dest = dest.clone();
-            tokio::task::spawn_blocking(move || sha256_file(&dest)).await?
-        };
-        if have.as_deref() == Some(sha256) {
-            continue;
-        }
-        tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
-        let started = Instant::now();
-        let got = source
-            .download(&format!("/sync/file/{file}"), &dest, budget)
-            .await?;
-        if got != sha256 {
-            let _ = tokio::fs::remove_file(&dest).await;
-            bail!("{file} from the followed node has sha256 {got}, and its genesis file says {sha256}");
-        }
-        let bytes = tokio::fs::metadata(&dest)
-            .await
-            .map(|m| m.len())
-            .unwrap_or(0);
-        info!(
-            "got {file}: {:.1} MB in {:.1?}, sha256 as the genesis file says",
-            bytes as f64 / 1e6,
-            started.elapsed()
-        );
     }
+    Ok((genesis, text))
+}
+
+async fn fetch_genesis_file(
+    source: &Source,
+    (file, sha256): (&str, &str),
+    data_dir: &Path,
+    budget: &mut u64,
+) -> Result<()> {
+    let dest = data_dir.join(file);
+    if is_at(&dest, sha256).await? {
+        return Ok(());
+    }
+    tokio::fs::create_dir_all(dest.parent().expect("a path in a folder")).await?;
+    let started = Instant::now();
+    let got = source
+        .download(&format!("/sync/file/{file}"), &dest, budget)
+        .await?;
+    if got != sha256 {
+        let _ = tokio::fs::remove_file(&dest).await;
+        bail!("{file} from the followed node has sha256 {got}, and its genesis file says {sha256}");
+    }
+    let bytes = tokio::fs::metadata(&dest).await.map_or(0, |m| m.len());
+    info!(
+        "got {file}: {:.1} MB in {:.1?}, sha256 as the genesis file says",
+        bytes as f64 / 1e6,
+        started.elapsed()
+    );
+    Ok(())
+}
+
+async fn fetch_missing_genesis_files(
+    source: &Source,
+    genesis: &Genesis,
+    data_dir: &Path,
+    budget: &mut u64,
+) -> Result<()> {
+    for named in genesis_files(genesis) {
+        if !data_dir.join(named.0).exists() {
+            fetch_genesis_file(source, named, data_dir, budget).await?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn keep_genesis(data_dir: &Path, text: &str) -> Result<()> {
+    tokio::fs::create_dir_all(data_dir)
+        .await
+        .with_context(|| format!("creating {}", data_dir.display()))?;
     let path = data_dir.join(GENESIS_FILE);
     let tmp = data_dir.join(format!("{GENESIS_FILE}.tmp"));
     tokio::fs::write(&tmp, text.as_bytes()).await?;
@@ -838,6 +854,25 @@ pub(crate) async fn fetch_genesis(
     let data_dir = data_dir.to_path_buf();
     tokio::task::spawn_blocking(move || sync_dir(&data_dir)).await??;
     Ok(())
+}
+
+async fn fetch_genesis(
+    source: &Source,
+    info: &Info,
+    data_dir: &Path,
+    budget: &mut u64,
+) -> Result<()> {
+    let (genesis, text) = read_genesis(source, info).await?;
+    for named in genesis_files(&genesis) {
+        fetch_genesis_file(source, named, data_dir, budget).await?;
+    }
+    keep_genesis(data_dir, &text).await
+}
+
+async fn is_at(path: &Path, sha256: &str) -> Result<bool> {
+    let path = path.to_path_buf();
+    let have = tokio::task::spawn_blocking(move || sha256_file(&path)).await?;
+    Ok(have.as_deref() == Some(sha256))
 }
 
 fn sha256_file(path: &Path) -> Option<String> {
@@ -854,11 +889,35 @@ pub(crate) async fn their_genesis(source: &Source) -> Result<Genesis> {
         .context("the followed node's genesis file doesn't read as one")
 }
 
-/// Gets the files of models added to the chain, one at a time, into their place in the data dir.
+pub(crate) struct WantedFile {
+    pub model: Pubkey,
+    pub path: String,
+    pub sha256: String,
+    pub length: u64,
+}
+
+impl WantedFile {
+    fn of(file: &ModelFile) -> WantedFile {
+        WantedFile {
+            model: file.model,
+            path: format!("{}/{}.nllm", crate::genesis::MODELS_DIR, file.model),
+            sha256: hex::encode(file.sha256),
+            length: file.length,
+        }
+    }
+}
+
+fn part_of(dest: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.part", dest.display()))
+}
+
+fn unchecked_at(dest: &Path) -> PathBuf {
+    dest.with_extension("nllm.new")
+}
+
 pub(crate) struct ModelFiles {
     source: Source,
     data_dir: PathBuf,
-    /// The largest file taken.
     max_bytes: u64,
     one: tokio::sync::Mutex<()>,
 }
@@ -873,30 +932,35 @@ impl ModelFiles {
         }
     }
 
-    /// `file` is in its place after this: it was already, or it came from the followed node.
-    /// Spends `budget`.
+    pub(crate) async fn has(&self, path: &str, sha256: &str) -> Result<bool> {
+        is_at(&self.data_dir.join(path), sha256).await
+    }
+
     pub(crate) async fn get(&self, file: &ModelFile, budget: &mut u64) -> Result<()> {
         let _one = self.one.lock().await;
-        let dest = models::path(&self.data_dir, &file.model);
-        let sha256 = hex::encode(file.sha256);
-        let have = {
-            let (dest, length) = (dest.clone(), file.length);
-            tokio::task::spawn_blocking(move || {
-                std::fs::metadata(&dest)
-                    .is_ok_and(|m| m.len() == length)
-                    .then(|| sha256_file(&dest))
-                    .flatten()
-            })
-            .await?
-        };
-        if have.as_ref() == Some(&sha256) {
+        let wanted = WantedFile::of(file);
+        if self.has(&wanted.path, &wanted.sha256).await? {
             return Ok(());
         }
-        if file.length > *budget {
+        self.fetch(&wanted, budget).await
+    }
+
+    pub(crate) async fn forget_unfinished(&self, path: &str) {
+        let unchecked = unchecked_at(&self.data_dir.join(path));
+        for left in [part_of(&unchecked), unchecked] {
+            let _ = tokio::fs::remove_file(left).await;
+        }
+    }
+
+    pub(crate) async fn fetch(&self, wanted: &WantedFile, budget: &mut u64) -> Result<()> {
+        let dest = self.data_dir.join(&wanted.path);
+        let mb = |bytes: u64| bytes as f64 / 1e6;
+        if wanted.length > *budget {
             bail!(
-                "model {} is {:.1} MB, more than this node may download: start it with a larger --max-download-mb, or put the file at {} yourself",
-                file.model,
-                file.length as f64 / 1e6,
+                "model {} is {:.1} MB, more than this node may download ({:.1} MB left): start it with a larger --max-download-mb, or put the file at {} yourself",
+                wanted.model,
+                mb(wanted.length),
+                mb(*budget),
                 dest.display()
             );
         }
@@ -904,39 +968,30 @@ impl ModelFiles {
         let started = Instant::now();
         info!(
             "getting model {} from {}: {:.1} MB",
-            file.model,
+            wanted.model,
             self.source.base(),
-            file.length as f64 / 1e6
+            mb(wanted.length)
         );
-        // Never in place before it is checked: the node takes a file that is there as the model's.
-        let new = dest.with_extension("nllm.new");
-        let mut most = file.length;
+        let unchecked = unchecked_at(&dest);
+        let path = format!("/sync/file/{}", wanted.path);
         let got = self
             .source
-            .download(
-                &format!(
-                    "/sync/file/{}/{}.nllm",
-                    crate::genesis::MODELS_DIR,
-                    file.model
-                ),
-                &new,
-                &mut most,
-            )
+            .download(&path, &unchecked, &mut wanted.length.clone())
             .await?;
-        *budget -= file.length;
-        if got != sha256 {
-            let _ = tokio::fs::remove_file(&new).await;
-            bail!("the file of model {} from the followed node has sha256 {got}, and the chain says {sha256}", file.model);
+        *budget -= wanted.length;
+        if got != wanted.sha256 {
+            let _ = tokio::fs::remove_file(&unchecked).await;
+            bail!("the file of model {} from the followed node has sha256 {got}, and the chain says {}", wanted.model, wanted.sha256);
         }
-        tokio::fs::rename(&new, &dest)
+        tokio::fs::rename(&unchecked, &dest)
             .await
-            .with_context(|| format!("moving {} into place", new.display()))?;
+            .with_context(|| format!("moving {} into place", unchecked.display()))?;
         let dir = dest.parent().expect("a path in a folder").to_path_buf();
         tokio::task::spawn_blocking(move || sync_dir(&dir)).await??;
         info!(
             "got model {}: {:.1} MB in {:.1?}, sha256 as the chain says",
-            file.model,
-            file.length as f64 / 1e6,
+            wanted.model,
+            mb(wanted.length),
             started.elapsed()
         );
         Ok(())
@@ -1064,6 +1119,7 @@ impl Follower {
                 info.genesis.blockhash
             );
         }
+        fetch_missing_genesis_files(&source, &genesis, &data_dir, &mut budget).await?;
         let theirs = their_genesis(&source).await?;
         let mut change = RuleChange::between(&genesis.upgrades, &theirs.upgrades);
         if let Some(c) = change.take_if(|_| options.accept_upgrades) {

@@ -77,7 +77,8 @@
     ];
     const writeSteps = [
       `For writing answers it needs ${pc.card}. Check that the card is there before going on.`,
-      `Start it writing answers:\n   ${run(`write --for ${SITE} --data-dir ${pc.writeDir}`)}\n   On its first start it prints "made this operator's key: " followed by the machine's address, then checks the card. Give me that address and the name of the card it loaded on. If the card check fails, show me what it printed.`,
+      `List the models it can write with:\n   ${run(`write --for ${SITE} --data-dir ${pc.writeDir} --list-models`)}\n   It prints each one's address, the size of its download and whether it fits this ${pc.noun}. Show me the list and ask me which ones to host. It downloads those and no others.`,
+      `Start it writing answers, with the addresses I chose after --models, separated by commas:\n   ${run(`write --for ${SITE} --data-dir ${pc.writeDir} --models ADDRESSES`)}\n   On its first start it prints "made this operator's key: " followed by the machine's address, then checks the card. Give me that address and the name of the card it loaded on. If the card check fails, show me what it printed.`,
       `Link the machine to my wallet: I connect my wallet on ${SITE}/operators/, enter the address under "Link your machines to your wallet" and approve the message. The page then gives me a \`neuron-node link\` command. Run it here within five minutes, with \`${pc.program}\` and the same --data-dir. Once my wallet passes the network's NEURON check, the machine is let in by itself and starts writing.`,
     ];
     const checkSteps = [

@@ -10,6 +10,8 @@ on:
       - "packages/model/cli/**"
       - "packages/model/core/**"
       - "packages/model/engine/**"
+      - "packages/model/private-machine/**"
+      - "packages/private-question/tests/one-exchange.json"
       - "packages/model/Cargo.toml"
       - "packages/model/Cargo.lock"
       - "packages/model/scripts/fetch.sh"
@@ -57,5 +59,7 @@ jobs:
             apps/chain
           cache-on-failure: true
       - uses: ./.github/actions/test-files
+      - name: The part that runs on graphics cards builds with the repo's Rust
+        run: cargo check --locked --manifest-path packages/model/Cargo.toml -p neuron-llm --features gpu
       - name: The model's tests
         run: npm run model:test

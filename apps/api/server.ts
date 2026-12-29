@@ -16,6 +16,8 @@ import type { ModelsParts } from "./models/index.ts";
 import { LastAsked, Lending, openReports } from "./operators/index.ts";
 import { openPicks } from "./picks/index.ts";
 import type { OpenPicks, SavedPicks, StoryEntry } from "./picks/index.ts";
+import { openPrivateQuestions } from "./private-questions/index.ts";
+import type { PrivateDesk } from "./private-questions/index.ts";
 import { openProfiles } from "./profile/index.ts";
 import { readSettings } from "./settings/index.ts";
 import type { Settings } from "./settings/index.ts";
@@ -42,7 +44,7 @@ type Reports = Awaited<ReturnType<typeof openReports>>;
 type Readers = { chats: ChatRooms; gate: WalletGate; lending: Lending | null; models: ModelsParts["list"] };
 type Running = { settings: Settings; feed: Feed; chain: RunningChain; story: Story; model: ModelFile };
 type Up = { chain: RunningChain | null; story: Story | null; web: Server | null };
-type Opened = Running & { picks: OpenPicks | null; profiles: Profiles | null; reports: Reports | null; readers: Readers | null };
+type Opened = Running & { picks: OpenPicks | null; profiles: Profiles | null; reports: Reports | null; readers: Readers | null; privateDesk: PrivateDesk | null };
 
 function picksOf({ settings, chain, story, saved, onTaken }: Omit<Running, "feed" | "model"> & { saved: Saved; onTaken: (...taken: Parameters<Profiles["notePicks"]>) => void }): OpenPicks | null {
   const { features, files } = settings;
@@ -185,7 +187,7 @@ function chainInfo({ settings, chain, story, model, picks, profiles, reports }: 
   };
 }
 
-function health({ settings, feed, story, profiles, readers }: Opened) {
+function health({ settings, feed, story, profiles, readers, privateDesk }: Opened) {
   const told = story.info();
   return {
     status: "ok",
@@ -200,12 +202,13 @@ function health({ settings, feed, story, profiles, readers }: Opened) {
     readerTerminal: readers ? readers.chats.info() : null,
     holders: readers ? readers.gate.status() : null,
     lending: readers?.lending ? readers.lending.status() : null,
+    privateMachines: privateDesk && privateDesk.room.machines,
     uptimeSeconds: Math.round((Date.now() - feed.started) / 1000),
   };
 }
 
 function webOf(opened: Opened, lastAsked: LastAsked | null): Server {
-  const { settings, feed, chain, story, picks, profiles, reports, readers } = opened;
+  const { settings, feed, chain, story, picks, profiles, reports, readers, privateDesk } = opened;
   const { files, features } = settings;
   const lane = settings.chain.lane !== null;
   const nodeUrl = (): string => chain.url;
@@ -222,6 +225,7 @@ function webOf(opened: Opened, lastAsked: LastAsked | null): Server {
     profile: { file: files.profiles, site: settings.site, profiles },
     walletGate: { holders: readers && readers.gate.holders },
     chat: { chats: readers && readers.chats, refusedByGate: (error) => error instanceof HolderError },
+    privateQuestions: { desk: privateDesk },
   };
   return serveWeb({ ...settings.web, parts, health: () => ({ ...health(opened), reads: explorer.stats() }), log: say });
 }
@@ -307,8 +311,9 @@ async function run(settings: Settings): Promise<void> {
   reports = await reportsOf(now);
   await teller.carryOn({ picks, profiles });
   const readers = features.readerTerminal ? await readersOf(now, encoder) : null;
+  const privateDesk = settings.privateQuestions && await openPrivateQuestions({ ...settings.privateQuestions, site: settings.site });
   if (told.record) feed.emit(teller.hello());
-  else up.web = webOf({ ...now, picks, profiles, reports, readers }, lastAsked);
+  else up.web = webOf({ ...now, picks, profiles, reports, readers, privateDesk }, lastAsked);
   sayWhatRuns(now);
 
   await teller.run();

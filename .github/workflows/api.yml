@@ -12,6 +12,7 @@ on:
       - "packages/lane-client/**"
       - "packages/model-client/**"
       - "packages/model/**"
+      - "packages/private-question/**"
       - "apps/chain/Cargo.toml"
       - "apps/chain/Cargo.lock"
       - "apps/chain/rust-toolchain.toml"
@@ -68,10 +69,10 @@ jobs:
             apps/chain
           cache-on-failure: true
       - uses: ./.github/actions/test-files
-      - name: The node and the model tool
+      - name: The node, the model tool and the private machine
         run: |
           (cd apps/chain && cargo build --release --locked -p neuron-node)
-          cargo build --release --locked --manifest-path packages/model/Cargo.toml -p neuron-llm
+          cargo build --release --locked --manifest-path packages/model/Cargo.toml -p neuron-llm -p neuron-private-machine
       - name: Converted models and the site's typeface
         id: converted
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

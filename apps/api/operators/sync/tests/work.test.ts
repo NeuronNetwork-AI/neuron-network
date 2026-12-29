@@ -153,7 +153,7 @@ test("an operator's machine writes the answer through the driver, and nobody els
   fs.writeFileSync(keyFile, JSON.stringify([...key.secretKey]));
   const node = await startLocalNode({ work, programSo: PROGRAM, blockTimeMs: 50, models: [{ path: BLOB }], lane: { operators: { keys: [key.publicKey.toBase58()], writeHere: false } } });
   const { server, seen, url } = await serve(node);
-  const writer = spawn(NODE_BIN, ["write", "--for", url, "--data-dir", path.join(machine, "data"), "--key", keyFile, "--cards", "processor"], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, RUST_LOG: "info" } });
+  const writer = spawn(NODE_BIN, ["write", "--for", url, "--data-dir", path.join(machine, "data"), "--key", keyFile, "--cards", "processor", "--models", String(found(node.models[0]))], { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, RUST_LOG: "info" } });
   let log = "";
   writer.stderr.on("data", (d) => (log += d));
   const left = new Promise<number | NodeJS.Signals | null>((resolve) => writer.on("exit", (code, signal) => resolve(code ?? signal)));

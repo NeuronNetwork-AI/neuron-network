@@ -12,6 +12,7 @@ COPY packages/model/Cargo.toml packages/model/Cargo.lock packages/model/
 COPY packages/model/core packages/model/core
 COPY packages/model/cli packages/model/cli
 COPY packages/model/engine packages/model/engine
+COPY packages/model/private-machine packages/model/private-machine
 COPY apps/chain/Cargo.toml apps/chain/Cargo.lock apps/chain/
 COPY apps/chain/sequencer apps/chain/sequencer
 COPY apps/chain/node apps/chain/node
@@ -63,6 +64,7 @@ COPY LICENSES LICENSES
 COPY apps/api/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
 COPY apps/api apps/api
 COPY packages/model-client packages/model-client
+COPY packages/private-question packages/private-question
 COPY packages/model/scripts packages/model/scripts
 RUN mkdir deploy llm \
  && ln -s api apps/terminal \

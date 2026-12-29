@@ -37,6 +37,7 @@ test("with nothing set, a story runs here on a chain of its own, with every feat
     reports: { maxBytes: 1024 ** 3, oddAfter: 3 },
     gate: { env: {}, mint: NEURON_MINT, priceUrl: "https://lite-api.jup.ag/price/v3" },
     lending: null,
+    privateQuestions: null,
     site: "https://neuronnetwork.dev",
   });
 });

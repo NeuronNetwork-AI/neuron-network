@@ -36,7 +36,7 @@ test("on your own computer every command to run follows your own chain", async (
   await opened();
 
   expect(commands()).toHaveLength(6);
-  expect(commands()).toContain(WRITE);
+  expect(commands()).toContain(`${WRITE} --models SmallAddress,LargeAddress`);
   expect(commands()).toContain(FOLLOW);
   expect(commands().filter((text) => /neuronnetwork\.dev|--chain-id/.test(text))).toEqual([]);
 });
@@ -60,14 +60,20 @@ test("unpicking a model leaves only the others in every write command", async ()
   expect(commands()).toContain(FOLLOW);
 });
 
-test("picking a model again takes the choice back out of the command", async () => {
+test("with every model picked, every write command names them all", async () => {
+  await opened();
+
+  const all = commands().filter((text) => text.endsWith(" --models SmallAddress,LargeAddress"));
+  expect(all).toHaveLength(3);
+});
+
+test("picking a model again puts it back in the command", async () => {
   const reader = await opened();
   await reader.click(model("SmolLM2"));
 
   await reader.click(model("SmolLM2"));
 
-  expect(commands()).toContain(WRITE);
-  expect(commands().filter((text) => text.includes("--models"))).toEqual([]);
+  expect(commands()).toContain(`${WRITE} --models SmallAddress,LargeAddress`);
 });
 
 test("the last model picked stays picked, and the page says why", async () => {
@@ -105,15 +111,19 @@ test("markup in a model's name is shown as text", async () => {
 });
 
 test.for([
-  ["one model", answer(200, { models: [SMALL] })],
-  ["one model that has an address", answer(200, { models: [SMALL, { name: "No address" }] })],
-  ["no list of models", answer(200, {})],
-  ["a server that is down", () => Promise.reject(new TypeError("down"))],
-] as const)("with %s there is nothing to choose", async ([, models]) => {
+  ["one model", answer(200, { models: [SMALL] }), `${WRITE} --models SmallAddress`],
+  [
+    "one model that has an address",
+    answer(200, { models: [SMALL, { name: "No address" }] }),
+    `${WRITE} --models SmallAddress`,
+  ],
+  ["no list of models", answer(200, {}), WRITE],
+  ["a server that is down", () => Promise.reject(new TypeError("down")), WRITE],
+] as const)("with %s there is nothing to choose", async ([, models, command]) => {
   await opened(models);
 
   expect(screen.queryByRole("group", { name: "Models to host" })).toBeNull();
-  expect(commands()).toContain(WRITE);
+  expect(commands()).toContain(command);
 });
 
 test("the steps by hand start out closed, and a link to them opens them", async () => {

@@ -46,6 +46,15 @@ test("writing alone asks for the card and a wallet link, and doesn't check the c
   expect(text).toContain("Leave it running in its window.");
 });
 
+test("writing starts only once the owner has chosen the models to host", () => {
+  const text = choosing();
+  const [list, start] = [text.indexOf(" --list-models"), text.indexOf(" --models ADDRESSES")];
+
+  expect(list).toBeGreaterThan(0);
+  expect(start).toBeGreaterThan(list);
+  expect(text).toContain("ask me which ones to host");
+});
+
 test("checking alone asks for no card and no wallet", () => {
   const text = choosing({ write: false, check: true });
 

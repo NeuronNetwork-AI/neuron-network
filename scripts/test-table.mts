@@ -104,6 +104,7 @@ const suites: Suite[] = [
   { name: "The rollup's node", where: "`apps/chain/node/`", ...rust("apps/chain/node"), run: "`npm run chain:test`", push: true },
   { name: "The model's math", where: "`packages/model/core/`", ...rust("packages/model/core"), run: "`npm run model:test`", push: true },
   { name: "The model lane's engine", where: "`packages/model/engine/`", ...rust("packages/model/engine"), run: "`npm run model:test`", push: true },
+  { name: "The machine that answers private questions", where: "`packages/model/private-machine/`", ...rust("packages/model/private-machine"), run: "`npm run model:test`", push: true },
   { name: "The API server", where: "`apps/api/`, `packages/`", ...apiTests(), run: "`npm run api:test`", push: true },
   {
     name: "The story replay",
