@@ -37,11 +37,26 @@ fn writing(id: usize, signer: &Signer) -> Writing {
 fn an_answer_nobody_waits_for_any_more_frees_the_model() {
     let writing = writing(0, &Signer::from_secret(&[1; 32]));
     let goes_on = writing.goes_on.clone();
-    assert!(goes_on.is_wanted());
+    assert!(goes_on.begins_a_pass());
 
     drop(writing);
 
-    assert!(!goes_on.is_wanted());
+    assert!(!goes_on.begins_a_pass());
+}
+
+#[test]
+fn a_model_still_reading_a_long_question_isnt_taken_for_silent() {
+    let pace = Pace {
+        piece_every: Duration::ZERO,
+        longest_silence: Duration::from_millis(500),
+    };
+    let writing = writing(0, &Signer::from_secret(&[1; 32]));
+    std::thread::sleep(Duration::from_millis(510));
+    assert!(writing.is_silent(&pace));
+
+    writing.goes_on.begins_a_pass();
+
+    assert!(!writing.is_silent(&pace));
 }
 
 #[test]

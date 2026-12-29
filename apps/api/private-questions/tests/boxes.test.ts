@@ -6,14 +6,16 @@ const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
 const HOUR = 3_600;
 
-test("a question that is already here can't be asked under another key, nor a key be used for another question", async (t) => {
-  const { room } = new ARoom(t);
-  room.ask(KEY, QUESTION);
+test("a key can't be used for another question while it has one, and another key may ask the same question", async (t) => {
+  const here = new ARoom(t);
+  here.room.ask(KEY, QUESTION);
+  here.room.ask(askersKey("x"), QUESTION);
+  const reading = here.room.read(askersKey("x"), 0);
+  here.pass(20);
 
-  assert.deepEqual([room.holds(KEY, QUESTION.fingerprint), room.holds(KEY, "another"), room.holds(askersKey("x"), QUESTION.fingerprint)], [true, false, false]);
-  assert.throws(() => room.ask(askersKey("x"), QUESTION), { code: "asked" });
-  assert.throws(() => room.ask(KEY, aLockedQuestion("z")), { code: "asked" });
-  await assert.rejects(room.read(askersKey("x"), 0), { code: "box" });
+  assert.equal((await reading).ahead, 1);
+  assert.deepEqual([here.room.holds(KEY, QUESTION.fingerprint), here.room.holds(KEY, "another"), here.room.holds(askersKey("y"), QUESTION.fingerprint)], [true, false, false]);
+  assert.throws(() => here.room.ask(KEY, aLockedQuestion("z")), { code: "asked" });
 });
 
 test("a question locked for a machine that isn't listed is refused, and too small a group is told", async (t) => {

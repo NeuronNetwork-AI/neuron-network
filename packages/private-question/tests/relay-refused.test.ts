@@ -16,6 +16,7 @@ function askedOf(...machines: string[]): PrivateRelay {
 }
 
 const unreadable: Order = { do: "tell-no-answer", question: "q", why: "unreadable" };
+const passOver = (machine: string): Order => ({ do: "pass-over", question: "q", machine });
 const answerBy = (machine: string): Order => ({ do: "answer", question: "q", machines: [machine] });
 
 test("a question neither machine can read is given up, nobody is marked, and no other machine is sent it", () => {
@@ -27,13 +28,26 @@ test("a question neither machine can read is given up, nobody is marked, and no 
   assert.deepStrictEqual(relay.ask({ id: "next", group: NAMES.slice(0, 8), bytes: 1 }), []);
 });
 
-test("a machine that refuses what the other can read is marked late and replaced, and the other doesn't write again", () => {
+test("a machine that refuses what the other can read is replaced and not marked, and the other doesn't write again", () => {
   const relay = askedOf(ONE, OTHER);
   relay.ready(THIRD);
   relay.refused("q", ONE, NOW);
 
-  assert.deepStrictEqual(relay.written("q", OTHER, NOW), [{ do: "mark-late", question: "q", machine: ONE }, answerBy(THIRD)]);
+  assert.deepStrictEqual(relay.written("q", OTHER, NOW), [passOver(ONE), answerBy(THIRD)]);
   assert.deepStrictEqual(relay.written("q", THIRD, NOW + 5).map((order) => order.do === "sign" && [...order.machines].sort()), [[OTHER, THIRD].sort()]);
+});
+
+test("a question that opens for one machine only is given up at the second refusal, so it can't go round the whole group", () => {
+  const relay = askedOf(ONE, OTHER);
+  relay.ready(THIRD);
+  relay.ready(FOURTH);
+  relay.written("q", ONE, NOW);
+
+  const [passed, next] = relay.refused("q", OTHER, NOW);
+  const replacing = next?.do === "answer" ? found(next.machines[0]) : "";
+
+  assert.deepStrictEqual(passed, passOver(OTHER));
+  assert.deepStrictEqual(relay.refused("q", replacing, NOW), [unreadable]);
 });
 
 test("a refusal counts once, and only from a machine that was asked", () => {

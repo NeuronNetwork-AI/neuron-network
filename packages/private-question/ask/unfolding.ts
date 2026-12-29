@@ -43,6 +43,8 @@ export class Unfolding {
       this.#early = this.#early.filter((early) => early.machine !== machine);
       return "goes-on";
     }
+    const isWriting = this.#answer.machines.includes(machine) && !this.#toReplace.includes(machine);
+    if (!isWriting) return "goes-on";
     this.#toReplace.push(machine);
     if (this.#toReplace.length < this.#answer.machines.length) return "goes-on";
     this.startOver();

@@ -11,13 +11,13 @@ const SIGNATURE = base64(88);
 const PIECE = base64(364);
 const key = z.string().regex(/^[A-Za-z0-9_-]{43}$/).meta({ description: "32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open" });
 const count = z.int().min(0);
-const question = HASH.meta({ description: "The question's fingerprint" });
+const question = HASH.meta({ description: "The name the site made up for this question, a new one each time it is asked" });
 const statement = z.strictObject({ question: HASH, answer: HASH, rest: HASH });
 
 export const LockedQuestion = z.strictObject({
   suite: z.string().max(100),
   openings: z.array(z.strictObject({ machine, exchange: base64(1496), wrappedKey: base64(64) })).max(MOST_MACHINES),
-  fingerprint: question,
+  fingerprint: HASH.meta({ description: "Of the locked words and their key, together" }),
   body: z.base64(),
 });
 export const Nothing = z.strictObject({});

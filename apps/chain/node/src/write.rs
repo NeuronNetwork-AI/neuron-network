@@ -122,7 +122,8 @@ impl WriteOptions {
         if let Some(size) = self.fake_disk {
             return Some(size - disk::used(&self.data_dir.join(crate::genesis::MODELS_DIR)));
         }
-        disk::free(&self.data_dir)
+        disk::free(&self.data_dir.join(crate::genesis::MODELS_DIR))
+            .or_else(|| disk::free(&self.data_dir))
     }
 
     fn free_memory(&self) -> Option<u64> {

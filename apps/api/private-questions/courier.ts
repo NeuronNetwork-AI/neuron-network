@@ -7,6 +7,7 @@ import type { ToMachine } from "./schemas.ts";
 
 const TO_START_MS = 30_000;
 const TO_SIGN_MS = 10_000;
+const START: What = { tell: "start" };
 
 export type Carried = { readonly relay: PrivateRelay; readonly boxes: Boxes; readonly machines: Machines; readonly owed: Owed; readonly onWrong: (mark: WrongMark) => void };
 type Delivery = Extract<Order, { do: "deliver" }>;
@@ -35,13 +36,18 @@ export class Courier {
     this.follow(relay.gone(machine));
   }
 
+  rest(machine: string): void {
+    this.#carried.machines.rest(machine, Date.now());
+    this.leave(machine);
+  }
+
   #carryOut(order: Order): void {
     const { boxes, machines, onWrong } = this.#carried;
     switch (order.do) {
       case "answer":
         return this.#handOut(order);
       case "sign":
-        return this.#send(order.machines, { ...order, machines: [...order.machines] }, "signature");
+        return this.#send(order.machines, { ...order, machines: [...order.machines] }, { tell: "signature", attempt: order.attempt });
       case "stop":
         return this.#stop(order);
       case "deliver":
@@ -50,8 +56,10 @@ export class Courier {
         return boxes.tell(order.question, { tell: "checked-again" });
       case "tell-no-answer":
         return boxes.end(order.question, { tell: "no-answer", why: order.why }, Date.now());
+      case "pass-over":
+        return boxes.tell(order.question, { tell: "left", machine: order.machine });
       case "mark-late":
-        return this.#rest(order);
+        return this.#dropLate(order);
       case "retest":
         for (const machine of order.machines) {
           machines.keepOut(machine);
@@ -65,12 +73,12 @@ export class Courier {
 
   #handOut({ question, machines }: Extract<Order, { do: "answer" }>): void {
     const locked = this.#carried.boxes.about(question)?.locked;
-    if (locked) this.#send(machines, { do: "answer", question, locked }, "start");
+    if (locked) this.#send(machines, { do: "answer", question, locked }, START);
   }
 
   #send(to: readonly string[], order: ToMachine, what: What): void {
     const { machines, owed } = this.#carried;
-    const by = Date.now() + (what === "start" ? TO_START_MS : TO_SIGN_MS);
+    const by = Date.now() + (what.tell === "start" ? TO_START_MS : TO_SIGN_MS);
     for (const machine of to) {
       owed.expect({ machine, question: order.question }, what, by);
       machines.of(machine)?.order(order);
@@ -90,11 +98,10 @@ export class Courier {
     this.#carried.boxes.end(question, { tell: "answered", at, signatures }, Date.now());
   }
 
-  #rest({ question, machine }: Extract<Order, { do: "mark-late" }>): void {
-    const { boxes, machines, owed } = this.#carried;
+  #dropLate({ question, machine }: Extract<Order, { do: "mark-late" }>): void {
+    const { boxes, owed } = this.#carried;
     owed.settle({ machine, question });
     boxes.tell(question, { tell: "left", machine });
-    machines.rest(machine, Date.now());
-    this.leave(machine);
+    this.rest(machine);
   }
 }

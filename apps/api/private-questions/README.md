@@ -26,7 +26,9 @@ Which machine answers what, and what happens when two answers differ, is decided
 - **Reads and turns wait.** When there is nothing new, the answer comes after up to 20 seconds. That is what lets a page or a machine hear at once without asking all the time.
 - **A turn sent again gets the same answer.** So a machine whose connection broke sends its last turn again, and nothing is lost or counted twice.
 - **A machine proves who it is by signing the site's address and the time.** `SITE_URL` has to be the address machines are told to join. A signature works once, for one site, within a minute.
-- **A machine is late** when it hasn't started within 30 seconds, sends no piece for 10, doesn't sign within 10, or sends something it wasn't asked for. Another takes its place, and it can join again after a minute.
+- **A machine is late** when it hasn't started within 30 seconds, sends no piece for 10, doesn't sign within 10, sends something it wasn't asked for, or more than 16 MB for one question. Another takes its place, and it can join again after a minute.
+- **A machine that can't open a question isn't late.** The fault may be the asker's, so another takes its place and it gets the next question at once. Only after five in a row does it rest for a minute, because a broken machine would refuse everything and always be free for more.
+- **A question has a new name each time it is asked.** So what a machine still sends for a stopped answer isn't taken for the next one, even when the same locked question comes back.
 - **A machine whose answer differed from its partner's gets no more questions** until the server starts again. The test that would let it back in isn't built.
 - Reading costs none of the calls a visitor is allowed, because only somebody who asked has the key. A wrong key does.
 

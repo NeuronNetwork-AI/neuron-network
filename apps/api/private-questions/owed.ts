@@ -1,5 +1,5 @@
 export type Debt = { readonly machine: string; readonly question: string };
-export type What = "start" | "piece" | "signature";
+export type What = { readonly tell: "start" | "piece" } | { readonly tell: "signature"; readonly attempt: number };
 type Due = { readonly what: What; readonly by: number };
 
 export class Owed {

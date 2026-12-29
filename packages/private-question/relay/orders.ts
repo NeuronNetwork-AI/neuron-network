@@ -14,5 +14,6 @@ export type Order =
   | { readonly do: "check-again"; readonly question: string }
   | { readonly do: "tell-no-answer"; readonly question: string; readonly why: NoAnswer }
   | { readonly do: "retest"; readonly machines: readonly string[] }
+  | { readonly do: "pass-over"; readonly question: string; readonly machine: string }
   | { readonly do: "mark-late"; readonly question: string; readonly machine: string }
   | { readonly do: "mark-wrong"; readonly mark: WrongMark };
