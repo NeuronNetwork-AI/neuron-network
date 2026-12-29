@@ -94,6 +94,6 @@ export class Tester implements Hearing {
     const { due, putOut, onFailed } = this.#ways;
     if (proof !== null) onFailed(proof);
     due.doubted(machine);
-    putOut(machine, "failed");
+    putOut(machine, "needs-a-test");
   }
 }

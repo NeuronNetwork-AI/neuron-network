@@ -7712,7 +7712,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "not-listed" | "not-signed" | "failed" | "resting";
+                            error: "not-listed" | "not-signed" | "needs-a-test" | "resting";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

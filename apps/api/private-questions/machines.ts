@@ -4,7 +4,7 @@ import { PrivateRefusal } from "./refusals.ts";
 import { Session } from "./session.ts";
 
 const CLOCKS_APART_SECONDS = 60;
-const REST_MS = { resting: 60_000, failed: 3_600_000 } as const;
+const REST_MS = { resting: 60_000, "needs-a-test": 3_600_000 } as const;
 const SILENCE_MS = 60_000;
 const SECOND_MS = 1000;
 

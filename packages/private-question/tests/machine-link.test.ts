@@ -90,13 +90,13 @@ test("an answer that is written isn't stopped when the machine joins again", asy
 });
 
 test("a machine the site won't have for now says why, and asks again every ten seconds", async (t) => {
-  const { joins, said, pass } = linked(t, [refusal("failed"), refusal("failed")]);
+  const { joins, said, pass } = linked(t, [refusal("needs-a-test"), refusal("needs-a-test")]);
   await pass(0);
   await pass(10);
   await pass(10);
 
   assert.equal(joins.length, 3);
-  assert.deepEqual(said.filter((line) => line.startsWith("joining again")), ["joining again: failed", "joining again: failed"]);
+  assert.deepEqual(said.filter((line) => line.startsWith("joining again")), ["joining again: needs-a-test", "joining again: needs-a-test"]);
 });
 
 test("a machine that is told to leave takes no more turns", async (t) => {
