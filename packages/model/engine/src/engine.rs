@@ -143,6 +143,17 @@ pub(crate) fn classifier(model: &Model) -> Mat {
     m
 }
 
+pub fn turned_bytes(model: &Model) -> u64 {
+    let c = model.cfg;
+    let qkv = c.q_dim() + 2 * c.kv_dim();
+    let turned = |inputs: usize, outputs: usize| inputs * outputs + outputs * 4;
+    let layer = turned(c.dim, qkv)
+        + turned(c.q_dim(), c.dim)
+        + turned(c.dim, 2 * c.hidden)
+        + turned(c.hidden, c.dim);
+    (c.n_layers * layer + turned(c.dim, c.vocab)) as u64
+}
+
 /// Whether every layer of the model is in memory.
 pub(crate) fn has_layers(model: &Model) -> bool {
     (0..model.cfg.n_layers).all(|l| model.has(model.lay.layer_base(l), model.lay.layer_stride))
