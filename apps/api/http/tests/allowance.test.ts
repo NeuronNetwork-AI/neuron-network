@@ -39,6 +39,12 @@ test("the count starts again every ten seconds, for the viewer and for everyone"
   for (let i = 0; i < 10; i++) assert.equal(allowed(`viewer ${i}`, 300), true);
 });
 
+test("a count of one's own has limits of its own", () => {
+  const allowed = allowance({ now: () => WINDOW_START, most: { perClient: 2, total: 3 } });
+
+  assert.deepEqual([allowed("a", 2), allowed("a", 1), allowed("b", 1), allowed("b", 1)], [true, false, true, false]);
+});
+
 test("two allowances don't share a count", () => {
   const first = counted();
   const second = counted();

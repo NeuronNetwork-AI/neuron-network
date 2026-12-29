@@ -31,10 +31,14 @@ export class PrivateRelay {
     this.#mostBytes = mostBytes;
   }
 
+  hasRoomFor(bytes: number): boolean {
+    return this.#bytes + bytes <= this.#mostBytes;
+  }
+
   ask(question: Question): Order[] {
     if (this.#cases.has(question.id)) return [];
     if (!isAGroup(question.group)) return [noAnswer(question.id, "bad-group")];
-    if (this.#bytes + question.bytes > this.#mostBytes) return [noAnswer(question.id, "line-full")];
+    if (!this.hasRoomFor(question.bytes)) return [noAnswer(question.id, "line-full")];
     const asked = new Case(question, this.#arrivals++);
     this.#cases.set(question.id, asked);
     this.#bytes += question.bytes;

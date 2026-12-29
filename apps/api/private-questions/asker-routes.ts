@@ -23,14 +23,14 @@ export function askerRoutes(door: Door): Feature {
       schema: { summary: "What has come in for a question since the last read. Waits up to 20 seconds for something new", body: ReadPosted, response: ReadAnswers },
       onRequest: door.isOpen,
       errorHandler: door.refuse,
-    }, async ({ body: { key, from }, raw }) => door.withSecret(raw, () => door.room.read(key, from)));
+    }, async ({ body: { key, from } }) => door.room.read(key, from));
 
     typed(app).post("/feed/private/stop", {
       schema: { summary: "Stops a question and forgets it", body: StopPosted, response: StopAnswers },
       onRequest: door.isOpen,
       errorHandler: door.refuse,
-    }, async ({ body: { key }, raw }) => {
-      await door.withSecret(raw, async () => door.room.stop(key));
+    }, async ({ body: { key } }) => {
+      door.room.stop(key);
       return { stopped: true as const };
     });
   };

@@ -48,11 +48,13 @@ export class PrivateRoom {
   ask(key: string, locked: LockedQuestion): void {
     const { fingerprint } = locked;
     if (this.#boxes.withKey(key) !== undefined) throw new PrivateRefusal("asked");
+    const text = JSON.stringify(locked);
     this.#boxes.makeRoom();
-    if (this.#boxes.isFull) throw new PrivateRefusal("full");
+    const isFull = this.#boxes.isFull || !this.#relay.hasRoomFor(text.length);
+    if (isFull) throw new PrivateRefusal("full");
     const group = locked.openings.map(({ machine }) => machine);
     if (!this.#machines.areListed(group)) throw new PrivateRefusal("group");
-    const [question, text] = [newName(), JSON.stringify(locked)];
+    const question = newName();
     this.#boxes.open(new AnswerBox({ key, question, fingerprint, locked: text, now: Date.now() }));
     this.#courier.follow(this.#relay.ask({ id: question, group, bytes: text.length }));
   }

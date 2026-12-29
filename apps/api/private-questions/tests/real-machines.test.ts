@@ -17,6 +17,7 @@ import { checkShown } from "../../../../packages/private-question/receipt/index.
 import type { Entry } from "../../../../packages/private-question/registry/index.ts";
 import { aQuestion, makeMachines } from "../../../../packages/private-question/tests/a-question.ts";
 import { found } from "../../../../tests/shared/found.ts";
+import { privateLimits } from "../limits.ts";
 import { PrivateRoom } from "../private-room.ts";
 import { SITE } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
@@ -46,7 +47,7 @@ async function aRunningSite(t: TestContext) {
   const leaving = new AbortController();
   const room = new PrivateRoom({ listed: approved.map(({ machine }) => machine), site: SITE, mostBytes: 1e7, onWrong: () => undefined });
   const tells: News[] = [];
-  const { url, logged } = await aSite(t, { desk: { room, till: await Till.open(Date.now()) }, allowed: () => true });
+  const { url, logged } = await aSite(t, { desk: { room, till: await Till.open(Date.now()), limits: privateLimits() }, allowed: () => true });
   const links = programs.map((program) => {
     const server = new Server(url, leaving.signal);
     const turn = (told: Turn) => (tells.push(...told.tells), server.turn(told));

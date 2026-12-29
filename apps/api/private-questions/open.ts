@@ -1,5 +1,7 @@
 import { Till } from "../../../packages/private-question/tokens/index.ts";
 import { AppendLog } from "../append-log/index.ts";
+import type { Limits } from "./limits.ts";
+import { privateLimits } from "./limits.ts";
 import { evidenceOf } from "./marks.ts";
 import { PrivateRoom } from "./private-room.ts";
 
@@ -8,7 +10,7 @@ const SWEEP_EVERY_MS = 1000;
 
 export type PrivateSettings = { readonly machines: readonly string[]; readonly marksFile: string };
 
-export type PrivateDesk = { readonly room: PrivateRoom; readonly till: Till };
+export type PrivateDesk = { readonly room: PrivateRoom; readonly till: Till; readonly limits: Limits };
 
 export async function openPrivateQuestions({ machines, marksFile, site }: PrivateSettings & { readonly site: string }): Promise<PrivateDesk> {
   const marks = new AppendLog(marksFile);
@@ -18,5 +20,5 @@ export async function openPrivateQuestions({ machines, marksFile, site }: Privat
     room.sweep();
     void till.changeKeyIfDue(Date.now());
   }, SWEEP_EVERY_MS).unref();
-  return { room, till };
+  return { room, till, limits: privateLimits() };
 }

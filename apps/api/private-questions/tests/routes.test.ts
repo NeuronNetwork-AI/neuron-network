@@ -3,9 +3,10 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { fromBase64, toBase64 } from "../../../../packages/private-question/relay/index.ts";
 import { blindTokens, finishTokens, Till } from "../../../../packages/private-question/tokens/index.ts";
+import { privateLimits } from "../limits.ts";
 import type { PrivateDesk } from "../open.ts";
 import { PrivateRoom } from "../private-room.ts";
-import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, SITE } from "./a-room.ts";
+import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, SITE, START_MS } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
 const KEY = askersKey("k");
@@ -15,9 +16,11 @@ const { openings, ...rest } = aLockedQuestion();
 const LOCKED = { ...rest, openings: openings.map(({ machine }) => ({ machine, exchange: EXCHANGE, wrappedKey: WRAPPED })) };
 const PATHS = ["till", "tokens", "ask", "read", "stop", "machine/join", "machine/turn"];
 
+const TOKEN_WAITS_MS = 10_000;
+
 type Given = { desk?: PrivateDesk | null; allowed?: (client: string, calls: number) => boolean };
 
-const aDesk = async (mostBytes = 1e7): Promise<PrivateDesk> => ({ room: new PrivateRoom({ listed: LISTED, site: SITE, mostBytes, onWrong: () => {} }), till: await Till.open(Date.now()) });
+const aDesk = async (mostBytes = 1e7, limits = privateLimits()): Promise<PrivateDesk> => ({ room: new PrivateRoom({ listed: LISTED, site: SITE, mostBytes, onWrong: () => {} }), till: await Till.open(Date.now()), limits });
 
 async function served(t: TestContext, { desk, allowed }: Given = {}) {
   const costs: number[] = [];
@@ -61,21 +64,23 @@ test("a question goes to a machine as it was locked, and its asker reads what th
   assert.notEqual(question, LOCKED.fingerprint);
   assert.deepEqual(read, { status: 200, body: { told: [{ tell: "piece", machine: LISTED[0], piece: PIECE }], next: 2, ended: false, ahead: null } });
   assert.deepEqual(await post("stop", { key: KEY }), { status: 200, body: { stopped: true } });
-  assert.deepEqual([costs, logged], [[150, 5, 5], []]);
+  assert.deepEqual([costs, logged], [[5, 5], []]);
 });
 
-test("a wrong key or pass is refused and costs calls, so nobody can guess one", async (t) => {
+test("a wrong key or pass is refused, and uses up no calls of somebody else behind the same address", async (t) => {
   const { post, costs } = await served(t);
   const answers = [await post("read", { key: KEY, from: 0 }), await post("stop", { key: KEY }), await post("machine/turn", { pass: KEY, turn: 1, tells: [] })];
 
   assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), [[404, "box"], [404, "box"], [401, "pass"]]);
-  assert.deepEqual(costs, [5, 5, 5]);
+  assert.deepEqual(costs, []);
 });
 
 test("whoever is over the limit is refused before what they sent is read", async (t) => {
-  const { post } = await served(t, { allowed: () => false });
+  const no = () => false;
+  const { post } = await served(t, { allowed: no, desk: await aDesk(1e7, { purses: no, checks: no }) });
+  const answers = [await post("tokens", "not json"), await post("machine/join", "not json"), await post("ask", "not json", "A".repeat(216))];
 
-  assert.deepEqual([(await post("tokens", "not json")).status, (await post("machine/join", "not json")).status], [429, 429]);
+  assert.deepEqual(answers.map(({ status }) => status), [429, 429, 429]);
 });
 
 test("a body of the wrong shape or size is refused in plain words", async (t) => {
@@ -122,21 +127,35 @@ test("a token pays for one question, and asking again after a lost answer costs 
   assert.equal((await post("ask", first, token)).status, 401);
 });
 
-test("a question without a genuine token is refused before it is read, and costs calls", async (t) => {
+test("getting tokens uses up none of the site's calls, and one address gets them twice in ten seconds", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: START_MS });
   const { post, buy, costs } = await served(t);
+  await buy();
+  await buy();
+  const third = await post("tokens", { request: "" });
+  t.mock.timers.tick(TOKEN_WAITS_MS);
+
+  assert.deepEqual([third.status, third.body["error"], costs], [429, "rate", []]);
+  assert.equal((await buy()).length, 5);
+});
+
+test("a question without a genuine token is refused before it is read", async (t) => {
+  const { post, buy } = await served(t);
   const [foreign] = await (await served(t)).buy();
   const answers = [await post("ask", "not json"), await post("ask", "not json", "A".repeat(216)), await post("ask", "not json", foreign)];
 
   assert.deepEqual(answers.map(({ status, body }) => [status, body["error"]]), Array(3).fill([401, "token"]));
-  assert.deepEqual(costs, [5, 5, 5]);
   assert.equal((await buy()).length, 5);
 });
 
 test("a token isn't spent on a question the site had no room for", async (t) => {
-  const desk = await aDesk(0);
-  const { post, buy } = await served(t, { desk });
-  const [token = ""] = await buy();
+  const size = JSON.stringify(LOCKED).length;
+  for (const mostBytes of [0, size - 1]) {
+    const desk = await aDesk(mostBytes);
+    const { post, buy } = await served(t, { desk });
+    const [token = ""] = await buy();
 
-  assert.equal((await post("ask", { key: KEY, locked: LOCKED }, token)).body["error"], "full");
-  assert.equal(desk.till.isSpent(fromBase64(Buffer.from(token, "base64url").toString("base64"))), false);
+    assert.equal((await post("ask", { key: KEY, locked: LOCKED }, token)).body["error"], "full");
+    assert.equal(desk.till.isSpent(fromBase64(Buffer.from(token, "base64url").toString("base64"))), false);
+  }
 });

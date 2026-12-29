@@ -30,7 +30,8 @@ Which machine answers what, and what happens when two answers differ, is decided
 - **A machine that can't open a question isn't late.** The fault may be the asker's, so another takes its place and it gets the next question at once. Only after five in a row does it rest for a minute, because a broken machine would refuse everything and always be free for more.
 - **A question has a new name each time it is asked.** So what a machine still sends for a stopped answer isn't taken for the next one, even when the same locked question comes back.
 - **A machine whose answer differed from its partner's gets no more questions** until the server starts again. The test that would let it back in isn't built.
-- Reading costs none of the calls a visitor is allowed, because only somebody who asked has the key. A wrong key does.
+- **Nothing an asker does uses up the calls the rest of the site shares.** Getting tokens and checking them have limits of their own: each address gets five tokens twice in 10 seconds, and everybody together a hundred times. 1,500 tokens are checked in 10 seconds, which takes about a third of the processor. Past that private questions slow down, and the rest of the site doesn't.
+- **A wrong key costs nothing.** It is 32 random bytes, so nobody guesses one, and looking it up is as cheap as refusing. A price on it would let one visitor use up what a whole address is allowed.
 
 ## Run a machine
 
