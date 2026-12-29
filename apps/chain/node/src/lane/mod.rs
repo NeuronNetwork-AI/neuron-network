@@ -21,7 +21,7 @@ pub use {
         queue::{Call, Check, CheckJob, Heard, Job, QueueEntry, MAX_BATCH, MAX_HELD},
         request::{Request, RequestKey},
     },
-    ports::Operators,
+    ports::{Fate, Operators},
     shell::{
         check::{check_answers, claimed, named, Answers, Checked},
         lane::{CheckNumbers, Landed, Lane, LookStatus},

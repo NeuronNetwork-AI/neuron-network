@@ -6,7 +6,7 @@ use {
             queue::{By, Call, Check, Checked, Heard, Job, Next, NotTaken, Reader, Sharing},
             request::RequestKey,
         },
-        ports::Operators,
+        ports::{Fate, Operators},
     },
     log::{info, warn},
     neuron_sequencer::lane::{Answer, Conversation},
@@ -122,6 +122,8 @@ impl Lane {
         });
         match taken {
             Ok(()) => {
+                operators.note_answer(key, &(conversation, request_slot), Fate::Taken);
+                state.has_unsaved_counts = true;
                 self.work.notify_one();
                 if offered {
                     self.asked.notify_waiters();
@@ -133,7 +135,7 @@ impl Lane {
                 warn!(
                     "lane: operator {key} sent what can't be an answer to the {conversation} request at slot {request_slot}: {why}"
                 );
-                count_wrong(&mut state, operators, key);
+                count_wrong(&mut state, operators, key, &(conversation, request_slot));
                 self.wake_all();
                 Taken::Wrong
             }
@@ -223,7 +225,13 @@ impl Lane {
     }
 }
 
-pub(super) fn count_wrong(state: &mut State, operators: &dyn Operators, key: &Pubkey) {
+pub(super) fn count_wrong(
+    state: &mut State,
+    operators: &dyn Operators,
+    key: &Pubkey,
+    request: &RequestKey,
+) {
+    operators.note_answer(key, request, Fate::Wrong);
     operators.count_wrong(key);
     state.has_unsaved_counts = true;
     if operators.is_out(key) {

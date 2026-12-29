@@ -46,7 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang mesa-vulkan-drivers
       - name: Rust toolchains, the repo's and the rollup's
         run: |
           for file in rust-toolchain.toml apps/chain/rust-toolchain.toml; do
@@ -63,3 +63,5 @@ jobs:
         run: cargo check --locked --manifest-path packages/model/Cargo.toml -p neuron-llm --features gpu
       - name: The model's tests
         run: npm run model:test
+      - name: The graphics card tests, on a stand-in card that runs on the processor
+        run: npm run model:test:pretend-card
