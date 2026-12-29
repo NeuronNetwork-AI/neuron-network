@@ -137,6 +137,8 @@ const MAX_WORK_BYTES: usize = 4 << 20;
 const MAX_JOIN_BYTES: usize = 1 << 10;
 const MAX_LINK_BYTES: usize = 2 << 10;
 const MAX_GATE_BYTES: usize = 512 << 10;
+const NOT_LISTED: &str = "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.";
+const TAKEN_OFF: &str = "This key was taken off the list while it waited here.";
 /// How long a call's body may take to arrive.
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -1532,8 +1534,6 @@ enum Who {
     GateKey,
 }
 
-/// A call an operator's machine signed, read only as far as each check lets it be: the RPC's
-/// token, that this node gives out work, the key, the size, the signature, and then what it says.
 async fn signed<'n, T: DeserializeOwned>(
     node: &'n Node,
     request: Request,
@@ -1563,16 +1563,8 @@ async fn signed<'n, T: DeserializeOwned>(
             .to_string()
     };
     let named = address(&text(&head.headers, KEY_HEADER));
-    if let (Who::Writer, Some(key)) = (from, &named) {
-        if outside.is_blocked_machine(key) {
-            return Err(blocked());
-        }
-        if outside.is_paused(key, now_unix()) {
-            return Err(paused());
-        }
-    }
     let key = named.filter(|key| match from {
-        Who::Writer => outside.lists(key),
+        Who::Writer => true,
         Who::InviteKey => outside.is_invite_key(key),
         Who::Asking => !outside.is_invite_key(key) && !outside.is_gate_key(key),
         Who::GateKey => outside.is_gate_key(key),
@@ -1582,13 +1574,20 @@ async fn signed<'n, T: DeserializeOwned>(
             StatusCode::FORBIDDEN,
             "key",
             match from {
-                Who::Writer => "This node gives work to the keys its operator lists, and the key in X-Neuron-Key isn't one of them.",
+                Who::Writer => NOT_LISTED,
                 Who::InviteKey => "Only the key this node names for changing its list may make this call, and the key in X-Neuron-Key isn't it.",
                 Who::Asking => "The key in X-Neuron-Key is not a machine's key: it changes this node's list or says what the gate says, and never takes work.",
                 Who::GateKey => "Only the key this node names for the gate may make this call, and the key in X-Neuron-Key isn't it.",
             },
         ));
     };
+    let refused_later = match from {
+        Who::Writer if !outside.lists(&key) => Some(why_no_work(outside, &key, NOT_LISTED)),
+        _ => None,
+    };
+    let max = refused_later
+        .as_ref()
+        .map_or(max, |_| max.min(MAX_TAKE_BYTES));
     let body = match tokio::time::timeout(BODY_TIMEOUT, to_bytes(body, max)).await {
         Ok(Ok(body)) => body,
         _ => {
@@ -1608,6 +1607,9 @@ async fn signed<'n, T: DeserializeOwned>(
             "signature",
             "The call isn't signed by the key it names.",
         ));
+    }
+    if let Some(refused) = refused_later {
+        return Err(refused);
     }
     let call = std::str::from_utf8(&body)
         .ok()
@@ -1660,18 +1662,14 @@ fn blocked() -> Response {
     )
 }
 
-fn unlisted(outside: &Outside, key: &Pubkey) -> Response {
+fn why_no_work(outside: &Outside, key: &Pubkey, otherwise: &str) -> Response {
     if outside.is_blocked_machine(key) {
         return blocked();
     }
     if outside.is_paused(key, now_unix()) {
         return paused();
     }
-    refuse(
-        StatusCode::FORBIDDEN,
-        "key",
-        "This key was taken off the list while it waited here.",
-    )
+    refuse(StatusCode::FORBIDDEN, "key", otherwise)
 }
 
 fn not_a_request() -> Response {
@@ -1705,7 +1703,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
     let mut holding = Some(holding);
     loop {
         if !outside.lists(&key) {
-            return unlisted(outside, &key);
+            return why_no_work(outside, &key, TAKEN_OFF);
         }
         // Also when its last chance went while it waited here.
         if outside.is_out(&key) {
@@ -1730,7 +1728,7 @@ async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
         let checks = lane.hand_checks(&key, call.checks);
         if !outside.lists(&key) {
             lane.take_back(&key);
-            return unlisted(outside, &key);
+            return why_no_work(outside, &key, TAKEN_OFF);
         }
         holding = None;
         let wait = jobs.is_empty()
