@@ -1,6 +1,6 @@
 # Neuron Network site, in React
 
-The pages of [apps/site](../site/README.md) in TypeScript, React and [Vite Plus](https://viteplus.dev). They do what the old pages do, with a new design. neuronnetwork.dev still runs `apps/site`: nothing here is live.
+The pages of [apps/site](../site/README.md) in TypeScript, React and [Vite Plus](https://viteplus.dev). They do what the old pages do, with a new design. The site's image ([deploy/site/Dockerfile](../../deploy/site/Dockerfile)) builds them, so a deploy of `site` puts them live.
 
 A build is the whole site. The pages come from `src/`. Everything that isn't a page, such as pictures and the model's data, is taken from `apps/site` as it is.
 
@@ -97,7 +97,6 @@ Its moving drawings (the backdrop, the neuron and the zoom) run outside React, i
 
 ## Not yet
 
-- Every page has moved, but `apps/site` is still the live site and still supplies the pictures, fonts and data. Its old pages can go once this folder is live. Until then, a change made there also has to be made here.
+- Every page has moved, but `apps/site` still supplies the pictures and data, and keeps its old pages as the way back. They can go once this folder has run on neuronnetwork.dev without trouble. Until then, a change made there also has to be made here.
 - `src/docs/programs/programs.ts` says which programs are on devnet, and so does `scripts/gen-program-reference.mts` for the old page. Change both until the old page goes.
-- The site's Dockerfile still copies `apps/site`. Going live needs a build step there.
 - The wallet check-up's server uses two of the old site's files, `checkup/detect.js` and `checkup/fix.js`. They need a home of their own before `apps/site` can go. `src/checkup/sameAsOld.test.ts` also reads them, to hold the new transaction code to the old one.

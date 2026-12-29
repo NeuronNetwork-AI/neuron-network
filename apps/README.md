@@ -1,6 +1,6 @@
 # Apps
 
-What runs or ships on its own: the website ([site](site/README.md)), its pages in React, not live yet ([web](web/README.md)), the server behind it ([api](api/README.md)), Neuron Network itself ([chain](chain/README.md)) and the wallet check-up's server ([checkup](checkup/README.md)).
+What runs or ships on its own: the website's pages ([web](web/README.md)), the pictures, data and web server settings they use ([site](site/README.md)), the server behind it ([api](api/README.md)), Neuron Network itself ([chain](chain/README.md)) and the wallet check-up's server ([checkup](checkup/README.md)).
 
 Code that several apps, tests or other people's programs build on goes in [packages/](../packages/README.md) instead.
 

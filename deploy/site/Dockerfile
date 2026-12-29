@@ -1,9 +1,14 @@
-# neuronnetwork.dev: the static site (apps/site/) served by Caddy. Built by Railway from the repo
-# root (the service variable RAILWAY_DOCKERFILE_PATH=deploy/site/Dockerfile points here), so
-# paths are relative to the repo root.
+FROM node:22-bookworm-slim AS pages
+WORKDIR /repo
+COPY apps/web/package.json apps/web/package-lock.json apps/web/
+RUN npm --prefix apps/web ci --no-audit --no-fund
+COPY packages/sdk/idl/ packages/sdk/idl/
+COPY apps/site/ apps/site/
+COPY apps/web/ apps/web/
+RUN npm --prefix apps/web run build
+
 FROM caddy:2.10-alpine
 COPY apps/site/deploy/Caddyfile /etc/caddy/Caddyfile
-# A config Caddy can't load fails the build here, so the running site stays up.
 RUN caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-COPY apps/site/ /srv/
+COPY --from=pages /repo/apps/web/dist/ /srv/
 RUN rm -r /srv/deploy

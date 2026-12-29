@@ -85,7 +85,7 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/api/server.ts](apps/api/server.ts) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
-| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
+| neuronnetwork.dev | Pages in React, each written out as HTML by a build. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/web/](apps/web/README.md), [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
 
 On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run model:replay` runs the story again. On Neuron Network, anyone can follow the chain with a node of their own, run every block again and compare it with the checkpoints on Solana. Fraud proofs come next, so that anyone can challenge a checkpoint on Solana.
 
@@ -218,7 +218,7 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 
 | Folder | What's in it |
 |---|---|
-| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev ([site](apps/site/README.md)), its pages moving to React and not live yet ([web](apps/web/README.md)), the server behind it ([api](apps/api/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
+| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev's pages ([web](apps/web/README.md)), the pictures, data and web server settings they use ([site](apps/site/README.md)), the server behind it ([api](apps/api/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
 | [packages/](packages/README.md) | Code that others build on: the language model, with its math, its engine, and the tools and scripts that convert, score, deploy and check models ([model](packages/model/README.md)), asking the chain's models a question ([lane-client](packages/lane-client/README.md)), driving the model's program ([model-client](packages/model-client/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
