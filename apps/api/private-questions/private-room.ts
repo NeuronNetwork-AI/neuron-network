@@ -114,9 +114,6 @@ export class PrivateRoom {
   #ended(machine: string, question: string, how: "written" | "refused"): void {
     this.#owed.settle({ machine, question });
     this.#courier.follow(this.#relay[how](question, machine, Math.floor(Date.now() / SECOND_MS)));
-    const session = this.#machines.of(machine);
-    session?.ended(how);
-    if (session?.refusesEverything) return this.#courier.rest(machine);
     this.#courier.free(machine);
   }
 
