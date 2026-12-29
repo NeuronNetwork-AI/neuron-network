@@ -19,8 +19,6 @@ test("a version 1 report says nothing about the model's answers", async () => {
 });
 
 const answerCases = [
-  ["a version 2 report that ran the answers says it checked every one", { checked: true, from: 10 }, "1,200 blockschecked every answer"],
-  ["a version 2 report that did not says it took them as recorded", { checked: false, from: null }, "1,200 blockstook answers as recorded"],
   ["a version 3 node told to check none says it took them as recorded", { mode: "none", seen: 40, run: 0 }, "1,200 blockstook answers as recorded"],
   ["a version 3 node that has run none yet says so", { mode: "all", seen: 40, run: 0 }, "1,200 blockschecked no answers yet"],
   ["a version 3 node that ran every answer it saw says so", { mode: "all", seen: 40, run: 40 }, "1,200 blockschecked every answer"],
@@ -74,13 +72,6 @@ test("a node that was never the odd one out has no line about it", async () => {
   assert.equal("Odd one out" in numbers(page), false);
 });
 
-test("a node finding its way back after an update is listed as reconnecting, not set back as quiet", async () => {
-  const page = await openWith(node({ active: false, reconnecting: true }));
-
-  assert.deepEqual([column(page, "Status"), page.$("[data-rows] tr").className], ["Reconnecting", ""]);
-  assert.equal(numbers(page).Status, "Reconnecting after an update");
-});
-
 test("a node that has gone quiet is set back", async () => {
   const page = await openWith(node({ active: false }));
 
@@ -121,10 +112,10 @@ test("a node that has matched no checkpoint on Solana is not compared", async ()
   assert.equal(numbers(page).Solana, "Not compared");
 });
 
-test("the last report's age is counted by the server's clock", async () => {
-  const page = await openWith(node({ last: "2026-12-20T11:55:00Z" }));
+test("a node's numbers give the days of its reports, and no time", async () => {
+  const page = await openWith(node({ first: "2026-12-01", last: "2026-12-19" }));
 
-  assert.equal(numbers(page)["Last report"], "5 min ago");
+  assert.deepEqual([numbers(page)["Reporting since"], numbers(page)["Last report"]], ["Dec 1, 2026", "Dec 19, 2026"]);
 });
 
 test("markup in an operator's key is shown as text", async () => {
@@ -135,4 +126,11 @@ test("markup in an operator's key is shown as text", async () => {
 
   assert.deepEqual([title, page.$("[data-info-key]").textContent], [`${HOSTILE}: see its numbers`, HOSTILE]);
   assert.deepEqual([page.$$("[data-rows] img"), page.$$("[data-info] img")], [[], []]);
+});
+
+test("a machine that can't check says why in the list and in its numbers", async () => {
+  const page = await openWith(node({ fault: { reason: "no-card", model: "M" } }));
+
+  assert.equal(column(page, "Status"), "Can't check hereno card could start the model");
+  assert.equal(numbers(page)["Its result"], "Can't check here (no card could start the model)");
 });

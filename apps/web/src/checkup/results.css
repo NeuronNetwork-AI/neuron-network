@@ -1,0 +1,70 @@
+.cu__results {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-8);
+  scroll-margin-top: calc(var(--nav-height) + var(--space-6));
+}
+.cu__results[hidden] {
+  display: none;
+}
+.cu__card {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+.cu__card > p {
+  color: var(--color-text-secondary);
+  font-size: var(--text-md);
+  line-height: 1.55;
+  max-width: 44em;
+}
+.cu__h {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: var(--tracking-heading);
+  line-height: 1.2;
+}
+.cu__h:focus {
+  outline: none;
+}
+.cu__sub {
+  font-size: var(--text-md);
+  color: var(--color-text-secondary);
+}
+.cu__who {
+  text-transform: none;
+  letter-spacing: var(--tracking-loose);
+  color: var(--color-text-primary);
+}
+.cu__summary {
+  gap: var(--space-2);
+}
+.cu__summary.is-found .cu__h {
+  color: var(--color-action);
+}
+.cu__summary.is-clean .cu__h {
+  color: var(--color-accent);
+}
+.cu__card.is-danger {
+  border-color: var(--color-action);
+  background:
+    linear-gradient(var(--color-action-soft), var(--color-action-soft)), var(--color-surface);
+}
+.cu__card.is-warn {
+  border-color: var(--color-action-line);
+}
+.cu__tech {
+  font-size: var(--text-sm) !important;
+  color: var(--color-text-faint) !important;
+}
+.cu__tech code {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.cu__fine {
+  font-size: var(--text-sm) !important;
+  color: var(--color-text-faint) !important;
+}
+.cu__more {
+  font-size: var(--text-sm) !important;
+}

@@ -1,0 +1,73 @@
+.ops__head {
+  position: relative;
+  display: grid;
+  align-content: center;
+}
+.ops__copy {
+  display: grid;
+  gap: var(--space-4);
+}
+.ops__head .lead {
+  max-width: 28em;
+}
+.ops__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.ops__dust {
+  display: block;
+  width: 100%;
+  height: 14rem;
+}
+@media (--from-laptop) {
+  .ops__head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ops__dust {
+    height: 25rem;
+    margin-block: calc(-1 * var(--space-8));
+  }
+}
+.jobs {
+  display: grid;
+  gap: var(--space-6);
+  margin: var(--space-16) 0 var(--space-12);
+}
+.jobs h2 {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  letter-spacing: var(--tracking-display);
+}
+.jobs__list {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (--from-tablet) {
+  .jobs__list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-12);
+  }
+}
+.jobs h3 {
+  margin-bottom: var(--space-2);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: var(--tracking-heading);
+}
+.jobs p {
+  max-width: 34em;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+.jobs b {
+  font-weight: 500;
+  color: var(--color-text-primary);
+}

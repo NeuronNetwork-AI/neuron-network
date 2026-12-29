@@ -21,7 +21,7 @@ test("one price is asked for at a time, whoever is waiting for it", async () => 
   let asked = 0;
   let answer: (told: Price) => void = notYet;
   const price = () => ((asked += 1), new Promise<Price>((resolve) => (answer = resolve)));
-  const holders = new Holders({ chain: CHAIN, balance: async () => 5000n, minUsd: 50, price });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, balance: async () => 5000n, minUsd: 50, price });
   const waiting = [holders.holding(newWallet(), 0), holders.holding(newWallet(), 0)];
   await turn();
 
@@ -34,7 +34,7 @@ test("a sale told while a sign-in and the price check wait for one price leaves 
   const clock = { t: START };
   const market: { answer: (told: Price) => void } = { answer: notYet };
   let amount = 9000n;
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => amount, minUsd: 50, minFrom: START + MINUTE, price: () => new Promise((resolve) => (market.answer = resolve)) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, balance: async () => amount, minUsd: 50, minFrom: START + MINUTE, price: () => new Promise((resolve) => (market.answer = resolve)) });
   const { wallet } = await signIn(holders);
   clock.t += MINUTE;
   const looking = holders.holding(wallet, 0);
@@ -72,7 +72,7 @@ test("a price that can't be read is said once a minute, with the age of the one 
 test("a wallet with plenty is turned away when no price was ever read, whatever the price service said", async () => {
   const wrong: (() => unknown)[] = [async () => Promise.reject(new Error("down")), () => { throw new Error("broken"); }, async () => null, async () => ({}), async () => ({ usd: 0, decimals: 2 }), async () => ({ usd: -1, decimals: 2 }), async () => ({ usd: NaN, decimals: 2 }), async () => ({ usd: 1 }), async () => ({ usd: 1, decimals: 1.5 })];
 
-  for (const price of wrong) assert.deepEqual(await refusal(() => signIn(new Holders({ chain: CHAIN, minUsd: 50, price: anyPrice(price), balance: async () => 10n ** 15n }))), PRICE);
+  for (const price of wrong) assert.deepEqual(await refusal(() => signIn(new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, minUsd: 50, price: anyPrice(price), balance: async () => 10n ** 15n }))), PRICE);
 });
 
 test("the last price stands for the price's age and an hour more, and at that moment stops", async (t) => {

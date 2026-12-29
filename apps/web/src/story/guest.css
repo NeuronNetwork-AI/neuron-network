@@ -1,0 +1,111 @@
+.guest__go {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.guest__word {
+  font-size: var(--text-md);
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+.guest__name,
+.chooser select,
+.ask__text {
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-glass);
+  border-radius: var(--radius-sm);
+  background: var(--color-pane);
+  color: var(--color-text-primary);
+  font: var(--text-md)/1.4 var(--font-sans);
+}
+.chooser {
+  position: relative;
+}
+.chooser select {
+  width: 100%;
+  padding-right: var(--space-12);
+  appearance: none;
+  cursor: pointer;
+}
+.chooser::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: var(--space-4);
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid var(--color-text-secondary);
+  border-bottom: 1.5px solid var(--color-text-secondary);
+  transform: translateY(-70%) rotate(45deg);
+  pointer-events: none;
+}
+.chooser option {
+  background: var(--color-surface);
+}
+.guest__name {
+  flex: 0 1 9.5em;
+  min-width: 6em;
+}
+.ask__text {
+  flex: 1 1 14em;
+  min-width: 0;
+}
+.guest__name::placeholder,
+.ask__text::placeholder {
+  color: var(--color-text-faint);
+}
+.guest__name:focus-visible,
+.chooser select:focus-visible,
+.ask__text:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.bar__wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bar__wallet img {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+}
+@media (--touch) {
+  .guest__name,
+  .chooser select,
+  .ask__text,
+  .bar__link {
+    min-height: var(--target);
+  }
+  .bar .btn--small {
+    min-height: var(--target);
+  }
+}
+
+@media (--phone) {
+  .bar__lede {
+    font-size: var(--text-md);
+  }
+  .guest__name {
+    flex: 1 1 100%;
+  }
+  .chooser {
+    flex: 1 1 auto;
+  }
+  .ask__text {
+    flex-basis: 8em;
+  }
+  .bar__row > .btn {
+    flex: 1 1 100%;
+  }
+  .bar__who {
+    flex: 1 1 0;
+  }
+  .guest__go {
+    flex: 1 1 100%;
+  }
+  .guest__go .btn {
+    flex: 1 1 auto;
+  }
+}

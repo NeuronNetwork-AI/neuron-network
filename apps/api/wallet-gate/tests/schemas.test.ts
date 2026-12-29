@@ -8,7 +8,8 @@ import { createApi } from "../../contract/index.ts";
 import { CHAIN, MINUTE, newWallet, signatureOf, START } from "./holders-bench.ts";
 import { Holders, walletGateRoutes } from "../index.ts";
 import type { WalletGateParts } from "../index.ts";
-import { HolderPass, HoldsTooLittle, MessageToSign, SignInAnswers, SignInPosted } from "../schemas.ts";
+import { HolderPass, HoldsTooLittle, SignInAnswers, SignInPosted } from "../schemas.ts";
+import { WordsToSign } from "../../signatures/index.ts";
 
 type Options = Partial<ConstructorParameters<typeof Holders>[0]>;
 type Call = (body: object | string) => Promise<{ status: number; body: unknown }>;
@@ -17,7 +18,7 @@ const LIMIT = { timeout: 20_000 };
 const DOLLAR = async () => ({ usd: 1, decimals: 6 });
 const down = async () => Promise.reject(new Error("no answer"));
 
-const gate = (options: Options = {}): Holders => new Holders({ chain: () => CHAIN, now: () => START, balance: async () => 60_000_000n, ...options });
+const gate = (options: Options = {}): Holders => new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => START, balance: async () => 60_000_000n, ...options });
 
 async function posting(t: TestContext, parts: Partial<WalletGateParts>): Promise<Call> {
   const api = createApi({ features: [walletGateRoutes({ allowed: () => true, holders: gate(), ...parts })], log: () => {} });
@@ -37,7 +38,7 @@ async function posting(t: TestContext, parts: Partial<WalletGateParts>): Promise
 
 function signed({ change = (text: string) => text, signer }: { change?: (text: string) => string; signer?: Keypair } = {}) {
   const wallet = Keypair.generate();
-  const message = change(gate().prepare({ wallet: wallet.publicKey.toBase58() }));
+  const message = change(gate().prepare({ wallet: wallet.publicKey.toBase58() }).sign);
   return { message, signature: signatureOf(signer ?? wallet, message) };
 }
 
@@ -53,7 +54,7 @@ for (const [when, options, minUsd] of PASSING) {
     const post = await posting(t, { holders: gate(options) });
 
     const asked = { wallet: wallet.publicKey.toBase58() };
-    const { sign } = MessageToSign.parse((await post(asked)).body);
+    const { sign } = WordsToSign.parse((await post(asked)).body);
     const answered = { message: sign, signature: signatureOf(wallet, sign) };
     const pass = HolderPass.parse((await post(answered)).body);
 
@@ -96,7 +97,9 @@ const REFUSED: [keyof typeof SignInAnswers, string, Partial<WalletGateParts>, (p
   [400, "wallet", {}, (post) => post({ wallet: "me" })],
   [400, "message", {}, (post) => post({ message: "Let me in", signature: "" })],
   [400, "chain", {}, (post) => post(signed({ change: (text) => text.replace(CHAIN, newWallet()) }))],
-  [400, "stale", {}, (post) => post(signed({ change: (text) => text.replace(/^Time: .*$/m, `Time: ${new Date(START - 6 * MINUTE).toISOString()}`) }))],
+  [400, "site", {}, (post) => post(signed({ change: (text) => text.replaceAll("neuronnetwork.dev", "neuronnetwork.example") }))],
+  [400, "action", {}, (post) => post(signed({ change: (text) => text.replace("Sign in as", "Vote as") }))],
+  [400, "stale", {}, (post) => post(signed({ change: (text) => text.replace(/^Issued At: .*$/m, `Issued At: ${new Date(START - 1).toISOString()}`) }))],
   [400, "signature", {}, (post) => post(signed({ signer: Keypair.generate() }))],
   [400, "again", {}, signInTwice],
   [404, "closed", { holders: null }, (post) => post({})],

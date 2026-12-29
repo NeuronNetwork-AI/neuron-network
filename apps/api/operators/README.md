@@ -10,16 +10,24 @@ Operators run programs they installed months ago, so what an address takes and a
 
 - `neuron-node follow` reads `ok` in the answer to a report. A 404, or an answer that isn't JSON, makes it stop reporting until it is started again. It reads a 410 as blocks that are gone.
 - `neuron-node write` reads a 204 as nothing to say, and a 429 or a 5xx as try again. It reads any other refusal's `error` and `message`.
-- The words a wallet signs are those of `link_message` in [outside.rs](../../chain/node/src/outside.rs). The node refuses any others.
-- The live log holds all four versions of a report, so all four must stay readable.
+- The words a wallet signs are those in [link_words.rs](../../chain/node/src/link_words.rs). The node refuses any others.
+- Installed programs send versions 1 to 4 of a report, which hold a time. They are checked as before and answered `ok`, and only a line without the time is kept (`told`). New ones send version 5, which has a day.
+- A `neuron-node` older than 0.2.0 that finds a block that differs says why in words. Its report is refused with `old`, which names the version it needs. Its other reports are taken.
 
 ## What may surprise you
 
 - A report proves that the holder of a key said so, and when. It doesn't prove the blocks were run again, because their results are public.
-- A new key is listed only after three matching reports, 15 minutes or more apart from first to last. Only listed operators are weighed over a block that differs. When two say the same block differs, nobody is marked, because that is a real disagreement.
-- After a restart, machines that were working show as reconnecting for a while.
+- A new key is listed once the day of its first matching report is over. Only listed operators are weighed over a block that differs. When two say the same block differs, nobody is marked, because that is a real disagreement.
+- A machine that can't check (`fault`) hasn't found anything different. Its report counts neither as a match nor against it.
+- Which machines a wallet runs is answered only to a wallet that [signed in](../../../docs/outside-cards.md#signing-in-to-see-your-machines). The refusal is the same whether the wallet has machines or not.
+- After a restart, machines that write answers and were working show as reconnecting for a while. Machines that check never do: it would show who had just been on.
+- A second report of a key for the same day is answered `ok` and not kept. A program sends it again when it missed the answer to the first.
 
 ## Must not
 
+- Show anything about a checking machine finer than a day (UTC) or older than 30 days, except at once that a block differs, and that a new machine is pending. That goes for the list, the log, the counts, the order of lines and when a line appears. Why is in [what a report shows of its operator's day](../../../docs/checking-answers.md#what-a-report-shows-of-its-operators-day).
+- Keep or log when a report arrived.
+- Tell anyone but the wallet's owner which machines it runs, or take a wallet's address in a web address.
+- Take a new report with any field or text outside [its shape](../../../docs/checking-answers.md#what-a-report-may-hold). Reports are public, and an error message can hold a user name.
 - Decide whether an answer is right. The node does that.
 - Pass on the gate's word (`/sync/work/gate`) from outside. Only this server tells the node which wallets pass.

@@ -18,7 +18,7 @@ async function refusal(answer: () => Promise<unknown>) {
 function gate(options: Partial<HoldersOptions> = {}) {
   const clock = { t: START };
   const world = { amount: 5n };
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async () => world.amount, ...options });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, balance: async () => world.amount, ...options });
   return { clock, world, holders };
 }
 
@@ -28,30 +28,19 @@ const PASS = ["pass", 401, "Sign in with your wallet again to use this model.", 
 test("each thing wrong with a sign-in is refused in its own words", async () => {
   const { clock, holders } = gate();
   const keypair = Keypair.generate();
-  const message = holders.prepare({ wallet: keypair.publicKey.toBase58() });
+  const message = holders.prepare({ wallet: keypair.publicKey.toBase58() }).sign;
   const post = (text: string, signer = keypair) => () => holders.signIn({ message: text, signature: signatureOf(signer, text) });
-  const at = (ms: number) => message.replace(/^Time: .*$/m, `Time: ${new Date(clock.t + ms).toISOString()}`);
   await holders.signIn({ message, signature: signatureOf(keypair, message) });
 
   assert.deepEqual(await refusal(async () => holders.prepare({ wallet: "me" })), ["wallet", 400, "That isn't a Solana wallet address.", undefined]);
   assert.deepEqual(await refusal(post("Let me in")), ["message", 400, "That isn't a sign-in this page made. Try again.", undefined]);
   assert.deepEqual(await refusal(post(message.replace(CHAIN, newWallet()))), ["chain", 400, "That sign-in was made for another chain. Try again.", undefined]);
-  assert.deepEqual(await refusal(post(at(-5 * MINUTE - 1))), ["stale", 400, "That took too long to sign. Try again.", undefined]);
-  assert.deepEqual(await refusal(post(at(MINUTE + 1))), ["stale", 400, "That took too long to sign. Try again.", undefined]);
+  assert.deepEqual(await refusal(post(message.replaceAll("neuronnetwork.dev", "neuronnetwork.example"))), ["site", 400, "That sign-in was made for another site. Try again.", undefined]);
+  assert.deepEqual(await refusal(post(message.replace("Sign in as", "Vote as"))), ["action", 400, "Those words were signed for something else. Try again.", undefined]);
   assert.deepEqual(await refusal(post(message, Keypair.generate())), ["signature", 400, "The signature doesn't match the wallet.", undefined]);
   assert.deepEqual(await refusal(post(message)), ["again", 400, "That sign-in was already used. Sign in again.", undefined]);
-});
-
-test("a message signed exactly five minutes ago, or exactly a minute ahead, is still taken", async () => {
-  const { clock, holders } = gate();
-  for (const ms of [-5 * MINUTE, MINUTE]) {
-    const keypair = Keypair.generate();
-    const message = holders.prepare({ wallet: keypair.publicKey.toBase58() }).replace(/^Time: .*$/m, `Time: ${new Date(clock.t + ms).toISOString()}`);
-
-    const { wallet } = await holders.signIn({ message, signature: signatureOf(keypair, message) });
-
-    assert.equal(wallet, keypair.publicKey.toBase58());
-  }
+  clock.t += 5 * MINUTE + 1;
+  assert.deepEqual(await refusal(post(message)), ["stale", 400, "That took too long to sign. Try again.", undefined]);
 });
 
 test("too many sign-ins from one address, and too many lookups, each say how long to wait", async () => {

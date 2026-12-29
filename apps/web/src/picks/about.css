@@ -1,0 +1,44 @@
+.about {
+  display: grid;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+@media (--from-tablet) {
+  .about {
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-12);
+  }
+}
+.about h2 {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: var(--tracking-heading);
+}
+.rubric,
+.facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+.rubric dt {
+  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  color: var(--color-text-primary);
+}
+.rubric dd {
+  margin: var(--space-hair) 0 0;
+}
+.about .fine {
+  margin-top: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+}
+.about .fine[hidden] {
+  display: none;
+}

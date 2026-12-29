@@ -17,14 +17,14 @@ function setup(t: TestContext) {
   const file = path.join(dir, "holder-passes.json");
   const clock = { t: Date.parse("2026-12-18T12:00:00.000Z") };
   const said: string[] = [];
-  const start = (passesFile = file) => new Holders({ chain: () => CHAIN, now: () => clock.t, limits: { passMs: 60_000 }, balance: async () => 1n, passesFile, log: (m) => said.push(m) });
+  const start = (passesFile = file) => new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, limits: { passMs: 60_000 }, balance: async () => 1n, passesFile, log: (m) => said.push(m) });
   return { dir, file, clock, said, start };
 }
 
 async function signIn(holders: Holders) {
   const kp = Keypair.generate();
   const wallet = kp.publicKey.toBase58();
-  const message = holders.prepare({ wallet });
+  const message = holders.prepare({ wallet }).sign;
   const { pass } = await holders.signIn({ message, signature: sign(kp, message) }, "1.1.1.1");
   return { pass, wallet };
 }

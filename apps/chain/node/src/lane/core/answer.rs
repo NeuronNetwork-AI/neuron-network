@@ -3,6 +3,7 @@ use {
         error::Misshapen,
         fingerprint::{TraceStep, WorkTrace},
     },
+    crate::difference::WordsPart,
     neuron_llm_core::layout::{DONE_EOS, DONE_FULL, DONE_LIMIT},
     neuron_llm_engine::{Claim, Next, Text, Wrong},
     neuron_sequencer::lane::{Answer, Conversation, ENDED_FULL, ENDED_LIMIT, ENDED_TURN},
@@ -82,6 +83,30 @@ impl Reading {
 pub enum Differs {
     Text(Wrong),
     Fingerprint,
+}
+
+impl Differs {
+    pub fn words_part(&self) -> WordsPart {
+        match self {
+            Differs::Text(Wrong::At {
+                word,
+                claimed,
+                model,
+            }) => WordsPart {
+                at: Some(*word),
+                recorded: token_of(claimed),
+                ran: token_of(model),
+            },
+            Differs::Text(Wrong::Rng { .. }) | Differs::Fingerprint => WordsPart::default(),
+        }
+    }
+}
+
+fn token_of(next: &Next) -> Option<u32> {
+    match next {
+        Next::Word(token) => Some(*token),
+        Next::End(_) => None,
+    }
 }
 
 impl fmt::Display for Differs {

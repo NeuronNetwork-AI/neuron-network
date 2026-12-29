@@ -7,11 +7,17 @@ pub mod bridge;
 pub mod chain;
 pub mod check_answer;
 pub mod config;
+pub mod date;
+pub mod difference;
+pub mod disk;
+pub mod fault;
 pub mod follow;
 pub mod genesis;
 pub mod invite;
+pub mod kept_json;
 pub mod lane;
 pub mod link;
+pub mod link_words;
 pub mod memory;
 pub mod models;
 pub mod node;
@@ -25,10 +31,11 @@ pub mod store;
 pub mod sync;
 pub mod upload;
 pub mod util;
+pub mod wallet_words;
 pub mod write;
 
 pub use {
-    chain::{replay_data_dir, restore_data_dir, Chain, Mismatch},
+    chain::{replay_data_dir, restore_data_dir, Chain, Mismatch, NotReplayed},
     config::Config,
     genesis::Genesis,
     node::{Node, NodeOptions},

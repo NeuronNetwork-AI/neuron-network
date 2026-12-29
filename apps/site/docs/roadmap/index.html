@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Roadmap · Neuron docs</title>
-  <meta name="description" content="What Neuron Network has built, what it is building now and what comes next, from a language model on Solana to an LLM of our own.">
+  <meta name="description" content="What Neuron Network has shipped, what it works on now and what comes next, from a language model on Solana to an LLM of our own.">
   <meta name="theme-color" content="#0b0a0f">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://neuronnetwork.dev/docs/roadmap/">
@@ -12,7 +12,7 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Neuron Network">
   <meta property="og:title" content="Roadmap">
-  <meta property="og:description" content="What Neuron Network has built, what it is building now and what comes next.">
+  <meta property="og:description" content="What Neuron Network has shipped, what it works on now and what comes next.">
   <meta property="og:image" content="https://neuronnetwork.dev/brand/og-card.png?v=5">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -47,7 +47,7 @@
     <header class="rm__head">
       <p class="hud">Roadmap</p>
       <h1>What's done, and what comes next</h1>
-      <p class="lead">We run a language model on Solana. Our LLM is still in development, and Neuron Network is the chain we're building to store and run it on.</p>
+      <p class="lead">Neuron Network is a decentralized network for verifiable, private AI on Solana. Here is what has shipped, what comes next, and where it ends up: an LLM of our own.</p>
     </header>
 
     <section class="rm__stage" aria-labelledby="done-h">
@@ -55,7 +55,7 @@
         <h2 id="done-h">Done</h2>
         <p class="hud">9 steps</p>
       </div>
-      <p class="rm__track rm__track--milestone hud" id="track-poc">Milestone 1 · Proof of concept</p>
+      <p class="rm__track rm__track--milestone hud" id="track-poc">Milestone 1 · The foundation</p>
       <ol class="rm__list" aria-labelledby="track-poc">
         <li class="rm__item is-done">
           <details class="rm__body rm__fold">
@@ -77,7 +77,7 @@
               <span class="rm__short">Proved a chain can be built to run AI itself, at sizes Solana can't hold.</span>
             </summary>
             <div class="rm__long">
-                <p>Solana can hold a small model, but not a useful one. So we built Neuron Network: Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it can run models thousands of times bigger. It's a test network for now, on our own servers. It proved the chain can be the AI's home, not just its record.</p>
+                <p>A Solana transaction has room for a small model. So we built Neuron Network: Solana programs run on it unchanged, and it does the model's heavy math directly on the hardware, so it runs models thousands of times bigger. It is live on testnet. It proved the chain can be the AI's home as well as its record.</p>
                 <p class="rm__more"><a href="../rollup.html">How Neuron Network works <span aria-hidden="true">→</span></a></p>
             </div>
           </details>
@@ -90,10 +90,10 @@
           <details class="rm__body rm__fold">
             <summary>
               <h3>AI writing on chain, nonstop</h3>
-              <span class="rm__short">Proved it runs day and night, not just in a demo.</span>
+              <span class="rm__short">Proved it runs day and night, for weeks on end.</span>
             </summary>
             <div class="rm__long">
-                <p>Since November 23, Lily, Ben, Max and a narrator have written one story on Neuron Network without stopping, and every word is chosen on chain. A demo runs once. This has run for weeks. It proved the chain can carry an AI's work around the clock.</p>
+                <p>Since November 23, Lily, Ben, Max and a narrator have written one story on Neuron Network without stopping, and every word is chosen on chain. It proved the chain can carry an AI's work around the clock.</p>
                 <p class="rm__more"><a href="../../story/">Watch the live story <span aria-hidden="true">→</span></a></p>
             </div>
           </details>
@@ -103,7 +103,7 @@
           <details class="rm__body rm__fold">
             <summary>
               <h3>1,000 times bigger</h3>
-              <span class="rm__short">Proved size isn't the limit: the chain runs real open models.</span>
+              <span class="rm__short">Proved the chain grows with the model: it runs real open models.</span>
             </summary>
             <div class="rm__long">
                 <p>The live story runs SmolLM2-360M-Instruct, Hugging Face's open model, with 362 million parameters against 260,000 on Solana. Its weights are stored on chain, where anyone can read them. It proved the chain grows with the model, which is the road to an LLM of our own.</p>
@@ -116,7 +116,7 @@
           <details class="rm__body rm__fold">
             <summary>
               <h3>Readers step into the story</h3>
-              <span class="rm__short">Proved people can use an on-chain AI, not just watch it.</span>
+              <span class="rm__short">Proved people can use an on-chain AI and shape what it writes.</span>
             </summary>
             <div class="rm__long">
                 <p>Readers ask a character anything, mark the best lines, and add a character of their own that stays and keeps taking turns. It's free: the wallet signs a message and moves no funds. It proved people can talk to an AI on chain and shape what it writes.</p>
@@ -128,7 +128,7 @@
           <details class="rm__body rm__fold">
             <summary>
               <h3>Live on Solana's main network, for good</h3>
-              <span class="rm__short">Proved trust doesn't depend on us: nobody can change it, not even us.</span>
+              <span class="rm__short">Proved it is out of anyone's reach: nobody can change it, the team included.</span>
             </summary>
             <div class="rm__long">
                 <p>The model moved to Solana's main network on December 15, locked so nobody can swap it. Since December 16 nobody can change the program that runs it either, including us. Its first story there is the same 65 words it wrote on the test network. It proved an AI can be put out of anyone's reach to tamper with.</p>
@@ -144,7 +144,7 @@
               <span class="rm__short">Proved you don't have to take our word for it.</span>
             </summary>
             <div class="rm__long">
-                <p>Since December 16 anyone can run a node of Neuron Network. It downloads the chain, runs every block again and signs a report of what it got, and the reports are public. One server of ours still produces the blocks. It proved every answer can be checked by people who don't work for us.</p>
+                <p>Since December 16 anyone can run a node of Neuron Network. It downloads the chain, runs every block again and signs a report of what it got, and the reports are public. The sequencer makes the blocks, and anyone can check every one. It proved every answer can be checked by people who don't work for us.</p>
                 <p class="rm__more"><a href="../../operators/">Run a node <span aria-hidden="true">→</span></a></p>
             </div>
           </details>
@@ -181,17 +181,17 @@
     <section class="rm__stage" aria-labelledby="now-h">
       <div class="rm__stagehead">
         <h2 id="now-h">Now</h2>
-        <p class="hud">Being built</p>
+        <p class="hud">In progress</p>
       </div>
       <ol class="rm__list">
         <li class="rm__item is-now">
           <details class="rm__body rm__fold">
             <summary>
               <h3>Private mode</h3>
-              <span class="rm__short">Ask anything without it going public, and still prove what the AI told you.</span>
+              <span class="rm__short">Ask anything in private, and prove what the AI told you.</span>
             </summary>
             <div class="rm__long">
-              <p>Today every question on Neuron Network is public. Private mode keeps your words off the chain, seen only by the machines that answer. The model stays open: its weights are public for anyone to inspect and test, and locked so nobody can swap them. You get an answer you can prove came from that exact model, without showing what you asked unless you choose to. It ends on sealed hardware, where not even the machine's owner can see your question.</p>
+              <p>Private mode keeps your words off the public chain, seen by the machines that answer and nobody else. The model stays open: its weights are public for anyone to inspect and test, and locked so nobody can swap them. You get an answer you can prove came from that exact model, without showing what you asked unless you choose to. Then it moves to sealed hardware, where even the machine's owner can't see your question. Until private mode ships, questions on the testnet are public.</p>
             </div>
           </details>
         </li>
@@ -244,10 +244,10 @@
           <details class="rm__body rm__fold">
             <summary>
               <h3>Neuron Network's main network</h3>
-              <span class="rm__short">Neuron Network stops being a test network.</span>
+              <span class="rm__short">Neuron Network's main network opens.</span>
             </summary>
             <div class="rm__long">
-              <p>Its history is kept for good and anyone can send it transactions. We produce the blocks on day one, anyone can check every one, and more block producers follow.</p>
+              <p>Its history is kept for good and anyone can send it transactions. It opens with at least one block producer from outside the team, anyone can check every block, and more producers join after it.</p>
             </div>
           </details>
           <p class="rm__when hud">Target: Jan to Mar 2027</p>
@@ -259,8 +259,8 @@
     <section class="rm__end card" aria-labelledby="end-h">
       <p class="hud">Where it ends up</p>
       <h2 id="end-h">Our LLM</h2>
-      <p>A large language model of our own, stored and run entirely on Neuron Network. People chat with it, developers build on it, and assistants use it to act. Every word it writes is chosen on chain.</p>
-      <p class="rm__note">Neuron Network's main network is the only step with a target date. Each step is posted on X when it ships.</p>
+      <p>A large language model of our own, stored and run entirely on Neuron Network. People chat with it, developers build on it, and assistants use it to act. Every word it writes is chosen on chain and can be checked on Solana, and questions to it can stay private.</p>
+      <p class="rm__note">Neuron Network's main network is the one step with a target date. Each step is posted on X when it ships.</p>
       <div class="rm__cta">
         <a class="btn btn--primary" href="https://x.com/NeuronNetworkAI" rel="me noopener">Follow @NeuronNetworkAI <span aria-hidden="true">↗</span><span class="sr-only"> on X</span></a>
         <a class="btn btn--secondary" href="../../story/">Watch the live story</a>

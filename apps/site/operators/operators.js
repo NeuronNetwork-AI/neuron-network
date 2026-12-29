@@ -9,12 +9,12 @@
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const BASE = LOCAL ? "http://127.0.0.1:4174" : "";
-  const EVERY_MS = 60_000; // operators report every ten minutes: a minute is fresh enough
+  const EVERY_MS = 60_000;
 
   const short = (s) => (s ? `${s.slice(0, 4)}…${s.slice(-4)}` : "");
   const fmt = (n) => Number(n).toLocaleString("en-US");
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
-  const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   const ui = {
     note: $("[data-note]"), counts: $("[data-counts]"), box: $("[data-table-box]"), rows: $("[data-rows]"),
@@ -26,17 +26,6 @@
   // On your own computer the command follows the chain your terminal runs, which isn't chain 1
   // on Solana.
   if (LOCAL) document.querySelectorAll("[data-cmd]").forEach((c) => (c.textContent = c.textContent.replace("https://neuronnetwork.dev", BASE).replace(" --chain-id 1", "")));
-
-  /** How long ago, in words. `ms` is measured on the server's clock, so a wrong clock here
-   *  doesn't change it. */
-  function ago(ms) {
-    const min = Math.floor(ms / 60_000);
-    if (min < 1) return "Just now";
-    if (min < 60) return `${min} min ago`;
-    const h = Math.floor(min / 60);
-    if (h < 48) return `${h} h ago`;
-    return `${Math.floor(h / 24)} days ago`;
-  }
 
   function cell(label, ...children) {
     const td = document.createElement("td");
@@ -59,7 +48,6 @@
 
   function answersText(a) {
     if (!a) return null;
-    if (a.mode === undefined) return a.checked ? "checked every answer" : "took answers as recorded";
     if (a.mode === "none") return "took answers as recorded";
     if (a.run === 0) return "checked no answers yet";
     if (a.run >= a.seen) return "checked every answer";
@@ -88,7 +76,7 @@
     if (r.reconnecting) return mark("Reconnecting", "reconnecting");
     if (r.job === "writes") return r.out ? mark("Out after three wrong answers", "differs") : mark("Taking work", "same");
     const res = result(r.report);
-    // Where the others have weighed in, the row says on which block and what they found.
+    if (res.kind === "unable") return [...mark(res.text, res.kind), text("span", "res__at", res.note)];
     return r.report.verdict && r.report.verdict.kind !== "alone" ? mark(res.text, res.kind, res.block, res.note) : mark(res.text, res.kind);
   }
 
@@ -113,13 +101,12 @@
     const f = r.report;
     const res = result(f);
     return [
-      ...(r.reconnecting ? [["Status", RECONNECTING]] : []),
       ["Reporting since", day(f.first)],
-      ["Last report", ago(shownAt - Date.parse(f.last))],
+      ["Last report", day(f.last)],
       ["Blocks run again", fmt(f.checked)],
       ...(answersText(f.answers) ? [["Answers", answersText(f.answers)]] : []),
       ...(modelsText(f.answers, models) ? [["Models", modelsText(f.answers, models)]] : []),
-      ["Its result", `${res.text} at block ${fmt(res.block)}${res.note ? ` (${res.note})` : ""}`],
+      ["Its result", `${res.text}${res.block === null ? "" : ` at block ${fmt(res.block)}`}${res.note ? ` (${res.note})` : ""}`],
       ...(oddText(f) ? [["Odd one out", oddText(f)]] : []),
       ["Solana", f.solana === null ? "Not compared" : `Matches at block ${fmt(f.solana)}`],
     ];
@@ -140,7 +127,6 @@
 
   let all = [];
   let at = 1;
-  let shownAt = Date.now();
 
   function draw() {
     const p = L.page(all, at);
@@ -153,7 +139,6 @@
   }
 
   function show(data) {
-    shownAt = Date.parse(data.at);
     const c = L.counters(data);
     ui.counts.hidden = false;
     const joining = c.joining ? ` · ${fmt(c.joining)} pending` : "";

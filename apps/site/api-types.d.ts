@@ -1298,7 +1298,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The log of operators' signed reports */
+        /** Operators' reports of the last 30 days, each day's once it is over */
         get: {
             parameters: {
                 query?: {
@@ -1399,7 +1399,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** An operator's signed report */
+        /** An operator's signed report for a day */
         post: {
             parameters: {
                 query?: never;
@@ -1429,13 +1429,13 @@ export interface paths {
                         "application/json": {
                             /** @enum {boolean} */
                             ok: true;
-                            /** @description The report's name in the log */
+                            /** @description The report's name */
                             id: string;
                             /** @description Whether the report's block is ours, or null when we don't hold that block */
                             agrees: boolean | null;
                             /** @description Checkers on the list */
                             operators: number;
-                            /** @description Checkers on the list that reported in the last 30 minutes */
+                            /** @description Checkers on the list that reported today or yesterday */
                             active: number;
                             /** @description Reports from checkers on the list */
                             reports: number;
@@ -1453,7 +1453,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "report" | "chain" | "stale" | "signature" | "again" | "ahead";
+                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "ahead" | "day";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1510,7 +1510,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "rate" | "hour" | "soon" | "full";
+                            error: "rate" | "hour" | "full";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1577,7 +1577,7 @@ export interface paths {
                     content: {
                         "application/json": {
                             count: number;
-                            /** @description Checkers on the list that reported in the last 30 minutes */
+                            /** @description Checkers on the list that reported today or yesterday */
                             active: number;
                             /** @description Reports from checkers on the list */
                             reports: number;
@@ -1586,9 +1586,9 @@ export interface paths {
                             list: {
                                 /** @description The machine's address */
                                 key: string;
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 first: string;
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 last: string;
                                 active: boolean;
                                 reports: number;
@@ -1601,6 +1601,12 @@ export interface paths {
                                 agrees: boolean | null;
                                 disagrees: number | null;
                                 disagreed: number;
+                                fault: {
+                                    /** @enum {string} */
+                                    reason: "model-file" | "model-refused" | "no-card" | "engine";
+                                    /** @description The model's address */
+                                    model: string;
+                                } | null;
                                 verdict: ({
                                     /** @description A block's number */
                                     slot: number;
@@ -1638,8 +1644,6 @@ export interface paths {
                                     recorded: string[];
                                 }) | null;
                                 software: string;
-                                /** @description It was working just before this server restarted */
-                                reconnecting: boolean;
                             }[];
                             /** @description Machines that write answers, or null where nobody can lend one */
                             writers: {
@@ -1669,10 +1673,8 @@ export interface paths {
                                 key: string;
                                 /** @enum {string} */
                                 job: "checks";
-                                /** @description A time, such as 2026-12-11T12:04:00.000Z */
+                                /** @description A day in UTC, such as 2026-12-11 */
                                 since: string;
-                                matched: number;
-                                needs: number;
                             })[];
                         };
                     };
@@ -1869,20 +1871,28 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /** The words a wallet signs to link a machine to it */
-        get: {
+        post: {
             parameters: {
-                query?: {
-                    /** @description The wallet that will sign */
-                    wallet?: string;
-                    /** @description The machine's address */
-                    machine?: string;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description The wallet that will sign */
+                        wallet: string;
+                        /** @description The machine's address */
+                        machine: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
             responses: {
                 /** @description Default Response */
                 200: {
@@ -1891,9 +1901,29 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            message: string;
-                            /** @description The time in the message, in seconds */
-                            at: number;
+                            /** @description The text, for a wallet that signs messages */
+                            sign: string;
+                            /** The same words as Sign In With Solana fields */
+                            signIn: {
+                                /** @description The site that asks */
+                                domain: string;
+                                /** @description The wallet that signs */
+                                address: string;
+                                /** @description What signing does, in words */
+                                statement: string;
+                                /** @description The site's address */
+                                uri: string;
+                                /** @enum {string} */
+                                version: "1";
+                                /** @description Made for this message, and good for one use */
+                                nonce: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                issuedAt: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                expirationTime: string;
+                                /** @description The chain the words are for, by its first block's hash */
+                                resources: string[];
+                            };
                         };
                     };
                 };
@@ -1908,7 +1938,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "address";
+                            error: "body" | "address";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1928,6 +1958,25 @@ export interface paths {
                              * @enum {string}
                              */
                             error: "lend";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1975,8 +2024,6 @@ export interface paths {
                 };
             };
         };
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1990,18 +2037,26 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A wallet's machines and where each stands */
-        get: {
+        get?: never;
+        put?: never;
+        /** The machines of the wallet that signed in, and where each stands */
+        post: {
             parameters: {
-                query?: {
-                    /** @description The wallet the machines are linked to */
-                    wallet?: string;
-                };
+                query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description What the sign-in gave */
+                        pass: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
             responses: {
                 /** @description Default Response */
                 200: {
@@ -2014,7 +2069,7 @@ export interface paths {
                                 /** @description The machine's address */
                                 key: string;
                                 /** @enum {string} */
-                                status: "waiting for its card check" | "waiting for the gate" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
+                                status: "waiting for its card check" | "waiting for the gate" | "not checked yet" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
                                 written: number;
                                 wrong: number;
                             }[];
@@ -2032,7 +2087,26 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "wallet";
+                            error: "body";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "sign-in";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -2052,6 +2126,25 @@ export interface paths {
                              * @enum {string}
                              */
                             error: "lend";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -2099,8 +2192,325 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/feed/operators/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
         put?: never;
-        post?: never;
+        /** A wallet's sign-in to see its machines, in two steps */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    } | {
+                        /** @description A Solana wallet address */
+                        wallet: string;
+                    } | {
+                        /** @description The message as it was given */
+                        message: string;
+                        /** @description The wallet's signature of the message, in base64 */
+                        signature: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @description The text, for a wallet that signs messages */
+                            sign: string;
+                            /** The same words as Sign In With Solana fields */
+                            signIn: {
+                                /** @description The site that asks */
+                                domain: string;
+                                /** @description The wallet that signs */
+                                address: string;
+                                /** @description What signing does, in words */
+                                statement: string;
+                                /** @description The site's address */
+                                uri: string;
+                                /** @enum {string} */
+                                version: "1";
+                                /** @description Made for this message, and good for one use */
+                                nonce: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                issuedAt: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                expirationTime: string;
+                                /** @description The chain the words are for, by its first block's hash */
+                                resources: string[];
+                            };
+                        } | {
+                            /** @description What to send to see the wallet's machines */
+                            pass: string;
+                            /** @description The wallet that signed in */
+                            wallet: string;
+                            /** @description When the pass runs out, in milliseconds since 1970 */
+                            until: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body" | "wallet" | "message" | "site" | "action" | "chain" | "stale" | "signature" | "again";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "lend";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/feed/operators/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ends every sign-in of the wallet that holds this pass */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description What the sign-in gave */
+                        pass: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            signedOut: true;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "lend";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -5394,7 +5804,29 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The text, for a wallet that signs messages */
                             sign: string;
+                            /** The same words as Sign In With Solana fields */
+                            signIn: {
+                                /** @description The site that asks */
+                                domain: string;
+                                /** @description The wallet that signs */
+                                address: string;
+                                /** @description What signing does, in words */
+                                statement: string;
+                                /** @description The site's address */
+                                uri: string;
+                                /** @enum {string} */
+                                version: "1";
+                                /** @description Made for this message, and good for one use */
+                                nonce: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                issuedAt: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                expirationTime: string;
+                                /** @description The chain the words are for, by its first block's hash */
+                                resources: string[];
+                            };
                         } | {
                             /** @description What to send with each message to a gated model */
                             pass: string;
@@ -5423,7 +5855,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "wallet" | "message" | "chain" | "stale" | "signature" | "again";
+                            error: "body" | "wallet" | "message" | "site" | "action" | "chain" | "stale" | "signature" | "again";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

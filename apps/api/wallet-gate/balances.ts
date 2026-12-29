@@ -1,5 +1,6 @@
 import { HolderError } from "./holder-error.ts";
 import { type Limits, MINUTE_MS } from "./limits.ts";
+import type { Lookups } from "./lookups.ts";
 import { type Log, messageOf } from "./outside.ts";
 import type { ToldBalance } from "./solana-balance.ts";
 
@@ -28,7 +29,6 @@ export class Balances {
   #limits: Limits;
   #log: Log;
   #asking = new Map<string, Promise<bigint | ToldBalance>>();
-  #lookups: number[] = [];
   #uncovered = new Set<string>();
   #unheard = new Set<string>();
   #saidAt = -Infinity;
@@ -92,38 +92,38 @@ export class Balances {
     }
   }
 
-  async amountOf(wallet: string, maxAgeMs: number): Promise<bigint> {
-    const now = this.#now();
+  async amountOf(wallet: string, maxAgeMs: number, lookups: Lookups): Promise<bigint> {
+    const before = this.known.get(wallet);
+    const stands = before !== undefined && (this.unknown || (before.amount > 0n && this.#now() - before.at < maxAgeMs + this.#limits.graceMs));
+    try {
+      return await this.freshAmountOf(wallet, maxAgeMs, lookups);
+    } catch (error) {
+      if (stands) return (this.known.get(wallet) ?? before).amount;
+      throw error;
+    }
+  }
+
+  async freshAmountOf(wallet: string, maxAgeMs: number, lookups: Lookups): Promise<bigint> {
     const known = this.known.get(wallet);
-    if (known && now - known.at < maxAgeMs) return known.amount;
-    if (known?.live && this.#isTold(wallet) && this.#isInUse(wallet)) return known.amount;
-    if (this.unknown) {
-      if (known) return known.amount;
-      throw notAsked();
-    }
-    const stands = known !== undefined && known.amount > 0n && now - known.at < maxAgeMs + this.#limits.graceMs;
+    if (known && this.#isFresh(wallet, known, maxAgeMs)) return known.amount;
+    if (this.unknown) throw notAsked();
     const underWay = this.#asking.get(wallet);
-    if (!underWay && !this.#mayAsk(now)) {
-      if (stands) return known.amount;
-      throw new HolderError("busy", 503, "A lot of wallets are being checked right now. Try again in a minute.", 60);
-    }
+    if (!underWay && !lookups.take()) throw new HolderError("busy", 503, "A lot of wallets are being checked right now. Try again in a minute.", 60);
     let answer: Answer;
     try {
-      answer = answerOf(await (underWay ?? this.#ask(wallet, now)));
+      answer = answerOf(await (underWay ?? this.#ask(wallet, this.#now())));
     } catch {
-      if (stands) return (this.known.get(wallet) ?? known).amount;
       throw notAsked();
     }
     return this.#keepAnswer(wallet, answer, known);
   }
 
-  #mayAsk(now: number): boolean {
-    this.#lookups = this.#lookups.filter((at) => now - at < MINUTE_MS);
-    return this.#lookups.length < this.#limits.lookupsPerMin;
+  #isFresh(wallet: string, known: Known, maxAgeMs: number): boolean {
+    const isToldLive = known.live && this.#isTold(wallet) && this.#isInUse(wallet);
+    return isToldLive || this.#now() - known.at < maxAgeMs;
   }
 
   #ask(wallet: string, now: number): Promise<bigint | ToldBalance> {
-    this.#lookups.push(now);
     this.asked += 1;
     const asking = Promise.resolve()
       .then(() => this.#read(wallet))

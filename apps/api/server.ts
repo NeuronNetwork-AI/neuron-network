@@ -38,7 +38,7 @@ type State = ReturnType<typeof openState>;
 type Saved = ReturnType<State["load"]>;
 type Story = Awaited<ReturnType<typeof openStory>>;
 type Profiles = ReturnType<typeof openProfiles>;
-type Reports = ReturnType<typeof openReports>;
+type Reports = Awaited<ReturnType<typeof openReports>>;
 type Readers = { chats: ChatRooms; gate: WalletGate; lending: Lending | null; models: ModelsParts["list"] };
 type Running = { settings: Settings; feed: Feed; chain: RunningChain; story: Story; model: ModelFile };
 type Up = { chain: RunningChain | null; story: Story | null; web: Server | null };
@@ -88,7 +88,7 @@ function profilesOf({ settings, feed, chain, story, saved }: Omit<Running, "mode
   });
 }
 
-function reportsOf({ settings, chain }: Pick<Running, "settings" | "chain">): Reports | null {
+async function reportsOf({ settings, chain }: Pick<Running, "settings" | "chain">): Promise<Reports | null> {
   const { features, files, reports } = settings;
   if (!features.operators) return null;
   const file = files.operators;
@@ -97,18 +97,22 @@ function reportsOf({ settings, chain }: Pick<Running, "settings" | "chain">): Re
     return null;
   }
   try {
-    return openReports({ log: new AppendLog(file), logged: (add) => inLog(file, add), file, ...reports, chain: chain.genesis, nodeUrl: () => chain.url });
+    return await openReports({ file, ...reports, chain: chain.genesis, nodeUrl: () => chain.url });
   } catch (error) {
     say(`operators' reports aren't taken: ${file}: ${(error as Error).message}`);
     return null;
   }
 }
 
+function besideState({ files }: Settings, name: string): string | null {
+  return files.state ? path.join(path.dirname(files.state), name) : null;
+}
+
 function lendingOf({ settings, chain }: Pick<Running, "settings" | "chain">, { access, holders }: WalletGate): Lending | null {
   if (!settings.lending) return null;
   if (!holders) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
   const { key, everyMs, first } = settings.lending;
-  const lending = new Lending({ dataDir: dataDirOf(settings.chain), first, chances: LANE_CHANCES, holders, access, chain: () => chain.genesis, key, log: say });
+  const lending = new Lending({ dataDir: dataDirOf(settings.chain), passesFile: besideState(settings, "machine-passes.json"), verdictsFile: besideState(settings, "lender-verdicts.json"), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
   lending.keepTelling({ nodeUrl: () => chain.url, everyMs });
   return lending;
 }
@@ -138,6 +142,7 @@ async function readersOf({ settings, chain, model }: Pick<Running, "settings" | 
     accessFile: files.gateAccess,
     priceHost: hostOf(settings.gate.priceUrl),
     stateDir: files.state ? path.dirname(files.state) : null,
+    site: settings.site,
     chain: () => chain.genesis,
     models: list,
     log: say,
@@ -194,6 +199,7 @@ function health({ settings, feed, story, profiles, readers }: Opened) {
     guestsWaiting: profiles ? profiles.guests.waiting() : null,
     readerTerminal: readers ? readers.chats.info() : null,
     holders: readers ? readers.gate.status() : null,
+    lending: readers?.lending ? readers.lending.status() : null,
     uptimeSeconds: Math.round((Date.now() - feed.started) / 1000),
   };
 }
@@ -298,7 +304,7 @@ async function run(settings: Settings): Promise<void> {
   const now = { settings, feed, chain: running, story: teller, model };
   picks = picksOf({ ...now, saved, onTaken: (wallet, lines) => profiles?.notePicks(wallet, lines) });
   profiles = profilesOf({ ...now, saved });
-  reports = reportsOf(now);
+  reports = await reportsOf(now);
   await teller.carryOn({ picks, profiles });
   const readers = features.readerTerminal ? await readersOf(now, encoder) : null;
   if (told.record) feed.emit(teller.hello());

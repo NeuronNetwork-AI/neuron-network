@@ -1,0 +1,123 @@
+.join__group {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.join__group legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  color: var(--color-text-faint);
+}
+.join__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+.join__choice:hover {
+  background: var(--color-lit-soft);
+}
+.join__choice:has(input:checked) {
+  background: var(--color-glass-active);
+}
+.join__choice:has(input:focus-visible) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.join__choice input {
+  width: 18px;
+  height: 18px;
+  margin: var(--space-hair) 0 0;
+  flex: none;
+  accent-color: var(--color-primary);
+}
+.join__choice span {
+  display: grid;
+  gap: var(--space-hair);
+}
+.join__choice b {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.join__choice small {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+.join__note {
+  font-size: var(--text-sm);
+  color: var(--color-action);
+}
+.join__note[hidden] {
+  display: none;
+}
+.seg {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+.seg label {
+  position: relative;
+  cursor: pointer;
+}
+.seg input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.seg span {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  transition:
+    color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease);
+}
+.seg label:hover span {
+  background: var(--color-lit-soft);
+  color: var(--color-text-primary);
+}
+.seg input:checked + span {
+  background: var(--color-glass-active);
+  color: var(--color-text-primary);
+}
+.seg input:focus-visible + span {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.join__out {
+  display: grid;
+  gap: var(--space-3);
+}
+.join__prompt {
+  max-height: 220px;
+  margin: 0;
+  padding: var(--space-4);
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  font: var(--text-xs)/1.65 var(--font-mono);
+  color: var(--color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.join__prompt:empty {
+  display: none;
+}
+.join__copy {
+  justify-self: start;
+}
+.join__copy:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

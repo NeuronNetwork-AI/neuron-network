@@ -216,6 +216,23 @@ pub fn stories260k() -> Option<Vec<u8>> {
     ))
 }
 
+pub fn stories15m() -> Option<Vec<u8>> {
+    use neuron_llm_core::host::{convert::convert, llama2c::Checkpoint, tokenizer::Tokenizer};
+    let weights = rollup_dir().join("../../packages/model/weights");
+    let (Ok(ck), Ok(tk)) = (
+        std::fs::read(weights.join("stories15M.bin")),
+        std::fs::read(weights.join("tokenizer.bin")),
+    ) else {
+        eprintln!("no stories15M weights; skipped");
+        return None;
+    };
+    let ck = Checkpoint::parse(&ck).unwrap();
+    Some(convert(
+        &ck,
+        &Tokenizer::parse(&tk, ck.shape.vocab).unwrap(),
+    ))
+}
+
 /// The address stories260K is placed at.
 pub fn lane_model() -> Pubkey {
     keypair(20).pubkey()

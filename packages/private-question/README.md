@@ -1,0 +1,52 @@
+# private-question
+
+Locks a question on the asker's device so that only a chosen group of machines can read it, and locks their answers so that only that device can. **Nothing uses it yet.** Private questions are rolling out, and this is the lock they will use ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). It still needs the list of approved sealed machines (#106), pairs of machines that answer (#108), and somebody outside the team to review it.
+
+```ts
+const { locked, answerKeys } = await lockQuestion(question, approvedMachines); // on the device
+const { question, answerKey } = await openQuestion(locked, machineId, machineKeys); // in a machine
+const stream = await AnswerStream.open(answerKey); // write(bytes), finish(), and next() every 250 ms
+const [one, other] = await readPair(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
+```
+
+## What each side can count on
+
+- **Only the group reads the question.** It is 20 machines picked at random by the device, or all of them when 8 to 20 hold the model. With fewer than 8 nothing is locked, because #108 needs a pair and three fresh pairs.
+- **Every machine of the group reads the same question.** The locked question carries a fingerprint of its key, and a machine refuses a key that doesn't match. Without it, an asker could make two honest machines read different questions, and have one of them marked as wrong.
+- **An answer is from the machine it names.** Each machine's answer key comes out of its own part of the lock, so no other machine of the group can write or read in its place.
+- **Sizes say little.** A question is sent as 16 KB, 64 KB, 256 KB or 1 MB, and a longer one is refused. Every piece of an answer is 272 bytes, and there are 40, 160, 640 or 2,560 of them, or a multiple of 2,560.
+- **Missing pieces are noticed.** Pieces open only in order, and `complete` stays false until the machine has said its answer is whole.
+
+What it leaves to the caller: which machines are approved and still in good standing, sending a piece every 250 ms whether or not there are new words, showing a word only once both machines have sent it, refusing a request id seen before, and storing `answerKeys` encrypted. A malformed machine key fails the whole lock, so the list must hold none.
+
+## The format
+
+| Part | What it is |
+|---|---|
+| `suite` | `MLKEM768-X25519/HKDF-SHA256/AES-256-GCM`: HPKE (RFC 9180) with the numbers `0x647a`, `0x0001`, `0x0002`. A machine refuses any other name |
+| `openings` | For each machine, its id, the 1,120-byte key exchange, and the question's key locked with HPKE in base mode, with `info` set to `neuron-private-question-v1` |
+| `keyFingerprint` | HKDF-SHA256 of the question's key, no salt, `info` `neuron-private-question-v1 fingerprint` |
+| `body` | AES-256-GCM with a nonce of zeros, under HKDF-SHA256 of the question's key, no salt, `info` `neuron-private-question-v1 body`. Inside: a 4-byte big-endian length, the question as JSON, then zeros |
+
+A machine's answer key is HPKE's export for `neuron-private-answer-v1`, 32 bytes. For each answer the machine draws a new 32-byte nonce, and locks the pieces with AES-256-GCM under HKDF-SHA256 of the answer key, with that nonce as the salt and `neuron-private-answer-v1 stream` as `info`. The nonce of a piece is its number, from 0, as 12 big-endian bytes. A piece holds a byte that is 1 once the answer is whole, a byte for the length, and up to 254 bytes of words.
+
+A new nonce for each answer matters: a machine asked twice would otherwise lock two different pieces under the same key and number, and both could then be read.
+
+## What the research found, 2026-12-29
+
+- **The hybrid key exchange.** MLKEM768-X25519, also called X-Wing, is the one to name. It has a fixed number in the HPKE working group's draft ([draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)). Neither that draft nor [X-Wing's](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is a finished standard, so the name in `suite` may have to change.
+- **Libraries.** [`hpke`](https://github.com/panva/hpke) in TypeScript, with `@noble/post-quantum`, and the [`hpke`](https://crates.io/crates/hpke) crate in Rust. `@noble/post-quantum` says it was not independently audited, and so does the `x-wing` crate behind the Rust one. We found no audited library for this exchange in a browser, which the ticket asked for.
+- **They agree.** By hand, a Rust program using that crate made a machine key, opened a question locked here, and locked a piece the device read. No test repeats this yet. It belongs with the sealed machine's own code.
+- **In a browser.** In Chrome on an Apple laptop, locking a question for 20 machines took 11 ms. It was 54 KB to send, and the device's side adds 26 KB to a page, compressed.
+
+Where this differs from the ticket, for the team to agree or refuse:
+
+- **No separate reply key.** The ticket has the device make a second key pair for the answer. The export above does the same job with 2.3 KB less to send, and also proves which machine wrote. If a machine's key leaked later, recorded answers could be read. So could the questions, with either design, and a question with its seed is enough to work its answer out again.
+- **AES-256-GCM rather than ChaCha20-Poly1305,** because browsers have it built in, so the words themselves never pass through a JavaScript cipher.
+- **A fingerprint of the key,** which the ticket didn't have.
+
+Still open: whether these sizes balance cost against what they show, how a Solana request names its public result, and how a saved conversation is locked.
+
+## Tests
+
+`node --test 'packages/private-question/tests/*.test.ts'`, also part of `npm run api:test`.

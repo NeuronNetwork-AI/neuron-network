@@ -1,0 +1,92 @@
+.log,
+.pane {
+  display: grid;
+  gap: var(--space-6);
+  align-content: start;
+}
+.pane:empty {
+  display: none;
+}
+.m {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.m--you {
+  justify-self: end;
+  max-width: 80%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg) var(--radius-lg) var(--radius-xs) var(--radius-lg);
+  background: var(--color-surface-2);
+  white-space: pre-wrap;
+}
+.m--model {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: var(--space-3);
+  scroll-margin: var(--space-6);
+}
+.m--model.is-picked {
+  margin: calc(-1 * var(--space-4));
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-lit-soft);
+}
+.m__mark {
+  width: 28px;
+  height: auto;
+  margin-top: var(--space-hair);
+}
+.m__main {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.m__who {
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+.m__text {
+  font-size: var(--text-md);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.m__text:empty::before {
+  content: "\200b";
+}
+.writing .m__text::after {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 1.1em;
+  margin-left: 0.1em;
+  vertical-align: -0.2em;
+  background: var(--color-accent);
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.m__work {
+  font: var(--text-xs)/1.6 var(--font-mono);
+  color: var(--color-text-secondary);
+}
+.m__work::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 0.8ch;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+.m__work.is-still::before {
+  display: none;
+}
+.m__work[hidden],
+.m__acts[hidden] {
+  display: none;
+}

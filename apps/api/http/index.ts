@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Allowed } from "./allowance.ts";
+import { clientOf } from "./client.ts";
 
 export { allowance } from "./allowance.ts";
 export type { Allowed } from "./allowance.ts";
+export { clientIn, clientOf } from "./client.ts";
 export { pass, refuse } from "./pass.ts";
 export { guarded, stopTaking } from "./requests.ts";
 
@@ -41,13 +43,6 @@ export async function postedObject(req: IncomingMessage, max = POST_MAX_BYTES): 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
-}
-
-export const VIEWER_HEADERS = ["x-real-ip", "x-forwarded-for"] as const;
-
-export function clientOf(req: Pick<IncomingMessage, "headers" | "socket">): string {
-  const passedOn = String(VIEWER_HEADERS.map((name) => req.headers[name]).find(Boolean) ?? "");
-  return passedOn.split(",")[0]?.trim() || req.socket.remoteAddress || "?";
 }
 
 function readChunk(file: string, from: number, length: number): Buffer {

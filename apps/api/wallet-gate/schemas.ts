@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
+import { WordsToSign } from "../signatures/index.ts";
 
 const Wallet = z.string().meta({ description: "A Solana wallet address" });
 
@@ -9,8 +10,6 @@ const SendSigned = z
   .meta({ title: "Send the signed message" });
 
 export const SignInPosted = z.union([AskToSignIn, SendSigned]);
-
-export const MessageToSign = z.strictObject({ sign: z.string() }).meta({ title: "The message to sign" });
 
 export const HolderPass = z
   .strictObject({
@@ -26,8 +25,8 @@ export const HoldsTooLittle = z
   .meta({ title: "The wallet holds too little" });
 
 export const SignInAnswers = {
-  200: z.union([MessageToSign, HolderPass, HoldsTooLittle]),
-  400: refusal(["body", "wallet", "message", "chain", "stale", "signature", "again"]),
+  200: z.union([WordsToSign, HolderPass, HoldsTooLittle]),
+  400: refusal(["body", "wallet", "message", "site", "action", "chain", "stale", "signature", "again"]),
   404: refusal(["closed"]),
   413: refusal(["size"]),
   429: refusal(["rate"]),

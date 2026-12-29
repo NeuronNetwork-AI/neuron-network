@@ -50,6 +50,7 @@ use {
         config::OutsideConfig,
         genesis::sync_dir,
         lane::{Call, Heard, Job, Lane, Operators, RequestKey, Taken},
+        link_words::{self, WalletLink},
         node::Node,
         server::{authorized, unauthorized},
         store::AnswerRecord,
@@ -65,6 +66,7 @@ use {
         routing::post,
         Json, Router,
     },
+    jiff::Timestamp,
     log::{info, warn},
     neuron_sequencer::lane::{conversation_len, Conversation},
     serde::{de::DeserializeOwned, Deserialize, Serialize},
@@ -458,18 +460,28 @@ pub struct Requested {
     pub requests: Vec<Asked>,
 }
 
-pub fn link_message(wallet: &str, machine: &str, genesis: &str, at: i64) -> String {
-    format!(
-        "Neuron Network: link a machine to my wallet\n\nWallet: {wallet}\nMachine: {machine}\nChain: {genesis}\nTime: {at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine."
-    )
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Link {
-    pub wallet: String,
-    pub at: i64,
+    pub words: String,
     pub signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct LinkBeforeWords {
+    wallet: String,
+    at: i64,
+    signature: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum LinkCall {
+    Now(Link),
+    #[allow(dead_code)]
+    Before(LinkBeforeWords),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -649,6 +661,7 @@ pub struct Outside {
     keys: Mutex<List>,
     invite_key: Option<Pubkey>,
     gate_key: Option<Pubkey>,
+    site: Option<String>,
     open: bool,
     invited_path: PathBuf,
     requests: Mutex<BTreeMap<Pubkey, i64>>,
@@ -863,6 +876,7 @@ impl Outside {
             keys: Mutex::new(keys),
             invite_key: config.invite_key()?,
             gate_key: config.gate_key()?,
+            site: config.site.clone(),
             open: config.open,
             invited_path,
             chances: config.chances as u64,
@@ -1932,44 +1946,35 @@ async fn checked(State(node): State<Arc<Node>>, request: Request) -> Response {
     .into_response()
 }
 
+fn wallet_link(
+    call: LinkCall,
+    outside: &Outside,
+    machine: &Pubkey,
+) -> Result<WalletLink, link_words::Refused> {
+    let link = match call {
+        LinkCall::Now(link) => link,
+        LinkCall::Before(_) => return Err(link_words::Refused::OldProgram),
+    };
+    let asked = link_words::Asked {
+        site: outside.site.as_deref(),
+        chain: &outside.genesis,
+        machine,
+    };
+    link_words::check(&link, &asked, Timestamp::now())
+}
+
 async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
     let (_, outside, machine, call, _) =
-        match signed::<Link>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
+        match signed::<LinkCall>(&node, request, LINK, MAX_LINK_BYTES, Who::Asking).await {
             Ok(call) => call,
             Err(refused) => return refused,
         };
-    let Some(wallet) = address(&call.wallet) else {
-        return not_a_request();
+    let WalletLink { wallet, at } = match wallet_link(call, outside, &machine) {
+        Ok(link) => link,
+        Err(refused) => return refuse(refused.status(), refused.code(), refused.to_string()),
     };
     let now = now_unix();
-    if (now - call.at).abs() > MAX_CLOCK_SECS {
-        return refuse(
-            StatusCode::CONFLICT,
-            "clock",
-            format!(
-                "The wallet signed this link at {} and this node's clock says {now}: more than {MAX_CLOCK_SECS} seconds apart. Sign it again.",
-                call.at
-            ),
-        );
-    }
-    let said = link_message(
-        &call.wallet,
-        &machine.to_string(),
-        &outside.genesis,
-        call.at,
-    );
-    let signed_by_wallet = unb64(&call.signature)
-        .ok()
-        .and_then(|bytes| Signature::try_from(bytes.as_slice()).ok())
-        .is_some_and(|signature| signature.verify(wallet.as_ref(), said.as_bytes()));
-    if !signed_by_wallet {
-        return refuse(
-            StatusCode::FORBIDDEN,
-            "wallet",
-            "The wallet hasn't signed that this machine is its own, on this chain.",
-        );
-    }
-    match outside.link(&machine, &wallet, call.at, now) {
+    match outside.link(&machine, &wallet, at, now) {
         Ok(()) => {}
         Err(NotLinked::Replayed) => {
             return refuse(
@@ -2019,7 +2024,7 @@ async fn link(State(node): State<Arc<Node>>, request: Request) -> Response {
         "linked"
     };
     Json(Linked {
-        wallet: call.wallet,
+        wallet: wallet.to_string(),
         state: state.to_string(),
     })
     .into_response()

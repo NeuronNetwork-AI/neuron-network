@@ -45,10 +45,10 @@ async function served(t: TestContext, { holders, allowed = () => true }: { holde
   return { call, costs, said };
 }
 
-const holdersOf = (balance: HoldersOptions["balance"]) => new Holders({ chain: () => CHAIN, balance });
+const holdersOf = (balance: HoldersOptions["balance"]) => new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, balance });
 
 function signed(holders: Holders, wallet: Keypair, signer = wallet) {
-  const message = holders.prepare({ wallet: wallet.publicKey.toBase58() });
+  const message = holders.prepare({ wallet: wallet.publicKey.toBase58() }).sign;
   return { message, signature: Buffer.from(ed25519.sign(Buffer.from(message), signer.secretKey.slice(0, 32))).toString("base64") };
 }
 
@@ -227,7 +227,7 @@ test("a holder is told until when the pass is good, and the dollars that were as
     [{ minUsd: 50, price: async () => ({ usd: 1, decimals: 6 }), testDay: { ms: 60_000, minWhole: 1 } }, null],
   ];
   for (const [rule, minUsd] of rules) {
-    const holders = new Holders({ chain: () => CHAIN, now: () => NOW, balance: async () => 60_000_000n, ...rule });
+    const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => NOW, balance: async () => 60_000_000n, ...rule });
     const { call } = await served(t, { holders });
     const wallet = Keypair.generate();
 

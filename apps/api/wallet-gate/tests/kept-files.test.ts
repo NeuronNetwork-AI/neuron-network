@@ -17,7 +17,7 @@ function gateIn(dir: string, { usd = 0.5, amount = 5000n, at = START, ...options
   const clock = { t: at };
   const files = Object.fromEntries(Object.entries(NAMES).map(([option, name]) => [option, path.join(dir, name)]));
   const said: string[] = [];
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => amount, minUsd: 50, price: async () => ({ usd, decimals: 2 }), testDay: { ms: DAY, minWhole: 1 }, decimals: 2, log: (m) => said.push(m), ...files, ...options });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, balance: async () => amount, minUsd: 50, price: async () => ({ usd, decimals: 2 }), testDay: { ms: DAY, minWhole: 1 }, decimals: 2, log: (m) => said.push(m), ...files, ...options });
   return { clock, holders, said };
 }
 

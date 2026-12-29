@@ -1,24 +1,27 @@
 (() => {
   const PAGE = 25;
 
-  // A machine that was working before the server restarted and hasn't come back yet is
-  // `reconnecting` (apps/api/operators/reconnecting.ts): it stays with the working ones.
   const writer = (w) => ({ job: "writes", key: w.key, working: !w.out, written: w.written, late: w.late, wrong: w.wrong, out: w.out, cards: w.cards ?? 0, cardBytes: w.cardBytes ?? 0, shared: w.shared === true, reconnecting: Boolean(w.reconnecting) });
-  const checker = (f) => ({ job: "checks", key: f.key, working: f.active || Boolean(f.reconnecting), report: f, reconnecting: Boolean(f.reconnecting) });
+  const checker = (f) => ({ job: "checks", key: f.key, working: f.active, report: f });
   const joiner = (p) => ({ job: p.job, key: p.key, working: false, pending: p });
   const fmt = (n) => Number(n).toLocaleString("en-US");
   const count = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
 
-  /** What a checking node's last report came to: the words, which way it went, the block, and
-   *  what the other listed nodes make of a block it says differs (`verdict`, apps/api/operators/reports).
-   *  Nothing checks a result that differs by itself (a key can send one on purpose): alone it is
-   *  the node's word, and says so. */
+  const FAULTS = new Map([
+    ["model-file", "it can't read the model's file"],
+    ["model-refused", "the model's file doesn't load"],
+    ["no-card", "no card could start the model"],
+    ["engine", "the model stopped with an error"],
+  ]);
+  const OTHER_FAULT = "something is wrong on that machine";
+
   function result(f) {
     const v = f.verdict;
     if (v && v.kind === "odd") return { text: "Odd one out", kind: "differs", block: v.slot, note: `${count(v.agree, "other node")} got ours` };
     if (v && v.kind === "shared") return { text: "Says it differs", kind: "differs", block: v.slot, note: "other nodes say so too" };
     if (f.disagrees !== null) return { text: "Says it differs", kind: "differs", block: f.disagrees, note: "not confirmed" };
     if (f.agrees === false) return { text: "Not the same as ours", kind: "differs", block: f.slot, note: "not confirmed" };
+    if (f.fault) return { text: "Can't check here", kind: "unable", block: null, note: FAULTS.get(f.fault.reason) ?? OTHER_FAULT };
     if (f.agrees === true) return { text: "Same as ours", kind: "same", block: f.slot };
     return { text: "Not compared", kind: "none", block: f.slot };
   }

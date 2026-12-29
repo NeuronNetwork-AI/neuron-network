@@ -1,0 +1,27 @@
+.picks__head {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+.picks__head h1 {
+  font-size: var(--text-4xl);
+}
+.picks__head .lead {
+  max-width: 34em;
+}
+.picks.is-busy .picks__head {
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+.picks.is-busy .picks__head h1 {
+  font-size: var(--text-2xl);
+  letter-spacing: var(--tracking-heading);
+}
+.picks.is-busy .picks__head .lead {
+  display: none;
+}
+@media (--from-tablet) {
+  .picks.is-busy {
+    padding-top: var(--space-8);
+  }
+}

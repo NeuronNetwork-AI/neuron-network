@@ -1,0 +1,93 @@
+.log {
+  --name-column: 6rem;
+  overflow-y: auto;
+  padding: var(--space-16) var(--space-3) var(--space-6) 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border) transparent;
+  mask-image: linear-gradient(to bottom, transparent, black 25%);
+}
+.l {
+  display: grid;
+  grid-template-columns: var(--name-column) minmax(0, 1fr);
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-xl);
+  line-height: 1.5;
+  letter-spacing: var(--tracking-heading);
+}
+.l__who {
+  padding-top: 0.62em;
+  font: 500 var(--text-sm) / 1 var(--font-sans);
+  letter-spacing: 0;
+  color: var(--cast-story);
+}
+.l__body {
+  grid-column: 2;
+  max-width: 36em;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.l--story .l__body {
+  color: var(--color-text-secondary);
+}
+.l--pass .l__body {
+  color: var(--color-text-faint);
+  font-style: italic;
+}
+.c-amber .l__who,
+.who__name.c-amber {
+  color: var(--cast-lily);
+}
+.c-cyan .l__who,
+.who__name.c-cyan {
+  color: var(--cast-ben);
+}
+.c-pink .l__who,
+.who__name.c-pink {
+  color: var(--cast-max);
+}
+.who__name.c-dim {
+  color: var(--cast-story);
+}
+.c-guest .l__who {
+  color: var(--color-text-primary);
+}
+.l--ask {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-lg);
+}
+.l--ask .l__who {
+  color: var(--color-text-faint);
+  overflow-wrap: anywhere;
+}
+.l--ask .l__body {
+  color: var(--color-text-secondary);
+}
+.l.is-new {
+  animation: arrive var(--slow) var(--ease);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.thinking::after {
+  content: "";
+  display: inline-block;
+  width: 0.09em;
+  height: 1em;
+  margin-left: 0.12em;
+  vertical-align: -0.14em;
+  background: var(--color-accent);
+  animation: blink 1s steps(1) infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (--from-laptop) {
+  .log {
+    --name-column: 7.5rem;
+  }
+}

@@ -1,23 +1,27 @@
 # The operator package
 
-What someone runs so that their graphics card writes the model's answers for the chain: a download for Windows, Mac and Linux, or a Docker image for Linux. Both run `neuron-node write`. What it does, its options and what a wrong or late answer means are in the [chain's README](../../README.md#on-the-machine-that-writes). The [Operators page](https://neuronnetwork.dev/operators/) has the same steps for each kind of computer.
+The operator package puts a graphics card to work for Neuron Network: it writes the open models' answers that the chain's blocks record, and every answer it sends is checked before a block holds it. It comes as a download for Windows, Mac and Linux, or a Docker image for Linux. Both run `neuron-node write`. What it does, its options and what a wrong or late answer means are in the [chain's README](../../README.md#on-the-machine-that-writes). The [Operators page](https://neuronnetwork.dev/operators/) has the same steps for each kind of computer.
 
 To check the chain instead of writing for it, see [Following a chain](../../README.md#following-a-chain).
 
 ## Download
 
-Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest), with the `.sha256` file beside it. **The downloads aren't signed,** so Windows and macOS warn you on the first run. Check the file, unpack it and run it:
+Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest), with the `.sha256` file beside it. **Windows and macOS warn you on the first run,** because the downloads carry no code signature. Check the file against its `.sha256`, unpack it and run it:
 
 ```bash
 sha256sum --check neuron-node-<version>-linux-x86_64.tar.gz.sha256
 tar -xzf neuron-node-<version>-linux-x86_64.tar.gz
-./neuron-node-<version>-linux-x86_64/neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator
+cd neuron-node-<version>-linux-x86_64
+./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --list-models
+./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --models <address>,<address>
 ```
 
+The first `neuron-node` command shows the chain's models and whether each fits. The machine downloads and serves the ones you name in the second, and no others ([more](../../README.md#on-the-machine-that-writes)).
+
 - **On a Mac,** check with `shasum -a 256 --check`.
-- **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"` runs it.
+- **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator" --models <address>,<address>` runs it.
 - **The card's driver** has to be installed. Linux also needs the Vulkan loader (`libvulkan1` on Debian and Ubuntu), and for an AMD card `mesa-vulkan-drivers`.
-- Qwen3-4B takes about 4 GB of disk, and a card with room for it.
+- **Room for the models.** Qwen3-4B takes about 4 GB of disk and 4 GB of free memory, and a card with 8 GB should be enough for it. SmolLM2-360M takes 0.4 GB of each, and under 1 GB on the card. Without a card, a model takes about twice the memory: 8.1 GB and 0.7 GB. The machine keeps every model it hosts in memory, so add them up. If it also checks the chain, that takes the same again.
 
 ## Docker, on Linux
 
@@ -25,20 +29,15 @@ An NVIDIA card needs NVIDIA's driver and the NVIDIA Container Toolkit. For an AM
 
 ```bash
 docker build -t neuron-operator -f apps/chain/deploy/operator/Dockerfile https://github.com/NeuronNetwork-AI/neuron-network.git#main
-docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator
+docker run --rm --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --list-models
+docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --models <address>,<address>
 docker logs neuron-operator
 ```
 
-- **Keep the `neuron-operator` volume.** It holds the machine's key and the models. To update, build again and start a new container with the same volume.
+- **Keep the `neuron-operator` volume.** It holds the machine's key, the models and which ones you chose. To update, build again and start a new container with the same volume.
 - **If no card passes the check at the start,** the program stops and Docker starts it again, over and over. Look in `docker logs`, and run `docker stop neuron-operator` until the card is fixed.
-- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To see the chain's models, then host only some:
-
-  ```bash
-  docker run --rm --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --list-models
-  docker run -d --name neuron-operator --restart unless-stopped --gpus all -v neuron-operator:/data neuron-operator --for https://neuronnetwork.dev --models <address>,<address>
-  ```
-
-  To change the list, stop and remove the container, and start it again with the new list on the same volume. For another chain, give its node's address to `--for`, and use another volume.
+- **Name the models the first time.** With no choice kept in the volume, the program shows the list and stops, and Docker starts it again, over and over. A container from before choices were kept carries on with the models in its volume.
+- **Options go after the image's name, and always with `--for`,** because they replace the one the image has. To change the models, stop and remove the container, and start it again with other `--models` on the same volume. For another chain, give its node's address to `--for`, and use another volume.
 
 ## Being let in
 
@@ -48,7 +47,7 @@ The first start prints the machine's address and asks the node to let it in. The
 - **You link it to your wallet** on the Operators page: connect the wallet, enter the machine's address and sign. The page then shows a command. Run it on the machine within five minutes, with the machine's own data dir, so that the machine's key signs too:
 
   ```bash
-  neuron-node link --to https://neuronnetwork.dev --data-dir ~/neuron-operator --wallet WALLET --at TIME --signature SIGNATURE
+  neuron-node link --to https://neuronnetwork.dev --data-dir ~/neuron-operator --words WORDS --signature SIGNATURE
   ```
 
   Once the wallet passes the site's gate, the machine is let in.
@@ -69,12 +68,12 @@ You need Git, Rust with the GNU setup, and MinGW-w64 (the UCRT build from winlib
 git clone https://github.com/NeuronNetwork-AI/neuron-network.git
 cd neuron-network\apps\chain
 cargo build --release --locked -p neuron-node --features gpu
-.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"
+.\target\release\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator" --models <address>,<address>
 ```
 
-Rust's MSVC setup hasn't been tried.
+These steps use Rust's GNU setup, the one that has been built on Windows.
 
-**Windows has hardly been tested.** On one PC with an RTX 3060, the small test model started and asked for work, but wrote no answers in that test. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows may be resetting a card that stays busy for more than 2 seconds, which hasn't been checked. A card that stops like that during the check at the start isn't used. That hasn't been tried on Windows either.
+**Windows with an NVIDIA card.** On a PC with an RTX 3060, the small test model started and asked for work. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows resets a card that stays busy for more than 2 seconds, which fits. A card that stops like that during the check at the start is left out.
 
 ## Making a release
 

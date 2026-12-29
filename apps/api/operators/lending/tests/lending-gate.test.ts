@@ -5,17 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { Holders } from "../../../wallet-gate/index.ts";
-import { Lending, linkMessage } from "../lending.ts";
+import { Lending } from "../lending.ts";
 import { LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } from "../node-files.ts";
 import { gateKey } from "../gate.ts";
-
-test("the page's words are the bytes the node's link_message makes for the same inputs", () => {
-  const said = linkMessage({ wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", machine: "11111111111111111111111111111112", chain: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d", at: 1_800_000_000 });
-  assert.equal(
-    said,
-    "Neuron Network: link a machine to my wallet\n\nWallet: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU\nMachine: 11111111111111111111111111111112\nChain: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d\nTime: 1800000000\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine.",
-  );
-});
 
 test("looking at a wallet's machines does not start that wallet's test day", async () => {
   const wallet = Keypair.generate().publicKey.toBase58();
@@ -26,9 +18,10 @@ test("looking at a wallet's machines does not start that wallet's test day", asy
   fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({}));
   fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify({}));
   const seenFile = path.join(dir, "wallets-seen.txt");
-  const holders = new Holders({ balance: async () => 10n ** 9n, chain: "c", testDay: { ms: 86_400_000, minWhole: 1 }, seenFile });
-  const l = new Lending({ dataDir: dir, first: [], chances: 3, holders, access: { of: () => "gated" }, chain: () => "c", key: Keypair.generate(), log: () => {} });
-  const rows = await l.mine(wallet);
+  const holders = new Holders({ site: "https://neuronnetwork.dev", balance: async () => 10n ** 9n, chain: "c", testDay: { ms: 86_400_000, minWhole: 1 }, seenFile });
+  const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders, access: { of: () => "gated" }, chain: () => "c", key: Keypair.generate(), log: () => {} });
+  await l.passing();
+  const rows = l.mine(wallet);
   assert.equal(rows.length, 1);
   assert.equal("testDay" in (await holders.holding(wallet, 0)), false);
   assert.equal(fs.existsSync(seenFile), false);

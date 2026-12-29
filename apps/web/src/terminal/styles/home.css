@@ -1,0 +1,82 @@
+.screen {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.app:not(.is-home) .screen {
+  mask-image: linear-gradient(transparent, black var(--space-6));
+}
+.screen__in {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  max-width: 824px;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-8) var(--space-6);
+}
+
+.home {
+  display: none;
+  flex-direction: column;
+  gap: var(--space-6);
+  margin: auto 0;
+  padding-bottom: var(--space-8);
+}
+.is-home .home {
+  display: flex;
+}
+
+.pre-chat .home {
+  display: none !important;
+}
+.home__head {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  text-align: center;
+}
+.home__h {
+  font-size: var(--text-3xl);
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: var(--tracking-display);
+}
+.home__warn {
+  max-width: 34rem;
+  margin: calc(-1 * var(--space-2)) auto 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  text-align: center;
+  text-wrap: balance;
+}
+.home__warn svg {
+  display: inline;
+  width: 15px;
+  height: 15px;
+  margin-right: var(--space-2);
+  vertical-align: -0.15em;
+  color: var(--color-primary);
+}
+.ideas {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--space-6);
+}
+.ideas button {
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-faint);
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition: color var(--fast) var(--ease);
+}
+.ideas button:hover {
+  color: var(--color-text-primary);
+}
+@media (--touch) {
+  .ideas button {
+    min-height: var(--target);
+  }
+}

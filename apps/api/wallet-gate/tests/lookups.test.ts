@@ -21,7 +21,7 @@ function overTwoProviders(answers: Record<string, Error | number | string>) {
     if (typeof told === "number") return { ok: false, status: told };
     return { ok: true, status: 200, json: async () => ({ result: { value: [{ account: { data: { parsed: { info: { mint: NEURON_MINT, owner, tokenAmount: { amount: told } } } } } }] } }) };
   });
-  const holders = holdersFor(gatePlan(TWO), { mint: NEURON_MINT, chain: () => CHAIN, price: async () => ({ usd: 1, decimals: 6 }), fetch, log: (m) => said.push(m) });
+  const holders = holdersFor(gatePlan(TWO), { mint: NEURON_MINT, site: "https://neuronnetwork.dev", chain: () => CHAIN, price: async () => ({ usd: 1, decimals: 6 }), fetch, log: (m) => said.push(m) });
   return { asked, said, holders };
 }
 
@@ -54,7 +54,7 @@ test("with neither provider answering nobody is let in, and the log gives the la
 test("a wallet with a pass that the feed watches is remembered however long ago it was read", async () => {
   const clock = { t: START };
   let lookups = 0;
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, limits: { passMs: 1000 * MINUTE }, balance: async () => ((lookups += 1), 5n), onWatch: () => true });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, limits: { passMs: 1000 * MINUTE }, balance: async () => ((lookups += 1), 5n), onWatch: () => true });
   holders.setWatching(true);
   const { pass, wallet } = await signIn(holders);
 
@@ -67,7 +67,7 @@ test("a wallet with a pass that the feed watches is remembered however long ago 
 test("a feed that fails to take a wallet leaves it read again by age", async () => {
   const clock = { t: START };
   let lookups = 0;
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => ((lookups += 1), 5n), onWatch: () => { throw new Error("broken"); } });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, balance: async () => ((lookups += 1), 5n), onWatch: () => { throw new Error("broken"); } });
   holders.setWatching(true);
   const { pass } = await signIn(holders);
 
@@ -82,7 +82,7 @@ test("each thing that goes wrong with a provider is one line in the log, naming 
   const said: string[] = [];
   const [a, b] = [fakeProvider("alpha"), fakeProvider("beta")];
   let feed: BalanceFeed;
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, balance: async () => PLENTY, onWatch: (wallet) => feed.watch(wallet) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, balance: async () => PLENTY, onWatch: (wallet) => feed.watch(wallet) });
   feed = new BalanceFeed({ providers: [a, b], holders, now: () => clock.t, log: (m) => said.push(m) });
   await feed.start();
   a.confirms = Promise.reject(new Error("no room"));
@@ -109,7 +109,7 @@ test("each thing that goes wrong with a provider is one line in the log, naming 
 test("a wallet already being looked up is waited for even when no more lookups are left this minute", async () => {
   let answer: (amount: bigint) => void = notYet;
   const balance = () => new Promise<bigint>((resolve) => (answer = resolve));
-  const holders = new Holders({ chain: () => CHAIN, now: () => START, balance, limits: { lookupsPerMin: 1 } });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => START, balance, limits: { lookupsPerMin: 1 } });
   const wallet = newWallet();
 
   const both = Promise.all([holders.holding(wallet, 0), holders.holding(wallet, 0)]);
@@ -127,7 +127,7 @@ test("a price is used for as long as the setting says before it is asked for aga
     asked += 1;
     return { usd: 1, decimals: 6 };
   };
-  const holders = holdersFor(gatePlan({ ...TWO, GATE_PRICE_MINUTES: "10" }), { mint: NEURON_MINT, chain: () => CHAIN, now: () => clock.t, price, fetch: fakeFetch(async () => ({ ok: false, status: 500 })) });
+  const holders = holdersFor(gatePlan({ ...TWO, GATE_PRICE_MINUTES: "10" }), { mint: NEURON_MINT, site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, price, fetch: fakeFetch(async () => ({ ok: false, status: 500 })) });
   const wallet = newWallet();
   const checkedWith = async (amount: bigint) => {
     holders.observe(wallet, amount);

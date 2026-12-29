@@ -4,7 +4,7 @@ import { isOut } from "./writers.ts";
 
 const TRIAL_ANSWERS = 100;
 const BLOCK_AFTER = 3;
-export const STATUSES = ["waiting for its card check", "waiting for the gate", "trial", "working", "paused by the gate", "out", "removed", "blocked"] as const;
+export const STATUSES = ["waiting for its card check", "waiting for the gate", "not checked yet", "trial", "working", "paused by the gate", "out", "removed", "blocked"] as const;
 
 export type JoinStatus = "invited" | "waiting" | "unknown";
 export type MachineStatus = (typeof STATUSES)[number];
@@ -30,25 +30,26 @@ export function joinStatus({ dataDir, first, key, now = Date.now() / 1000, log }
   return readRequests(dataDir, now, log).includes(key) ? "waiting" : "unknown";
 }
 
-type MachineFacts = { link: Pick<Link, "letIn">; invited: boolean; requested: boolean; standing: Seen; chances: number; passes: boolean; blocked: boolean };
+type MachineFacts = { link: Pick<Link, "letIn">; invited: boolean; requested: boolean; standing: Seen; chances: number; passes: boolean | undefined; blocked: boolean };
 
 function machineStatus({ link, invited, requested, standing, chances, passes, blocked }: MachineFacts): MachineStatus {
   if (isOut(standing.wrong, chances)) return "out";
   if (blocked) return "blocked";
   if (link.letIn && !invited) return "removed";
   if (!invited) return requested ? "waiting for the gate" : "waiting for its card check";
+  if (passes === undefined) return "not checked yet";
   if (!passes) return "paused by the gate";
   return (standing.written ?? 0) >= TRIAL_ANSWERS ? "working" : "trial";
 }
 
-type WalletFacts = { links: Map<string, Pick<Link, "wallet" | "letIn">>; invited: string[]; requests: string[]; standing: Record<string, Seen>; chances: number; passing: Set<string>; wallet: string };
+type WalletFacts = { links: Map<string, Pick<Link, "wallet" | "letIn">>; invited: string[]; requests: string[]; standing: Record<string, Seen>; chances: number; passes: boolean | undefined; wallet: string };
 
-export function machineRows({ links, invited, requests, standing, chances, passing, wallet }: WalletFacts): Machine[] {
+export function machineRows({ links, invited, requests, standing, chances, passes, wallet }: WalletFacts): Machine[] {
   const mine = [...links].filter(([, link]) => link.wallet === wallet);
   const out = mine.filter(([key]) => isOut(standing[key]?.wrong ?? 0, chances)).length;
   return mine.map(([key, link]) => {
     const seen = standing[key] || { written: 0, wrong: 0 };
-    const status = machineStatus({ link, invited: invited.includes(key), requested: requests.includes(key), standing: seen, chances, passes: passing.has(wallet), blocked: out >= BLOCK_AFTER });
+    const status = machineStatus({ link, invited: invited.includes(key), requested: requests.includes(key), standing: seen, chances, passes, blocked: out >= BLOCK_AFTER });
     return { key, status, written: seen.written || 0, wrong: seen.wrong || 0 };
   });
 }

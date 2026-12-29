@@ -1,0 +1,128 @@
+@import "../styles/tokens/media.css";
+
+.profile {
+  display: grid;
+  gap: var(--space-5);
+}
+.profile {
+  min-height: calc(100vh - 65px);
+  align-content: start;
+}
+.profile__head {
+  display: grid;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+.profile__head h1 {
+  font-size: var(--text-4xl);
+  overflow-wrap: anywhere;
+}
+.profile__head .lead {
+  max-width: 34em;
+}
+.panel {
+  display: grid;
+  gap: var(--space-4);
+}
+.onway {
+  display: contents;
+}
+.onway[hidden],
+.panel[hidden],
+.panel__row[hidden],
+.stats[hidden],
+.next[hidden],
+.next [hidden],
+.said[hidden],
+.namer[hidden],
+.fine[hidden],
+.link[hidden] {
+  display: none;
+}
+.panel__h {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: var(--tracking-heading);
+}
+.panel__lede {
+  color: var(--color-text-secondary);
+  max-width: 38em;
+}
+.panel__lede:empty {
+  display: none;
+}
+.panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.panel__note {
+  min-height: 1.5em;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-faint);
+}
+.panel__note.is-told {
+  color: var(--color-text-primary);
+}
+.panel__note[hidden] {
+  display: none;
+}
+.panel__note code {
+  font: var(--text-sm) var(--font-mono);
+  color: var(--color-text-secondary);
+}
+.panel__note .link {
+  font-size: var(--text-sm);
+}
+.panel__note a,
+.fine a,
+.link {
+  color: var(--color-primary);
+}
+.panel__note a:hover,
+.fine a:hover,
+.link:hover {
+  color: var(--color-primary-hover);
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+@media (--touch) {
+  .link {
+    min-height: var(--target);
+  }
+}
+.wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.wallet img {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+}
+.facts {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--color-text-secondary);
+}
+.facts b {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+.facts li::marker {
+  color: var(--color-text-faint);
+}

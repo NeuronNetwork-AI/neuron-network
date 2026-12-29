@@ -149,6 +149,7 @@ impl Desk {
             late_recover: 2,
             invite_key: None,
             gate_key: None,
+            site: None,
             open: false,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
@@ -362,27 +363,27 @@ fn a_file_that_is_not_a_model_is_read_once_until_it_changes() {
 }
 
 #[test]
-fn recorded_answers_that_cannot_be_checked_are_told_apart() {
+fn answers_nobody_asked_for_differ_and_a_missing_model_is_this_machines_fault() {
     let runner = runner_without_models(&new_dir());
     let recorded = [1, 2, 3].map(|n| answer((conversation(n), 5), &[4]));
-    let details = check_answers(&runner, &recorded, |key| {
+    let checked = check_answers(&runner, &recorded, |key| {
         if *key == conversation(1) {
             return None;
         }
         let asked_at = if *key == conversation(2) { 6 } else { 5 };
         Some(waiting(asked_at))
-    })
-    .details;
-    assert_eq!(details.len(), 3);
+    });
+    assert_eq!(checked.details.len(), 2);
     for (i, n) in [(0, 1), (1, 2)] {
         let not_waiting = format!(
             "answer {i} ({} at slot 5): the conversation isn't waiting on that request",
             conversation(n)
         );
-        assert_eq!(details[i], not_waiting);
+        assert_eq!(checked.details[i].said, not_waiting);
     }
-    let no_model = format!("answer 2 ({}): can't run it: reading ", conversation(3));
-    assert!(details[2].starts_with(&no_model), "{}", details[2]);
+    let (at, why) = checked.fault.unwrap();
+    assert_eq!(at, model());
+    assert!(matches!(why, RunError::ModelFile { .. }), "{why}");
 }
 
 #[test]
@@ -774,6 +775,7 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         late_recover,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     };
     Outside::open(&config, &new_dir(), "").unwrap()
@@ -865,6 +867,7 @@ fn sharing_desk(follow_ms: u64, lending: &[Pubkey]) -> Desk {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: true,
     };
     let outside = Arc::new(Outside::open(&config, &dir, "").unwrap());

@@ -59,7 +59,8 @@ export function settingsFrom(argv: readonly string[], env: Env): Settings {
   const reports = reportsOf(options);
   const files = filesOf(options, chain);
   const story = storyOf(options, files.pages);
-  const { lane, lending } = laneAndLending(options);
+  const site = (options.variable("SITE_URL") ?? SITE).replace(/\/+$/, "");
+  const { lane, lending } = laneAndLending(options, site);
   return {
     model,
     web: webOf(options, { serves: story.record === null }),
@@ -70,6 +71,6 @@ export function settingsFrom(argv: readonly string[], env: Env): Settings {
     reports,
     gate: { env: options.named(GATE_VARIABLES), mint: options.variable("HOLDERS_MINT") ?? NEURON_MINT, priceUrl: options.variable("HOLDERS_PRICE_URL") ?? PRICE_URL },
     lending,
-    site: (options.variable("SITE_URL") ?? SITE).replace(/\/+$/, ""),
+    site,
   };
 }

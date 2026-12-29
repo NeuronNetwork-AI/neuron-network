@@ -34,6 +34,7 @@
 
 import fs from "node:fs";
 import http from "node:http";
+import { clientOf } from "../api/http/index.ts";
 import detect from "../site/checkup/detect.js";
 import type { Account, Attempt, CloseRight, Handover, Loss, OpenApproval, Permissions, RealAddress, TokenAccount, Transaction } from "../site/checkup/detect.js";
 import fix from "../site/checkup/fix.js";
@@ -230,7 +231,6 @@ function dailyAllowed(): boolean {
   use.scans++;
   return true;
 }
-const clientOf = (req: http.IncomingMessage): string => (String(req.headers["x-real-ip"] || req.headers["x-forwarded-for"] || "").split(",")[0] ?? "").trim() || req.socket.remoteAddress || "?";
 
 // A scan of the same address within two minutes is the same answer; one in flight is shared.
 const CACHE_MS = 120_000;

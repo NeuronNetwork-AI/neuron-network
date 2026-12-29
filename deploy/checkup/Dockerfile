@@ -7,6 +7,7 @@
 FROM node:22-bookworm-slim
 WORKDIR /app
 COPY apps/site/checkup/detect.js apps/site/checkup/fix.js site/checkup/
+COPY apps/api/http/allowance.ts apps/api/http/client.ts apps/api/http/index.ts apps/api/http/pass.ts apps/api/http/requests.ts api/http/
 COPY apps/checkup/server.ts apps/checkup/package.json checkup/
 # The server's old name still starts it, for a start command set in Railway.
 RUN ln -s server.ts checkup/server.cjs

@@ -66,7 +66,7 @@ const twoProviders = (at: string) => ({ GATE_PROVIDERS: "alpha,beta", GATE_ALPHA
 
 async function opened(given: Partial<GateOptions> = {}) {
   const lines: string[] = [];
-  const gate = await openGate({ env: {}, accessFile: null, mint: NEURON_MINT, priceUrl: "http://127.0.0.1:9/price", priceHost: "prices.example", stateDir: null, chain: () => CHAIN, models: MODELS, log: (m) => lines.push(m), ...given });
+  const gate = await openGate({ env: {}, accessFile: null, mint: NEURON_MINT, priceUrl: "http://127.0.0.1:9/price", priceHost: "prices.example", stateDir: null, site: "https://neuronnetwork.dev", chain: () => CHAIN, models: MODELS, log: (m) => lines.push(m), ...given });
   return { gate, lines };
 }
 
@@ -88,7 +88,7 @@ function connectionsOf(gate: WalletGate): FeedStatus {
 }
 
 function signIn(holders: Holders, wallet = Keypair.generate()) {
-  const message = holders.prepare({ wallet: wallet.publicKey.toBase58() });
+  const message = holders.prepare({ wallet: wallet.publicKey.toBase58() }).sign;
   return holders.signIn({ message, signature: Buffer.from(ed25519.sign(Buffer.from(message), wallet.secretKey.slice(0, 32))).toString("base64") }, "1.1.1.1");
 }
 
@@ -144,7 +144,7 @@ test("a wallet with one NEURON is let in on its test day, and what the gate keep
 test("the message to sign names this chain", async () => {
   const { gate } = await opened();
 
-  assert.match(holdersOf(gate).prepare({ wallet: Keypair.generate().publicKey.toBase58() }), new RegExp(`^Chain: ${CHAIN}$`, "m"));
+  assert.match(holdersOf(gate).prepare({ wallet: Keypair.generate().publicKey.toBase58() }).sign, new RegExp(`^- urn:neuron:chain:${CHAIN}$`, "m"));
 });
 
 test("another token and a setting under its old name are both said when the gate opens", async () => {

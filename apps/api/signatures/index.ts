@@ -24,3 +24,7 @@ export function verifySignature(message: string, signature: unknown, wallet: unk
     return false;
   }
 }
+
+export { WordsToSign } from "./schemas.ts";
+export { newWords, readWords, WORDS_COUNT_MS, wordsToSign } from "./wallet-words.ts";
+export type { WalletWords } from "./wallet-words.ts";
