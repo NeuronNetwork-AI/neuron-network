@@ -1,5 +1,4 @@
-import { DayEnds } from "./days.ts";
-import type { Block, OurChain } from "./taking.ts";
+import type { Block, Blocks } from "./day-ends.ts";
 
 const NODE_WAIT_MS = 5_000;
 type NodeBlock = { blockhash: string; blockTime?: number | null; neuron?: { stateRoot: string } } | null | undefined;
@@ -9,9 +8,10 @@ async function askNode<Result>(url: string, method: string, params: unknown[]): 
   return ((await r.json()) as { result: Result }).result;
 }
 
-export function ourChain(nodeUrl: () => string): OurChain {
+export function ourBlocks(nodeUrl: () => string): Blocks {
   const read = async (slot: number): Promise<NodeBlock> => askNode<NodeBlock>(nodeUrl(), "getBlock", [slot, { transactionDetails: "none", rewards: false }]);
   const tip = async (): Promise<number> => askNode<number>(nodeUrl(), "getSlot", []);
+  const first = async (): Promise<number> => askNode<number>(nodeUrl(), "getFirstAvailableBlock", []);
   const block = async (slot: number): Promise<Block | null> => {
     const found = await read(slot);
     return found?.neuron ? { blockhash: found.blockhash, stateRoot: found.neuron.stateRoot } : null;
@@ -20,5 +20,5 @@ export function ourChain(nodeUrl: () => string): OurChain {
     const seconds = (await read(slot))?.blockTime;
     return typeof seconds === "number" ? seconds * 1000 : null;
   };
-  return { tip, block, dayEnds: new DayEnds({ tip, timeOf }) };
+  return { first, tip, timeOf, block };
 }

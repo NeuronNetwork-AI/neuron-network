@@ -124,6 +124,7 @@ What is on the volume:
 | `terminal-state.json` | Where the story is, and who waits in line |
 | `story.jsonl`, `asks.jsonl`, `picks.jsonl`, `profiles.jsonl`, `pages.jsonl` | The records. They grow and never shrink. The scripts above copy the first four |
 | `operators-by-day.jsonl`, `operators-today.jsonl` | Operators' reports of the last 30 days, which are public, and today's, which aren't yet. An `operators.jsonl` is the older log with times in it. It is never sent, and the server deletes it once its last report is over 30 days old |
+| `operators-day-ends.json` | The last block of each of the last 31 days, which operators' reports are compared with. Without it reports of the day are turned down until the next one begins |
 | `reader-sessions*.json` | The chats' accounts on the chain, used again after a restart |
 | `lender-verdicts.json` | Which linked wallets passed the gate at the last read of their balance, and when that was. Without it linked machines wait until each balance is read again |
 | `machine-passes.json` | Who is signed in to see the machines they lend, by the hash of each pass. Without it they sign in again |
