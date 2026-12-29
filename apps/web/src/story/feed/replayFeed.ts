@@ -47,10 +47,11 @@ function introFor({ server }: Link, day: string): string {
 }
 
 function playerFor(link: Link, day: string): Player {
-  const { room, timers } = link;
+  const { room, timers, replays } = link;
+  const isLatest = () => link.isReplaying && link.replays === replays;
   return {
     isPaced: !prefersLessMotion(),
-    isPlaying: () => link.isReplaying && !timers.isStopped,
+    isPlaying: () => isLatest() && !timers.isStopped,
     wait: (ms) => timers.wait(ms),
     begin: () => {
       room.empty();
@@ -63,12 +64,15 @@ function playerFor(link: Link, day: string): Player {
 
 export async function replayFeed(link: Link, goLive: (link: Link) => void): Promise<void> {
   link.isReplaying = true;
+  link.replays += 1;
+  const { replays } = link;
   setAsks(link.room.bar, null);
   link.room.story.change({ takesPicks: false });
   setGuests(link.room.bar, null);
   watchForLive(link, goLive);
   const recording = await loadRecording();
-  if (link.timers.isStopped) return;
+  const isOver = link.timers.isStopped || !link.isReplaying || link.replays !== replays;
+  if (isOver) return;
   if (!recording) return showOffline(link);
   link.room.showStatus({ mode: "replay", label: `Replay of ${recording.day}` });
   await playRecording(recording.events, playerFor(link, recording.day));

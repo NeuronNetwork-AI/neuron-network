@@ -3020,24 +3020,27 @@ async fn only_a_machine_itself_hears_that_it_is_paused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_key_that_is_not_listed_may_send_no_long_answers() {
+async fn a_long_call_by_a_stranger_does_not_show_which_machines_get_no_work() {
     let (admin, gate_key) = (keypair(101), keypair(102));
-    let Some(net) = Net::open("outside-long-answers", Some(lending(&admin, &gate_key))).await
-    else {
+    let (working, paused) = (keypair(103), keypair(104));
+    let (paying, sold) = (keypair(105), keypair(106));
+    let Some(net) = Net::open("outside-long-calls", Some(lending(&admin, &gate_key))).await else {
         return;
     };
-    let stranger = keypair(105);
+    lend(&net, &working, &paying, &gate_key, 1).await;
+    lend(&net, &paused, &sold, &gate_key, 2).await;
+    assert_eq!(gate_says(&net, &gate_key, &[&paying], 3).await.0, 200);
+    let outside = net.node.outside().unwrap();
+    assert!(outside.lists(&working.pubkey()) && !outside.lists(&paused.pubkey()));
 
-    let said = post(
-        &net.url,
-        "/sync/work/answers",
-        &stranger.pubkey(),
-        "x".repeat(65_537),
-        "",
-    )
-    .await;
-
-    assert_eq!((said.0, &said.1["error"]), (413, &json!("size")));
+    for path in ["/sync/work/words", "/sync/work/answers"] {
+        for (length, status) in [(70_000, 403), ((4 << 20) + 1, 413)] {
+            for key in [&working, &paused, &keypair(107)] {
+                let said = post(&net.url, path, &key.pubkey(), "x".repeat(length), "").await;
+                assert_eq!(said.0, status, "{path} {length}");
+            }
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
