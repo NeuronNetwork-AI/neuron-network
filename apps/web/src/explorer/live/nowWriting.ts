@@ -38,7 +38,7 @@ export async function nowWriting(
 ): Promise<NowWriting | null> {
   const head = heads[index];
   const member = reading.chain?.cast[index];
-  if (!head || !member || !isSessionHead(head) || head.length < 84) return null;
+  if (!head || !member?.session || !isSessionHead(head) || head.length < 84) return null;
   const { total, promptLength } = sessionHeader(head);
   if (total < promptLength) return null;
   const written = await textSoFar(reading, member.session, head);
