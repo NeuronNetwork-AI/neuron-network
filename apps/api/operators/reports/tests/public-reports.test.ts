@@ -154,10 +154,14 @@ test("a day that can't be closed is tried again, and until then the list and the
 
   await until("2027-01-28T00:00");
   const whileStuck = reports.list().map(({ last }) => last);
+  const triedAtOnce = said.length;
+  clock.t += 59_999;
+  reports.list();
   await assert.rejects(reports.take({ message: "", signature: "" }, "8.8.8.8"), { code: "report" });
   for (const file of [byDay, today]) fs.rmdirSync(`${file}.next`);
-  clock.t += 60_000;
+  clock.t += 1;
 
+  assert.equal(said.length, triedAtOnce);
   assert.deepEqual([before.list.map(({ last }) => last), whileStuck], [["2026-12-28"], ["2026-12-29"]]);
   assert.deepEqual(linesOf(reports.file()).map(({ at: day }) => day), ["2026-12-29"]);
   assert.equal(textOf(today), "");

@@ -4,7 +4,6 @@ import { PrivateRefusal } from "./refusals.ts";
 import type { ToMachine } from "./schemas.ts";
 
 const PASS_BYTES = 32;
-const MOST_REFUSED_IN_A_ROW = 5;
 
 export class Session {
   readonly machine: string;
@@ -12,7 +11,6 @@ export class Session {
   heardAt: number;
   #orders: ToMachine[] = [];
   #turn = 0;
-  #refusedInARow = 0;
   #reply: Promise<ToMachine[]> = Promise.resolve([]);
   readonly #bell = new Bell();
 
@@ -24,14 +22,6 @@ export class Session {
   order(order: ToMachine): void {
     this.#orders.push(order);
     this.#bell.ring();
-  }
-
-  get refusesEverything(): boolean {
-    return this.#refusedInARow >= MOST_REFUSED_IN_A_ROW;
-  }
-
-  ended(how: "written" | "refused"): void {
-    this.#refusedInARow = how === "refused" ? this.#refusedInARow + 1 : 0;
   }
 
   close(): void {
