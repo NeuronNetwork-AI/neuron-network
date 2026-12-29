@@ -469,6 +469,19 @@ fn a_request_for_a_machine_that_none_takes_is_written_by_the_cards_after_follow(
 }
 
 #[test]
+fn a_request_the_cards_were_already_waiting_with_is_theirs_at_once_when_a_machine_gives_it_back() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let start = Instant::now();
+    assert_eq!(cards_take_lending(&mut queue, start), 0);
+    assert_eq!(take_now(&mut queue, &operator(1), start), 1);
+
+    queue.take_back(&operator(1));
+
+    assert_eq!(cards_take_lending(&mut queue, start), 1);
+}
+
+#[test]
 fn a_request_a_machine_was_late_with_is_written_by_the_cards_at_once() {
     let mut queue = Queue::default();
     ask(&mut queue, 1);

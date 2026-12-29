@@ -189,7 +189,7 @@ Use HTTPS. Requests to join are kept for 14 days, 200 at most.
 
 **Let a key back in after its wrong answers.** If the machine is linked to a wallet, use `--unblock`. If not, stop the node, take the key's entry out of `lane-operators.json` in the data dir, and start the node again. A restart alone doesn't do it.
 
-**Who writes what.** A conversation of one of `keep_owners` is never given to a machine. Any other goes first to a machine that has its model and has asked for work in the last 5 minutes, and a follow-up goes first to the machine that wrote the last answer. After `follow_ms` this node's cards take it. With `write_here = false` nothing is kept back, and a request that no machine can take waits until it expires and is refunded.
+**Who writes what.** A conversation of one of `keep_owners` is never given to a machine. Any other goes first to a machine that has its model and has asked for work in the last 5 minutes, and a follow-up goes first to the machine that wrote the last answer. After `follow_ms` this node's cards take it. A request a machine gives back, is late with or answers wrong goes to the next one that can take it at once. With `write_here = false` nothing is kept back, and a request that no machine can take waits until it expires and is refunded.
 
 **What a reader sees.** Words are sent on while a machine writes them, marked as not on chain. If the answer turns out wrong, the right words replace them.
 
