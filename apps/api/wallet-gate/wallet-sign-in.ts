@@ -4,15 +4,15 @@ import type { Log } from "./outside.ts";
 import { type GivenPass, Passes } from "./passes.ts";
 import { type SignedMessage, SignIns } from "./sign-ins.ts";
 
-export type WalletSignInOptions = { site: string; chain: () => string; statement: string; file: string | null; now: () => number; log: Log };
+export type WalletSignInOptions = { site: string; chain: () => string; statement: string; file: string | null; now: () => number; log: Log; keepsPlace?: () => ReadonlySet<string> };
 
 export class WalletSignIn {
   #signIns: SignIns;
   #passes: Passes;
 
-  constructor({ file, log, ...words }: WalletSignInOptions) {
+  constructor({ file, log, keepsPlace, ...words }: WalletSignInOptions) {
     this.#signIns = new SignIns({ ...words, limits: LIMITS });
-    this.#passes = new Passes({ file, now: words.now, limits: LIMITS, log });
+    this.#passes = new Passes({ file, now: words.now, limits: LIMITS, log, ...(keepsPlace ? { keepsPlace } : {}) });
   }
 
   prepare(wallet: unknown): WordsToSign {

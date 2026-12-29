@@ -1453,7 +1453,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "report" | "old" | "chain" | "stale" | "signature" | "ahead" | "day";
+                            error: "body" | "report" | "chain" | "stale" | "signature" | "ahead" | "day";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -6856,7 +6856,7 @@ export interface paths {
                             }[];
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description Of the locked words and their key, together
                              */
                             fingerprint: string;
                             /** Format: byte */
@@ -7832,7 +7832,7 @@ export interface paths {
                             tell: "started";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                             /** Format: byte */
@@ -7842,7 +7842,7 @@ export interface paths {
                             tell: "piece";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                             /** Format: byte */
@@ -7852,7 +7852,7 @@ export interface paths {
                             tell: "written";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                         } | {
@@ -7860,7 +7860,7 @@ export interface paths {
                             tell: "refused";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                         } | {
@@ -7868,7 +7868,7 @@ export interface paths {
                             tell: "not-signed";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                         } | {
@@ -7876,7 +7876,7 @@ export interface paths {
                             tell: "signed";
                             /**
                              * Format: byte
-                             * @description The question's fingerprint
+                             * @description The name the site made up for this question, a new one each time it is asked
                              */
                             question: string;
                             attempt: number;
@@ -7907,7 +7907,7 @@ export interface paths {
                                 do: "answer";
                                 /**
                                  * Format: byte
-                                 * @description The question's fingerprint
+                                 * @description The name the site made up for this question, a new one each time it is asked
                                  */
                                 question: string;
                                 locked: string;
@@ -7916,7 +7916,7 @@ export interface paths {
                                 do: "sign";
                                 /**
                                  * Format: byte
-                                 * @description The question's fingerprint
+                                 * @description The name the site made up for this question, a new one each time it is asked
                                  */
                                 question: string;
                                 attempt: number;
@@ -7930,7 +7930,7 @@ export interface paths {
                                 do: "stop";
                                 /**
                                  * Format: byte
-                                 * @description The question's fingerprint
+                                 * @description The name the site made up for this question, a new one each time it is asked
                                  */
                                 question: string;
                             })[];

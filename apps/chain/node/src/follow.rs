@@ -29,6 +29,7 @@
 
 mod answers;
 mod daily;
+mod refused;
 mod reports;
 
 pub use {
@@ -36,7 +37,10 @@ pub use {
     daily::{Daily, Through, DAILY_FILE},
 };
 
+pub(crate) use refused::may_pass;
+
 use {
+    self::refused::Refused,
     crate::{
         chain::{AnswersRun, Chain, NotReplayed},
         config::{SettlementConfig, StorageConfig},
@@ -516,16 +520,16 @@ impl Source {
         status: reqwest::StatusCode,
         said: &[u8],
     ) -> anyhow::Error {
-        let said = String::from_utf8_lossy(said);
-        anyhow!(
-            "{}{path} answered {status}{}",
-            self.base,
-            if said.is_empty() {
-                String::new()
-            } else {
-                format!(": {}", said.chars().take(200).collect::<String>())
-            }
-        )
+        let said: String = String::from_utf8_lossy(said).chars().take(200).collect();
+        let refused = Refused {
+            address: format!("{}{path}", self.base),
+            status,
+            said: match said.is_empty() {
+                true => said,
+                false => format!(": {said}"),
+            },
+        };
+        refused.into()
     }
 
     /// The first `n` bytes of `path`'s answer, or all of it if it is shorter. The rest isn't read.

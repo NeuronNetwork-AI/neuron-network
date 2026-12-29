@@ -20,7 +20,7 @@ for await (const step of askPrivately({ way, purse, question, approved, signal }
 - **Words that were shown aren't checked until `answered`.** They are what both machines wrote, so one machine can't slip in a word. That the two are the approved ones who signed is known only at the end.
 - **`answered` holds all that a kept receipt needs,** except its place on Solana (#109).
 - **The site is asked once a second,** and answers when it has something. So words come in steps of about a second, and the page can smooth them out.
-- **If the site restarts, the same locked question is left there again,** up to three times. The site learns nothing new from it.
+- **The same locked question is asked again, up to three times in all,** if the site restarts, or if a machine sends pieces that don't open or other words than it signed. The site can't see such a machine, and the device can't prove it to the site without showing the answer. So the machine gets no mark for it, and two others are likely picked next time. The site learns nothing new from it.
 - **When it ends, however it ends, the site is told to forget the question.** If the device disappears before that, the site drops it after an hour.
 - No cookie and no address of the page goes with a request. Through a forwarder, the site doesn't see where it comes from either.
 - With the list of machines and the receipt check, it adds 71 KB to a page, compressed. The code here checks what it is sent with `zod/mini`, because the full `zod` would add 84 KB more.

@@ -11,8 +11,6 @@ import type { PrivateRoom } from "./private-room.ts";
 import { PrivateRefusal } from "./refusals.ts";
 import { tokenIn } from "./tokens.ts";
 
-const WRONG_SECRET_CALLS = 5;
-
 function refusalFor(error: unknown): PrivateRefusal {
   if (error instanceof PrivateRefusal) return error;
   if (isTooLong(error)) return new PrivateRefusal("size");
@@ -50,26 +48,19 @@ export class Door {
   readonly isOpen = async (): Promise<void> => void this.#open;
 
   readonly takesToken = async ({ raw }: FastifyRequest): Promise<void> => {
-    const { till } = this;
-    await this.withSecret(raw, async () => {
-      if (!(await till.takes(tokenIn(raw.headers.authorization)))) throw new PrivateRefusal("token");
-    });
+    const { till, limits } = this.#open;
+    const token = tokenIn(raw.headers.authorization);
+    this.#spend(limits.checks, raw, 1);
+    if (!(await till.takes(token))) throw new PrivateRefusal("token");
   };
+
+  readonly signsTokens = async ({ raw }: FastifyRequest): Promise<void> => this.#spend(this.#open.limits.purses, raw, 1);
 
   costs(calls: number): (request: FastifyRequest) => Promise<void> {
     return async ({ raw }) => {
       await this.isOpen();
-      this.#spend(raw, calls);
+      this.#spend(this.#allowed, raw, calls);
     };
-  }
-
-  async withSecret<Answer>(from: IncomingMessage, answer: () => Promise<Answer>): Promise<Answer> {
-    try {
-      return await answer();
-    } catch (error) {
-      if (error instanceof PrivateRefusal) this.#spend(from, WRONG_SECRET_CALLS);
-      throw error;
-    }
   }
 
   readonly refuse = (error: unknown, _request: FastifyRequest, reply: FastifyReply): FastifyReply => {
@@ -82,7 +73,7 @@ export class Door {
     return this.#desk;
   }
 
-  #spend(from: IncomingMessage, calls: number): void {
-    if (!this.#allowed(clientOf(from), calls)) throw new PrivateRefusal("rate");
+  #spend(allowed: Allowed, from: IncomingMessage, calls: number): void {
+    if (!allowed(clientOf(from), calls)) throw new PrivateRefusal("rate");
   }
 }

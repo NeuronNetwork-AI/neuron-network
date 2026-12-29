@@ -27,7 +27,7 @@ test("what the site answers comes back through the forwarder, refusals too, and 
   const { sent, answered, kind } = found(first);
 
   assert.deepEqual([forwarder.passed.length, sent.length, answered.length, kind], [1, 2_167, 1_072, "message/ohttp-res"]);
-  assert.deepEqual(spent, ["127.0.0.1"]);
+  assert.deepEqual(spent, []);
   assert.equal(sent.includes(read.body.key) || answered.includes("box"), false);
   assert.deepEqual(logged, []);
 });

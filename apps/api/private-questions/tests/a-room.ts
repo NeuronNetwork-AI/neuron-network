@@ -5,6 +5,7 @@ import { Till } from "../../../../packages/private-question/tokens/index.ts";
 import { Gateway } from "../../../../packages/private-question/ways/index.ts";
 import type { WrongMark } from "../../../../packages/private-question/relay/index.ts";
 import type { PrivateDesk } from "../open.ts";
+import { privateLimits } from "../limits.ts";
 import { PrivateRoom } from "../private-room.ts";
 import type { FromMachine, Told, ToMachine } from "../schemas.ts";
 
@@ -26,9 +27,9 @@ export const aLockedQuestion = (letter = "q", group: readonly string[] = LISTED.
   body: "",
 });
 
-export async function aDesk({ listed = LISTED, mostBytes = 1e7 } = {}): Promise<PrivateDesk> {
+export async function aDesk({ listed = LISTED, mostBytes = 1e7, limits = privateLimits() } = {}): Promise<PrivateDesk> {
   const [till, gateway] = await Promise.all([Till.open(Date.now()), Gateway.open(Date.now())]);
-  return { room: new PrivateRoom({ listed, site: SITE, mostBytes, onWrong: () => undefined }), till, gateway };
+  return { room: new PrivateRoom({ listed, site: SITE, mostBytes, onWrong: () => undefined }), till, gateway, limits };
 }
 
 export function joinFor(machine: string, { at = Date.now() / 1000, site = SITE, signer = machine } = {}) {
@@ -46,16 +47,38 @@ export async function until(isSo: () => boolean): Promise<void> {
   }
 }
 
+class Names {
+  readonly #byFingerprint = new Map<string, string>();
+  readonly #fingerprints = new Map<string, string>();
+
+  learn(order: ToMachine): void {
+    if (order.do !== "answer") return;
+    const { fingerprint } = JSON.parse(order.locked) as { fingerprint: string };
+    this.#byFingerprint.set(fingerprint, order.question);
+    this.#fingerprints.set(order.question, fingerprint);
+  }
+
+  of(fingerprint: string): string {
+    return this.#byFingerprint.get(fingerprint) ?? fingerprint;
+  }
+
+  fingerprintOf(name: string): string {
+    return this.#fingerprints.get(name) ?? name;
+  }
+}
+
 export class StandIn {
   readonly machine: string;
   readonly orders: ToMachine[] = [];
   refused: string | null = null;
   readonly #room: PrivateRoom;
   readonly #pass: string;
+  readonly #names: Names;
   #turn = 0;
 
-  constructor(room: PrivateRoom, machine: string) {
+  constructor(room: PrivateRoom, machine: string, names: Names) {
     this.machine = machine;
+    this.#names = names;
     this.#room = room;
     this.#pass = room.join(joinFor(machine));
     this.say();
@@ -67,10 +90,28 @@ export class StandIn {
   }
 
   sayAgain(...tells: FromMachine[]): void {
+    this.#exchange(tells.map((tell) => ({ ...tell, question: this.#names.of(tell.question) })));
+  }
+
+  sayOf(name: string, ...tells: FromMachine[]): void {
+    this.#turn += 1;
+    this.#exchange(tells.map((tell) => ({ ...tell, question: name })));
+  }
+
+  nameOf(question: string): string {
+    return this.#names.of(question);
+  }
+
+  #exchange(tells: FromMachine[]): void {
     this.#room.exchange({ pass: this.#pass, turn: this.#turn, tells }).then(
-      (orders) => void this.orders.push(...orders),
+      (orders) => orders.forEach((order) => this.#take(order)),
       (error: { code: string }) => (this.refused = error.code),
     );
+  }
+
+  #take(order: ToMachine): void {
+    this.#names.learn(order);
+    this.orders.push({ ...order, question: this.#names.fingerprintOf(order.question) });
   }
 
   ordersTo(what: ToMachine["do"]): string[] {
@@ -86,12 +127,15 @@ export class StandIn {
   async sign(answer: string): Promise<void> {
     await until(() => this.orders.at(-1)?.do === "sign");
     const order = this.orders.at(-1);
-    if (order?.do !== "sign") return;
+    if (order?.do === "sign") this.signFor(order.attempt, answer, order.question);
+  }
+
+  signFor(attempt: number, answer: string, question: string): void {
     const leaf = createHash("sha256").update(`neuron-private-receipt-v1 leaf${"q".repeat(32)}${answer.repeat(32)}${"r".repeat(32)}`).digest();
     const signed = Buffer.concat([Buffer.from("neuron-private-receipt-v1 signature"), leaf]);
     const signature = Buffer.from(ed25519.sign(signed, keyOf(LISTED.indexOf(this.machine) + 1))).toString("base64");
     const statement = { question: hash("q"), answer: hash(answer), rest: hash("r") };
-    this.say({ tell: "signed", question: order.question, attempt: order.attempt, statement, signature });
+    this.say({ tell: "signed", question, attempt, statement, signature });
   }
 }
 
@@ -107,6 +151,7 @@ export class ARoom {
   readonly wrong: WrongMark[] = [];
   readonly room: PrivateRoom;
   readonly machines: StandIn[] = [];
+  readonly #names = new Names();
   readonly #timers: TestContext["mock"]["timers"];
 
   constructor(t: TestContext, mostBytes = 1e8) {
@@ -117,7 +162,7 @@ export class ARoom {
 
   join(count: number): this {
     const next = LISTED.slice(this.machines.length, this.machines.length + count);
-    this.machines.push(...next.map((machine) => new StandIn(this.room, machine)));
+    this.machines.push(...next.map((machine) => new StandIn(this.room, machine, this.#names)));
     return this;
   }
 

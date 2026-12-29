@@ -3002,7 +3002,6 @@
                       "enum": [
                         "body",
                         "report",
-                        "old",
                         "chain",
                         "stale",
                         "signature",
@@ -11986,7 +11985,7 @@
                         "maxLength": 44,
                         "format": "byte",
                         "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                        "description": "The question's fingerprint"
+                        "description": "Of the locked words and their key, together"
                       },
                       "body": {
                         "type": "string",
@@ -13617,7 +13616,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             },
                             "nonce": {
                               "type": "string",
@@ -13649,7 +13648,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             },
                             "piece": {
                               "type": "string",
@@ -13681,7 +13680,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             }
                           },
                           "required": [
@@ -13705,7 +13704,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             }
                           },
                           "required": [
@@ -13729,7 +13728,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             }
                           },
                           "required": [
@@ -13753,7 +13752,7 @@
                               "maxLength": 44,
                               "format": "byte",
                               "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                              "description": "The question's fingerprint"
+                              "description": "The name the site made up for this question, a new one each time it is asked"
                             },
                             "attempt": {
                               "type": "integer",
@@ -13850,7 +13849,7 @@
                                 "maxLength": 44,
                                 "format": "byte",
                                 "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                                "description": "The question's fingerprint"
+                                "description": "The name the site made up for this question, a new one each time it is asked"
                               },
                               "locked": {
                                 "type": "string"
@@ -13878,7 +13877,7 @@
                                 "maxLength": 44,
                                 "format": "byte",
                                 "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                                "description": "The question's fingerprint"
+                                "description": "The name the site made up for this question, a new one each time it is asked"
                               },
                               "attempt": {
                                 "type": "integer",
@@ -13933,7 +13932,7 @@
                                 "maxLength": 44,
                                 "format": "byte",
                                 "pattern": "^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$",
-                                "description": "The question's fingerprint"
+                                "description": "The name the site made up for this question, a new one each time it is asked"
                               }
                             },
                             "required": [

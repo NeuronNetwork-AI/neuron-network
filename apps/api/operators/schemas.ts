@@ -111,7 +111,7 @@ const SignedOut = z.strictObject({ signedOut: z.literal(true) });
 
 export const ReportAnswers = {
   200: TakenReport,
-  400: refusal(["body", "report", "old", "chain", "stale", "signature", "ahead", "day"]),
+  400: refusal(["body", "report", "chain", "stale", "signature", "ahead", "day"]),
   404: refusal(["closed"]),
   413: refusal(["size"]),
   429: refusal(["rate", "hour", "full"]),

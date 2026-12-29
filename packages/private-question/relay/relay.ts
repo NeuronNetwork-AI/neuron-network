@@ -1,7 +1,7 @@
 import { LARGEST_GROUP, SMALLEST_GROUP } from "../group.ts";
 import { leafOf, pairOf } from "../receipt/receipt.ts";
 import { isSignedBy } from "../receipt/signature.ts";
-import type { Question } from "./case.ts";
+import type { Ending, Question } from "./case.ts";
 import { Case } from "./case.ts";
 import type { Start } from "./desk.ts";
 import { Desk } from "./desk.ts";
@@ -31,10 +31,14 @@ export class PrivateRelay {
     this.#mostBytes = mostBytes;
   }
 
+  hasRoomFor(bytes: number): boolean {
+    return this.#bytes + bytes <= this.#mostBytes;
+  }
+
   ask(question: Question): Order[] {
     if (this.#cases.has(question.id)) return [];
     if (!isAGroup(question.group)) return [noAnswer(question.id, "bad-group")];
-    if (this.#bytes + question.bytes > this.#mostBytes) return [noAnswer(question.id, "line-full")];
+    if (!this.hasRoomFor(question.bytes)) return [noAnswer(question.id, "line-full")];
     const asked = new Case(question, this.#arrivals++);
     this.#cases.set(question.id, asked);
     this.#bytes += question.bytes;
@@ -88,23 +92,28 @@ export class PrivateRelay {
     return waiting ? this.#desk.aheadOf(waiting) : null;
   }
 
-  #ended(question: string, machine: string, how: "written" | "refused", now: number): Order[] {
+  #ended(question: string, machine: string, how: Ending, now: number): Order[] {
     const asked = this.#cases.get(question);
     const run = asked?.runs.get(machine);
     if (!asked || !run || run.ended !== null) return [];
-    run.ended = how;
+    asked.end(run, how);
     this.#writing.delete(machine);
     return asked.hasEnded ? this.#compare(asked, now) : [];
   }
 
   #compare(asked: Case, now: number): Order[] {
     const { id } = asked.question;
-    const [refusing, alsoRefusing] = asked.refusing;
-    if (alsoRefusing !== undefined) return [...this.#close(asked), noAnswer(id, "unreadable")];
-    if (refusing !== undefined) return this.late(id, refusing);
+    const { refusing } = asked;
+    if (asked.isUnreadable) return [...this.#close(asked), noAnswer(id, "unreadable")];
+    if (refusing !== null) return this.#passOver(asked, refusing);
     asked.askedToSignAt = now;
     const [one = "", other = ""] = asked.runs.keys();
     return [{ do: "sign", question: id, attempt: asked.attempt, machines: pairOf(one, other), at: now }];
+  }
+
+  #passOver(asked: Case, machine: string): Order[] {
+    asked.leaveOut(machine);
+    return [{ do: "pass-over", question: asked.question.id, machine }, ...this.#findMachines(asked)];
   }
 
   #dropWritingOf(machine: string): Order[] {

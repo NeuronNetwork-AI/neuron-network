@@ -11,8 +11,8 @@ Operators run programs they installed months ago, so what an address takes and a
 - `neuron-node follow` reads `ok` in the answer to a report. A 404, or an answer that isn't JSON, makes it stop reporting until it is started again. It reads a 410 as blocks that are gone.
 - `neuron-node write` reads a 204 as nothing to say, and a 429 or a 5xx as try again. It reads any other refusal's `error` and `message`.
 - The words a wallet signs are those in [link_words.rs](../../chain/node/src/link_words.rs). The node refuses any others.
-- Installed programs send versions 1 to 4 of a report, which hold a time. They are checked as before and answered `ok`, and only a line without the time is kept (`told`). New ones send version 5, which has a day.
-- A `neuron-node` older than 0.2.0 that finds a block that differs says why in words. Its report is refused with `old`, which names the version it needs. Its other reports are taken.
+- Installed programs send versions 1 to 4 of a report, which hold a time. They are checked as before and answered `ok`, and only a line without the time and without any words is kept (`told`). New ones send version 5, which has a day.
+- A `neuron-node` older than 0.2.0 that finds a block that differs says why in words. The line kept names the block and leaves the words out.
 
 ## What may surprise you
 
@@ -23,6 +23,7 @@ Operators run programs they installed months ago, so what an address takes and a
 - After a restart, machines that write answers and were working show as reconnecting for a while. Machines that check never do: it would show who had just been on.
 - A second report of a key for the same day is answered `ok` and not kept. A program sends it again when it missed the answer to the first.
 - A key may report eight differing blocks a day. The shared limit of 1,200 an hour holds only for new keys and for a key's second difference of a day and later, so nobody can use it up for the others.
+- When the day can't be closed at midnight because a file can't be written, the list and the log stay as they were, and it is tried again a minute later.
 - The server notes the last block of each day within minutes of midnight (`operators-day-ends.json`), because its node keeps only the newest 5,000 blocks. Until it has one, a report of that day is answered 503 and the program tries again.
 
 ## Must not

@@ -26,7 +26,7 @@ type Node = { url: string; asked: string[]; stop: () => void };
 export type Said = { slot?: number; from?: number; [field: string]: unknown };
 type Signed = { message: string; signature: string };
 type Keeping = { clock?: Clock; since?: string; file?: string; maxBytes?: number; nodeUrl?: string | (() => string) };
-type Kept = { reports: OpenReports; clock: Clock; file: string; byDay: string; today: string; node: Node; until: (time: string) => Promise<void>; reopened: (over?: { maxBytes?: number }) => Promise<OpenReports> };
+type Kept = { reports: OpenReports; clock: Clock; file: string; byDay: string; today: string; node: Node; said: string[]; until: (time: string) => Promise<void>; reopened: (over?: { maxBytes?: number }) => Promise<OpenReports> };
 export type Machine = { key: string; signs: (body: object) => Signed; daily: (day: string, said?: Said) => Signed; differing: (day: string, slot: number, said?: Said) => Signed; old: (at: number, said?: Said) => Signed };
 
 const nextMorning = (now: number): number => (Math.floor((now - MORNING_MS) / DAY_MS) + 1) * DAY_MS + MORNING_MS;
@@ -56,7 +56,8 @@ async function aNode(t: Pick<TestContext, "after">, clock: Clock): Promise<Node>
 
 export async function keeping(t: TestContext, { clock = at("2026-12-28T09:00"), since = `${new Date(clock.t).toISOString().slice(0, 10)}T00:05`, file = path.join(dataDirWith(t), "operators.jsonl"), maxBytes = 1e9, nodeUrl }: Keeping = {}): Promise<Kept> {
   const node = await aNode(t, clock);
-  const reopened = (over: { maxBytes?: number } = {}): Promise<OpenReports> => openReports({ file, maxBytes, oddAfter: 3, chain: CHAIN, nodeUrl: typeof nodeUrl === "function" ? nodeUrl : () => nodeUrl ?? node.url, now: () => clock.t, ...over });
+  const said: string[] = [];
+  const reopened = (over: { maxBytes?: number } = {}): Promise<OpenReports> => openReports({ file, maxBytes, oddAfter: 3, chain: CHAIN, nodeUrl: typeof nodeUrl === "function" ? nodeUrl : () => nodeUrl ?? node.url, now: () => clock.t, log: (line) => said.push(line), ...over });
   const start = file.slice(0, -".jsonl".length);
   const wanted = clock.t;
   clock.t = Math.min(wanted, at(since).t);
@@ -70,7 +71,7 @@ export async function keeping(t: TestContext, { clock = at("2026-12-28T09:00"), 
   };
   const until = (time: string): Promise<void> => runUntil(at(time).t);
   await runUntil(wanted);
-  return { reports, until, clock, file, byDay: `${start}-by-day.jsonl`, today: `${start}-today.jsonl`, node, reopened };
+  return { reports, until, clock, file, byDay: `${start}-by-day.jsonl`, today: `${start}-today.jsonl`, node, said, reopened };
 }
 
 export function machine(kp = Keypair.generate()): Machine {
