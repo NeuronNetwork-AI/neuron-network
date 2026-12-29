@@ -113,6 +113,7 @@ test("a machine that never stops writing its test is cut off", async (t) => {
   const question = testOf(found(one));
   one?.say({ tell: "started", question, nonce: NONCE }, ...Array.from({ length: 10_001 }, () => ({ tell: "piece" as const, question, piece: PIECE })));
   await until(() => here.room.machines === 0);
+  here.pass(1);
 
   assert.throws(() => here.room.join(joinFor(found(one).machine)), { code: "resting" });
 });
