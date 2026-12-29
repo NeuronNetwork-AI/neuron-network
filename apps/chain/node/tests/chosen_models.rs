@@ -167,6 +167,24 @@ async fn a_model_the_disk_has_no_room_for_is_left_out_and_the_others_are_served(
     );
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn room_is_measured_on_the_disk_the_models_folder_is_on() {
+    let Some(net) = Net::open().await else { return };
+    let options = net.options(Some(vec![lane_model()]));
+    let without_room = if cfg!(target_os = "macos") {
+        "/dev"
+    } else {
+        "/sys"
+    };
+    std::fs::create_dir_all(&options.data_dir).unwrap();
+    std::os::unix::fs::symlink(without_room, options.data_dir.join("models")).unwrap();
+
+    let said = refusal(&options).await;
+
+    assert!(said.contains("and the disk has 0.0 GB free"), "{said}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_can_serve_none_of_its_models_says_why_for_each() {
     let Some(net) = Net::open().await else { return };

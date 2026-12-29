@@ -23,9 +23,18 @@ test("the older log is turned into one line for each machine and day, without it
 
   const lines = linesOf(byDay).map(({ id: _id, prev: _prev, ...line }) => line);
   const told = { type: "told", key: who.key, agrees: true, genesis: CHAIN, since: "2026-12-11", from: 1000, software: "neuron-node 0.1.0", disagrees: null };
-  assert.deepEqual(lines, [{ ...told, at: "2026-12-27", slot: 3743 }, { ...told, at: "2026-12-28", slot: 3883 }]);
+  assert.deepEqual(lines, [{ ...told, at: "2026-12-27", slot: 3743 }]);
   assert.equal(reports.file(), byDay);
-  assert.deepEqual(reports.list().map(({ key, first, last, reports: count }) => [key, first, last, count]), [[who.key, "2026-12-11", "2026-12-28", 2]]);
+  assert.deepEqual(reports.list().map(({ key, first, last, reports: count }) => [key, first, last, count]), [[who.key, "2026-12-11", "2026-12-27", 1]]);
+});
+
+test("a difference in today's part of the older log is public at once, and a name put for the software is left out", async (t) => {
+  const odd = { disagrees: { slot: 3900, details: [] }, software: "/Users/someone" };
+  const file = fileWith(dataDirWith(t), [arrived(machine(), "2026-12-26T12:00", { slot: 3672 }), arrived(machine(), "2026-12-27T21:40", { slot: 3870 }), arrived(machine(), "2026-12-28T02:20", { slot: 3898, ...odd })]);
+
+  const { byDay } = await keeping(t, { file });
+
+  assert.deepEqual(linesOf(byDay).map(({ at: day, disagrees, software }) => [day, disagrees, software]), [["2026-12-27", null, "neuron-node 0.1.0"], ["2026-12-28", 3900, "neuron-node"]]);
 });
 
 test("a difference in the older log is still held against its machine, without its words", async (t) => {
@@ -68,13 +77,11 @@ test("the older log is read once, and later starts keep what has come since", as
 test("the older log is removed once nothing in it is from the last thirty days", async (t) => {
   const file = fileWith(dataDirWith(t), [arrived(machine(), "2026-12-27T21:40")]);
   fs.utimesSync(file, new Date("2026-12-27T21:40:00Z"), new Date("2026-12-27T21:40:00Z"));
-  const { reopened, clock } = await keeping(t, { file });
-  clock.t = at("2027-01-26T12:00").t;
-  await reopened();
+  const { until } = await keeping(t, { file });
+  await until("2027-01-26T12:00");
   const onTheThirtieth = fs.existsSync(file);
 
-  clock.t = at("2027-01-27T00:00").t;
-  await reopened();
+  await until("2027-01-27T00:05");
 
   assert.deepEqual([onTheThirtieth, fs.existsSync(file)], [true, false]);
 });
@@ -96,6 +103,16 @@ test("an older neuron-node's reports of one day become one line, about the end o
   await until("2026-12-29T00:00");
 
   assert.deepEqual(linesOf(reports.file()).map(({ type, at: day, slot }) => [type, day, slot]), [["told", "2026-12-28", 3887]]);
+});
+
+test("an older neuron-node that finds a difference is heard at once, without its words", async (t) => {
+  const { reports, clock } = await keeping(t);
+
+  await takes(reports, machine().old(clock.t, { slot: 3900, disagrees: { slot: 3901, details: ["/Users/someone"] } }));
+
+  const said = fs.readFileSync(reports.file(), "utf8");
+  assert.deepEqual(linesOf(reports.file()).map(({ type, disagrees }) => [type, disagrees]), [["told", 3901]]);
+  assert.doesNotMatch(said, /someone|details|signature/);
 });
 
 test("an older neuron-node that is still catching up is answered as before, and nothing is kept", async (t) => {

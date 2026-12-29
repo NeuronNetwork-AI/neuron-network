@@ -2,13 +2,16 @@ import { StrictMode } from "react";
 import type { ReactElement } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { browserServices, prerenderServices } from "./assembleServices.ts";
+import { PageProblem } from "./PageProblem.tsx";
 import { ServicesContext } from "./services.ts";
 import type { PageServices } from "./services.ts";
 
 function withServices(content: ReactElement, services: PageServices): ReactElement {
   return (
     <StrictMode>
-      <ServicesContext value={services}>{content}</ServicesContext>
+      <PageProblem>
+        <ServicesContext value={services}>{content}</ServicesContext>
+      </PageProblem>
     </StrictMode>
   );
 }

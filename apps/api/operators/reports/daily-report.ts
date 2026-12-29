@@ -44,7 +44,7 @@ type Shaped = z.infer<typeof Shape>;
 export type Fault = NonNullable<Shaped["fault"]>;
 
 const countsAddUp = ({ slot, from, checked, solana }: Shaped): boolean => checked === slot - from && (solana === undefined || solana <= slot);
-const saysOneThing = ({ slot, disagrees, fault }: Shaped): boolean => disagrees === undefined || (fault === undefined && disagrees.slot >= slot);
+const saysOneThing = ({ disagrees, fault }: Shaped): boolean => disagrees === undefined || fault === undefined;
 const answersOk = ({ answers, from }: Shaped): boolean => answers === undefined || countedOk(answers, from) || countedWithTakenOk(answers, from);
 
 const DailyReport = Shape.refine((r) => countsAddUp(r) && saysOneThing(r) && answersOk(r));
