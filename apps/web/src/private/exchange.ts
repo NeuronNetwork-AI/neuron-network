@@ -1,10 +1,15 @@
 import type { Answered, Step } from "../../../../packages/private-question/ask/index.ts";
 
+export type KeptAnswer = {
+  readonly question: string;
+  readonly answer: string;
+  readonly answered: Answered;
+};
 type NoAnswerWhy = Extract<Step, { step: "no-answer" }>["why"];
 
 export type Progress =
   | { readonly kind: "locking" | "asking-again" | "writing" | "stopped" }
-  | { readonly kind: "checked"; readonly answered: Answered }
+  | { readonly kind: "checked" | "kept"; readonly answered: Answered }
   | { readonly kind: "waiting"; readonly ahead: number }
   | { readonly kind: "failed"; readonly why: string };
 
@@ -31,12 +36,24 @@ const failed = (exchange: Exchange, why: string): Exchange => ({
   progress: { kind: "failed", why },
 });
 
+const isAnswered = (kind: Progress["kind"]): boolean => kind === "checked" || kind === "kept";
+
 export function isOver({ progress: { kind } }: Exchange): boolean {
-  return kind === "checked" || kind === "stopped" || kind === "failed";
+  return isAnswered(kind) || kind === "stopped" || kind === "failed";
 }
 
 export function newExchange(id: number, question: string): Exchange {
   return { id, question, answer: "", progress: { kind: "locking" } };
+}
+
+export function keptExchange(id: number, { question, answer, answered }: KeptAnswer): Exchange {
+  return { id, question, answer, progress: { kind: "kept", answered } };
+}
+
+export function answeredIn(exchanges: readonly Exchange[]): Answered[] {
+  return exchanges.flatMap(({ progress }) =>
+    progress.kind === "checked" || progress.kind === "kept" ? [progress.answered] : [],
+  );
 }
 
 export function afterStep(exchange: Exchange, step: Step): Exchange {
@@ -80,6 +97,8 @@ export function progressText({ progress }: Exchange): string {
       return "Being written, not checked yet";
     case "checked":
       return "Checked: two machines on the list signed this same answer";
+    case "kept":
+      return "From your file: two machines signed this same answer";
     case "stopped":
       return "Stopped. This question isn't part of the conversation.";
     case "failed":

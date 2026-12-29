@@ -1,4 +1,5 @@
 import type { Step } from "../../../../packages/private-question/ask/index.ts";
+import type { Turn } from "../../../../packages/private-question/index.ts";
 import type { Trial } from "./trial.ts";
 
 export type Talk = {
@@ -6,7 +7,7 @@ export type Talk = {
   readonly end: () => void;
 };
 
-export type OpenTalk = (trial: Trial, site: string) => Promise<Talk>;
+export type OpenTalk = (trial: Trial, site: string, said: readonly Turn[]) => Promise<Talk>;
 
 const DAY_SECONDS = 86_400;
 const SAMPLING = { temp: 0.7, minP: 0.1, repeat: 1.15, repeatWindow: 64 };
@@ -21,7 +22,7 @@ const approvedAround = (now: number) => ({
   hasEnded: false,
 });
 
-export const openTalk: OpenTalk = async ({ model, machines }, site) => {
+export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
   const [{ PrivateConversation, Purse, straightTo }, { fromBase64 }] = await Promise.all([
     import("../../../../packages/private-question/ask/index.ts"),
     import("../../../../packages/private-question/bytes.ts"),
@@ -41,6 +42,7 @@ export const openTalk: OpenTalk = async ({ model, machines }, site) => {
     model,
     sampling: SAMPLING,
     longestAnswer: LONGEST_ANSWER,
+    said,
   });
   return {
     ask: (text, signal) => conversation.ask(text, signal),

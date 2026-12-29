@@ -27,7 +27,7 @@ talk.end(); // forgets everything
 - **Every question carries the whole conversation,** locked again with new keys. So any two machines can answer it, and no machine has to remember anything. Each question goes its own way, with its own token, seed and salt.
 - **The machine leaves out the oldest questions and answers** when the model can't hold them all. The system's words and the newest question always stay. The machine does it because it has the model's tokenizer, so it knows exactly what fits, and every machine leaves out the same ones. The ticket has the device do it, which would mean guessing, or loading a tokenizer of a few megabytes into the page. The page isn't told what was left out.
 - **A question without a proven answer isn't part of the conversation.** Neither is one that was stopped.
-- **Only the device has it.** It is kept in memory until `end`, or until the page closes. Saving it isn't built.
+- **Only the device has it.** It is kept in memory until `end`, or until the page closes, unless the person [keeps it](../keep/README.md). `said` starts a conversation from one that was kept.
 - One question at a time. The next one is refused until the answer to the last is in, or was stopped.
 - A longer conversation shows as a larger question: 16 KB, 64 KB, 256 KB or 1 MB. Past that the device leaves out the oldest turns itself.
 

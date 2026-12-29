@@ -13,7 +13,11 @@ export type Refusal =
   | "services-disagree"
   | "bundle-full"
   | "not-a-receipt"
-  | "not-tokens";
+  | "not-tokens"
+  | "not-kept"
+  | "wrong-passphrase"
+  | "short-passphrase"
+  | "too-long-to-keep";
 
 const MEANING: Record<Refusal, string> = {
   "too-few-machines": "Not enough approved machines hold this model for a private question.",
@@ -31,6 +35,10 @@ const MEANING: Record<Refusal, string> = {
   "bundle-full": "This bundle can't hold that many receipts.",
   "not-a-receipt": "This file isn't a receipt, or it was damaged.",
   "not-tokens": "These aren't tokens this site gives out.",
+  "not-kept": "This file isn't a kept conversation, or it was damaged.",
+  "wrong-passphrase": "That passphrase doesn't open this file, or the file was damaged.",
+  "short-passphrase": "A passphrase needs at least 12 characters.",
+  "too-long-to-keep": "This conversation is too long to keep in one file.",
 };
 
 export class PrivateQuestionError extends Error {
