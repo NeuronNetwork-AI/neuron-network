@@ -245,8 +245,8 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 | The API server | `apps/api/`, `packages/` | 1967 | `npm run api:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| The browser extension, in Chrome | `apps/extension/` | 18 | `npm run extension:test` | Yes |
-| **All** | | **4681** | | |
+| The browser extension, in Chrome | `apps/extension/` | 19 | `npm run extension:test` | Yes |
+| **All** | | **4682** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

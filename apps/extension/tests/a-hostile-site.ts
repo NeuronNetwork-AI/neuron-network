@@ -62,8 +62,9 @@ export class HostileSite {
   }
 
   #answer({ url = "" }: IncomingMessage, res: ServerResponse): void {
-    this.asked.push(url);
     const { pathname, searchParams } = new URL(url, this.address);
+    if (pathname === "/favicon.ico") return void res.writeHead(404).end();
+    this.asked.push(url);
     const isScript = pathname.endsWith(".js");
     res.setHeader("content-type", isScript ? "text/javascript" : "text/html");
     res.setHeader("cache-control", "no-store");
