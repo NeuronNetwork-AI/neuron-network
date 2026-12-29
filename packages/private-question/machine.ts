@@ -49,6 +49,8 @@ function parsed<Shape>(schema: z.ZodType<Shape>, value: unknown): Shape {
   return result.data;
 }
 
+export const readQuestion = (sent: Bytes): PrivateQuestion => parsed(privateQuestion, readJson(sent));
+
 function readJson(content: Bytes): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content));
@@ -72,14 +74,14 @@ function openingFor(locked: LockedQuestion, machine: string): Opening {
   return opening;
 }
 
-export async function openQuestion(received: unknown, machine: string, keys: MachineKeys): Promise<{ question: PrivateQuestion; answerKey: Bytes }> {
+export async function openQuestion(received: unknown, machine: string, keys: MachineKeys): Promise<{ question: PrivateQuestion; sent: Bytes; answerKey: Bytes }> {
   const locked = parsed(lockedQuestion, received);
   const opening = openingFor(locked, machine);
   const [fingerprint, body] = [fromBase64(locked.fingerprint), fromBase64(locked.body)];
   const { questionKey, answerKey } = await unwrapFor(opening, fingerprint, keys);
   if (!sameBytes(await fingerprintOf(questionKey, body), fingerprint)) throw new PrivateQuestionError("damaged");
   const content = unpadQuestion(await openBytes(await bodyKeyOf(questionKey), 0, body));
-  return { question: parsed(privateQuestion, readJson(content)), answerKey };
+  return { question: readQuestion(content), sent: content, answerKey };
 }
 
 export async function makeMachineKeys(): Promise<{ keys: MachineKeys; publicKey: Bytes }> {

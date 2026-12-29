@@ -9,6 +9,8 @@ const stream = await AnswerStream.open(answerKey); // write(bytes), finish(), an
 const [one, other] = await readPair(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
 ```
 
+The receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
+
 ## What each side can count on
 
 - **Only the group reads the question.** It is 20 machines picked at random by the device, or all of them when 8 to 20 hold the model. With fewer than 8 nothing is locked, because #108 needs a pair and three fresh pairs.

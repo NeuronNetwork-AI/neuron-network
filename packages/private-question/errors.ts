@@ -6,7 +6,9 @@ export type Refusal =
   | "not-for-this-machine"
   | "damaged"
   | "outside-the-group"
-  | "same-machine-twice";
+  | "same-machine-twice"
+  | "bundle-full"
+  | "not-a-receipt";
 
 const MEANING: Record<Refusal, string> = {
   "too-few-machines": "Not enough approved machines hold this model for a private question.",
@@ -17,6 +19,8 @@ const MEANING: Record<Refusal, string> = {
   damaged: "These locked bytes were changed, cut short or put out of order.",
   "outside-the-group": "The answer came from a machine the question wasn't locked for.",
   "same-machine-twice": "Both answers came from the same machine.",
+  "bundle-full": "This bundle can't hold that many receipts.",
+  "not-a-receipt": "This file isn't a receipt, or it was damaged.",
 };
 
 export class PrivateQuestionError extends Error {

@@ -27,14 +27,16 @@ async function wrapForGroup(secret: QuestionSecret, approved: readonly ApprovedM
   return wraps;
 }
 
-export async function lockQuestion(question: PrivateQuestion, approved: readonly ApprovedMachine[]): Promise<{ locked: LockedQuestion; answerKeys: AnswerKeys }> {
+export async function lockQuestion(question: PrivateQuestion, approved: readonly ApprovedMachine[]): Promise<{ locked: LockedQuestion; sent: Bytes; answerKeys: AnswerKeys }> {
   const questionKey = randomBytes(32);
-  const body = await sealBytes(await bodyKeyOf(questionKey), 0, padQuestion(writeQuestion(question)));
+  const sent = writeQuestion(question);
+  const body = await sealBytes(await bodyKeyOf(questionKey), 0, padQuestion(sent));
   const fingerprint = await fingerprintOf(questionKey, body);
   const wraps = await wrapForGroup({ questionKey, fingerprint }, approved);
   const openings = wraps.map(({ id, exchange, wrappedKey }) => ({ machine: id, exchange: toBase64(exchange), wrappedKey: toBase64(wrappedKey) }));
   return {
     locked: { suite: SUITE, openings, fingerprint: toBase64(fingerprint), body: toBase64(body) },
+    sent,
     answerKeys: new Map(wraps.map(({ id, answerKey }) => [id, answerKey])),
   };
 }
