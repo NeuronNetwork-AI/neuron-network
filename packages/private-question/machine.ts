@@ -4,7 +4,7 @@ import { fromBase64, sameBytes } from "./bytes.ts";
 import { openBytes } from "./cipher.ts";
 import { PrivateQuestionError } from "./errors.ts";
 import type { LockedQuestion, Opening } from "./locked-question.ts";
-import { bodyKeyOf, keyFingerprintOf } from "./locked-question.ts";
+import { bodyKeyOf, fingerprintOf } from "./locked-question.ts";
 import { unpadQuestion } from "./padding.ts";
 import type { PrivateQuestion } from "./question.ts";
 import type { MachineKeys, Opened } from "./suite.ts";
@@ -20,12 +20,12 @@ const count = z.int().nonnegative();
 const lockedQuestion = z.object({
   suite: z.string(),
   openings: z.array(z.object({ machine: z.string(), exchange: z.base64(), wrappedKey: z.base64() })),
-  keyFingerprint: z.base64(),
+  fingerprint: z.base64(),
   body: z.base64(),
 });
 
 const conversation = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["user", "model"]), text: z.string() })).min(1) }),
+  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["user", "model"]), text: z.string().refine((text) => text.isWellFormed()) })).min(1) }),
   z.object({ kind: z.literal("tokens"), tokens: z.array(count).min(1) }),
 ]);
 
@@ -57,9 +57,9 @@ function readJson(content: Bytes): unknown {
   }
 }
 
-async function unwrapFor(opening: Opening, keys: MachineKeys): Promise<Opened> {
+async function unwrapFor(opening: Opening, fingerprint: Bytes, keys: MachineKeys): Promise<Opened> {
   try {
-    return await unwrapKey({ exchange: fromBase64(opening.exchange), wrappedKey: fromBase64(opening.wrappedKey) }, keys);
+    return await unwrapKey({ exchange: fromBase64(opening.exchange), wrappedKey: fromBase64(opening.wrappedKey), fingerprint }, keys);
   } catch (cause) {
     throw new PrivateQuestionError("damaged", { cause });
   }
@@ -75,9 +75,9 @@ function openingFor(locked: LockedQuestion, machine: string): Opening {
 export async function openQuestion(received: unknown, machine: string, keys: MachineKeys): Promise<{ question: PrivateQuestion; answerKey: Bytes }> {
   const locked = parsed(lockedQuestion, received);
   const opening = openingFor(locked, machine);
-  const [keyFingerprint, body] = [fromBase64(locked.keyFingerprint), fromBase64(locked.body)];
-  const { questionKey, answerKey } = await unwrapFor(opening, keys);
-  if (!sameBytes(await keyFingerprintOf(questionKey), keyFingerprint)) throw new PrivateQuestionError("damaged");
+  const [fingerprint, body] = [fromBase64(locked.fingerprint), fromBase64(locked.body)];
+  const { questionKey, answerKey } = await unwrapFor(opening, fingerprint, keys);
+  if (!sameBytes(await fingerprintOf(questionKey, body), fingerprint)) throw new PrivateQuestionError("damaged");
   const content = unpadQuestion(await openBytes(await bodyKeyOf(questionKey), 0, body));
   return { question: parsed(privateQuestion, readJson(content)), answerKey };
 }
