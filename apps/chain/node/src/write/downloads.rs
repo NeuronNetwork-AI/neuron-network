@@ -57,6 +57,9 @@ pub(super) async fn get_chosen<'a>(
             false => missing.push(m),
         }
     }
+    for m in &missing {
+        files.forget_unfinished(&m.path).await;
+    }
     let used: u64 = here.iter().filter_map(|m| m.bytes).sum();
     let mut allowance = options.max_download_bytes.saturating_sub(used);
     let mut got = Got {
@@ -66,9 +69,11 @@ pub(super) async fn get_chosen<'a>(
     for m in missing {
         match get(options, files, m, &mut allowance).await {
             Ok(()) => got.models.push(m),
-            Err(e) => got
-                .left
-                .push(format!("model {} isn't offered: {e:#}", m.model)),
+            Err(e) => {
+                files.forget_unfinished(&m.path).await;
+                got.left
+                    .push(format!("model {} isn't offered: {e:#}", m.model));
+            }
         }
     }
     Ok(got)

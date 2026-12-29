@@ -53,7 +53,7 @@ impl Net {
             models: Some(vec![lane_model()]),
             fake_free_memory: None,
             fake_cards_memory: None,
-            fake_free_disk: None,
+            fake_disk: None,
         };
         Some(Net { dir, options })
     }

@@ -11,6 +11,8 @@ export async function deriveKey(secret: Bytes, salt: Bytes, use: string): Promis
   return new Uint8Array(bits);
 }
 
+export const digestOf = async (content: Bytes): Promise<Bytes> => new Uint8Array(await crypto.subtle.digest("SHA-256", content));
+
 function nonceFor(count: number): Bytes {
   const nonce = new Uint8Array(NONCE_BYTES);
   new DataView(nonce.buffer).setBigUint64(COUNTER_AT, BigInt(count));

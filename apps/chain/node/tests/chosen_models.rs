@@ -70,7 +70,7 @@ async fn a_machine_from_before_choices_started_with_a_list_keeps_that_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_machine_from_before_choices_keeps_only_the_models_it_can_run() {
+async fn a_machine_from_before_choices_keeps_a_model_that_did_not_fit_on_that_one_start() {
     let (Some(small), Some(big)) = (stories260k(), stories15m()) else {
         return;
     };
@@ -83,7 +83,30 @@ async fn a_machine_from_before_choices_keeps_only_the_models_it_can_run() {
     };
 
     assert_eq!(serves(&cramped).await, [lane_model()]);
-    assert_eq!(serves(&net.options(None)).await, [lane_model()]);
+    assert_eq!(
+        serves(&net.options(None)).await,
+        [lane_model(), second_model()]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_download_cut_off_before_takes_no_room_from_the_next_one() {
+    let Some(net) = Net::open().await else { return };
+    let size = net.blob.len() as u64;
+    let options = WriteOptions {
+        fake_disk: Some(RESERVE + size),
+        ..net.options(Some(vec![lane_model()]))
+    };
+    let models = options.data_dir.join("models");
+    std::fs::create_dir_all(&models).unwrap();
+    for left in ["nllm.new.part", "nllm.new"] {
+        let name = format!("{}.{left}", lane_model());
+        std::fs::write(models.join(name), &net.blob[..1_000]).unwrap();
+    }
+
+    assert_eq!(serves(&options).await, [lane_model()]);
+
+    assert_eq!(std::fs::read_dir(&models).unwrap().count(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -129,7 +152,7 @@ async fn a_model_the_disk_has_no_room_for_is_left_out_and_the_others_are_served(
     let Some(net) = Net::open().await else { return };
     let size = net.blob.len() as u64;
     let with_free = |bytes: u64| WriteOptions {
-        fake_free_disk: Some(bytes),
+        fake_disk: Some(size + bytes),
         ..net.options(Some(vec![lane_model(), second_model()]))
     };
     assert_eq!(
@@ -148,7 +171,7 @@ async fn a_model_the_disk_has_no_room_for_is_left_out_and_the_others_are_served(
 async fn a_machine_that_can_serve_none_of_its_models_says_why_for_each() {
     let Some(net) = Net::open().await else { return };
     let options = WriteOptions {
-        fake_free_disk: Some(RESERVE),
+        fake_disk: Some(RESERVE),
         ..net.options(Some(vec![second_model()]))
     };
 
@@ -175,6 +198,28 @@ async fn a_chosen_model_the_chain_no_longer_has_is_passed_over() {
 
     let after = std::fs::read_to_string(options.data_dir.join(CHOICE)).unwrap();
     assert_eq!(after, kept);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_command_that_still_names_a_model_the_chain_dropped_serves_the_others() {
+    let Some(net) = Net::open().await else { return };
+    let gone = keypair(99).pubkey();
+    let options = net.options(Some(vec![gone, lane_model()]));
+    std::fs::create_dir_all(&options.data_dir).unwrap();
+    let kept = format!(r#"{{"models":["{gone}","{}"]}}"#, lane_model());
+    std::fs::write(options.data_dir.join(CHOICE), kept).unwrap();
+
+    assert_eq!(serves(&options).await, [lane_model()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_replaces_a_damaged_choice() {
+    let Some(net) = Net::open().await else { return };
+    let options = net.options(Some(vec![lane_model()]));
+    std::fs::create_dir_all(&options.data_dir).unwrap();
+    std::fs::write(options.data_dir.join(CHOICE), "{").unwrap();
+
+    assert_eq!(serves(&options).await, [lane_model()]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

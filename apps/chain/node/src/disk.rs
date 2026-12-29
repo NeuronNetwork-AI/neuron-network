@@ -44,3 +44,12 @@ pub fn free(_folder: &Path) -> Option<u64> {
 pub fn has_room(free: Option<u64>, bytes: u64) -> bool {
     free.is_none_or(|free| free >= bytes.saturating_add(RESERVE))
 }
+
+#[cfg(feature = "test-hooks")]
+pub fn used(folder: &Path) -> u64 {
+    let files = std::fs::read_dir(folder).into_iter().flatten().flatten();
+    files
+        .filter_map(|file| file.metadata().ok())
+        .map(|told| told.len())
+        .sum()
+}

@@ -4,10 +4,10 @@ import { found } from "../../../tests/shared/found.ts";
 import type { Bytes } from "../bytes.ts";
 import { fromBase64, joinBytes, randomBytes, textBytes, toBase64 } from "../bytes.ts";
 import { sealBytes } from "../cipher.ts";
-import { pickGroup } from "../group.ts";
+import { inRandomOrder } from "../group.ts";
 import { lockQuestion, openQuestion } from "../index.ts";
 import type { LockedQuestion } from "../index.ts";
-import { bodyKeyOf, keyFingerprintOf } from "../locked-question.ts";
+import { bodyKeyOf, fingerprintOf } from "../locked-question.ts";
 import { padQuestion } from "../padding.ts";
 import { writeQuestion } from "../question.ts";
 import { SUITE, suite, wrapKey } from "../suite.ts";
@@ -70,7 +70,7 @@ test("a change to any part of the locked question is refused", async () => {
     withOwn({ exchange: flipped(own.exchange, POST_QUANTUM_EXCHANGE_BYTES) }),
     withOwn({ exchange: "AAAA" }),
     withOwn({ wrappedKey: flipped(own.wrappedKey, 0) }),
-    { ...locked, keyFingerprint: flipped(locked.keyFingerprint, 0) },
+    { ...locked, fingerprint: flipped(locked.fingerprint, 0) },
     { ...locked, body: flipped(locked.body, 100) },
     { ...locked, body: "" },
     { ...locked, openings: "none" },
@@ -87,12 +87,13 @@ test("one machine's opening doesn't work on another question", async () => {
   await assert.rejects(openAs(machines, 0, { ...other, openings: one.openings }), refusedAs("damaged"));
 });
 
-async function lockedByHand({ id, key }: Machine, padded: Bytes, fingerprintOf = keyFingerprintOf): Promise<LockedQuestion> {
+async function lockedByHand({ id, key }: Machine, padded: Bytes, statedFor = fingerprintOf): Promise<LockedQuestion> {
   const questionKey = randomBytes(32);
-  const { exchange, wrappedKey } = await wrapKey(questionKey, key);
   const body = await sealBytes(await bodyKeyOf(questionKey), 0, padded);
+  const fingerprint = await statedFor(questionKey, body);
+  const { exchange, wrappedKey } = found(await wrapKey({ questionKey, fingerprint }, key));
   const openings = [{ machine: id, exchange: toBase64(exchange), wrappedKey: toBase64(wrappedKey) }];
-  return { suite: SUITE, openings, keyFingerprint: toBase64(await fingerprintOf(questionKey)), body: toBase64(body) };
+  return { suite: SUITE, openings, fingerprint: toBase64(fingerprint), body: toBase64(body) };
 }
 
 test("a lock whose fingerprint isn't its key's is refused, so all machines of a group read one question", async () => {
@@ -111,7 +112,8 @@ test("a machine refuses locked bytes that no device of ours would write", async 
   new DataView(beyondTheEnd.buffer).setUint32(0, beyondTheEnd.length - 3);
   const invalidLetter = writeQuestion(saying("?"));
   invalidLetter[invalidLetter.indexOf(63)] = 0xff;
-  const strange = [padQuestion(content).slice(0, 5000), beyondTheEnd, padQuestion(invalidLetter), padQuestion(textBytes("[]"))];
+  const halfAnEmoji = new TextDecoder().decode(writeQuestion(saying("?"))).replace("?", "\\ud83d");
+  const strange = [padQuestion(content).slice(0, 5000), beyondTheEnd, padQuestion(invalidLetter), padQuestion(textBytes("[]")), padQuestion(textBytes(halfAnEmoji))];
   for (const [at, padded] of strange.entries()) {
     await assert.rejects(openAs(machines, 0, await lockedByHand(found(machines[0]), padded)), refusedAs("damaged"), String(at));
   }
@@ -139,7 +141,7 @@ test("the same question locked twice shares nothing that can be seen", async () 
   const machines = await makeMachines(8);
   const [one, other] = [(await lockQuestion(aQuestion(), machines)).locked, (await lockQuestion(aQuestion(), machines)).locked];
   assert.notStrictEqual(one.body, other.body);
-  assert.notStrictEqual(one.keyFingerprint, other.keyFingerprint);
+  assert.notStrictEqual(one.fingerprint, other.fingerprint);
   const secrets = (locked: LockedQuestion) => locked.openings.flatMap(({ exchange, wrappedKey }) => [exchange, wrappedKey]);
   assert.strictEqual(new Set([...secrets(one), ...secrets(other)]).size, 32);
 });
@@ -150,7 +152,7 @@ test("a question is locked for 20 machines picked at random when more hold the m
   const names = locked.openings.map(({ machine }) => machine);
   assert.strictEqual(new Set(names).size, 20);
   assert.deepStrictEqual([...answerKeys.keys()], names);
-  const seen = new Set(Array.from({ length: 200 }, () => pickGroup(machines)).flatMap((group) => found(group[0]).id));
+  const seen = new Set(Array.from({ length: 200 }, () => inRandomOrder(machines)).flatMap((group) => found(group[0]).id));
   assert.strictEqual(seen.size, 25);
 });
 

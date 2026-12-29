@@ -821,7 +821,7 @@ fn writer_options(node: &str, data_dir: PathBuf, cards: Option<String>) -> Write
         #[cfg(feature = "test-hooks")]
         fake_cards_memory: None,
         #[cfg(feature = "test-hooks")]
-        fake_free_disk: None,
+        fake_disk: None,
     }
 }
 
@@ -838,7 +838,7 @@ fn show_models(args: ModelsArgs) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(print_models(&options))?;
     if options.models.is_some() {
-        println!("Kept. The machine takes it on at its next start.");
+        println!("Kept. The machine takes it on at its next start, unless the command that starts it has --models, which replaces this choice.");
     }
     Ok(())
 }
