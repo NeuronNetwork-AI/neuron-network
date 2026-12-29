@@ -21,8 +21,14 @@ function nameAccounts(info: LiveInfo, directory: Directory): void {
   directory.name(info.model, "Language model");
   info.parts.forEach((part, i) => directory.name(part, `Language model, part ${i + 2}`));
   if (info.session === undefined) {
-    for (const member of info.cast) directory.name(member.session, `${member.name}'s session`);
+    for (const { name, session } of info.cast) {
+      if (session !== undefined) directory.name(session, `${name}'s session`);
+    }
   }
+}
+
+function withSession(member: CastMember): (readonly [string, CastMember])[] {
+  return member.session === undefined ? [] : [[member.session, member]];
 }
 
 export function liveChain(info: LiveInfo, directory: Directory): LiveChain {
@@ -31,7 +37,7 @@ export function liveChain(info: LiveInfo, directory: Directory): LiveChain {
   const bySigner = new Map(
     info.cast.flatMap((member) => (member.signer ? [[member.signer, member] as const] : [])),
   );
-  const bySession = new Map(shared ? [] : info.cast.map((member) => [member.session, member]));
+  const bySession = new Map(shared ? [] : info.cast.flatMap(withSession));
   nameAccounts(info, directory);
   nameShared(info, lane, directory);
   for (const [signer, member] of bySigner) directory.name(signer, `${member.name}'s key`);

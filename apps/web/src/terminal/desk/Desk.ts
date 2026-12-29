@@ -18,7 +18,7 @@ export type DeskParts = {
   readonly device: DeviceStorage;
 };
 
-type PassWait = {
+export type PassWait = {
   readonly promise: Promise<Pass | null>;
   readonly resolve: (pass: Pass | null) => void;
 };

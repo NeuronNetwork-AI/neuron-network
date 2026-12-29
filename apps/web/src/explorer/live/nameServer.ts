@@ -9,13 +9,13 @@ import type { LiveChain } from "./liveChain.ts";
 const SERVER = "The story's server";
 
 async function authority(rpc: Rpc, chain: LiveChain): Promise<string | null> {
-  const [first] = chain.cast;
-  if (!first) return null;
+  const session = chain.cast[0]?.session;
+  if (session === undefined) return null;
   if (chain.lane) {
     return conversationOwner(await rpc.call("getConversation", [chain.session]));
   }
   const slice = { encoding: "base64", dataSlice: { offset: 0, length: 32 } };
-  const account = valueOf(await rpc.call("getAccountInfo", [first.session, slice]));
+  const account = valueOf(await rpc.call("getAccountInfo", [session, slice]));
   const data = accountData(account);
   return data && data.length === 32 ? encodeBase58(data) : null;
 }

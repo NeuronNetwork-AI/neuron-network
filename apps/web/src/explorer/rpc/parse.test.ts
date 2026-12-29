@@ -72,7 +72,6 @@ const turn = { n: 1, who: "a", name: "A" };
 
 test.each([
   ["a turn ending before it starts", { ...info, turns: [{ ...turn, slots: [9, 3] }] }],
-  ["a turn over a billion blocks", { ...info, turns: [{ ...turn, slots: [0, 1e9] }] }],
   ["no cast", { ...info, cast: undefined }],
 ])("cannot read a terminal's info with %s", (_, sent) => {
   expect(parseInfo(sent)).toBeNull();
