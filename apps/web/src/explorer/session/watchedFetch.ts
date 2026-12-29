@@ -1,11 +1,12 @@
 import type { RestartWatch } from "../../server/RestartWatch.ts";
+import { readUrl } from "../../server/readUrl.ts";
 import { LOCAL_HOSTS, TERMINAL_PATHS } from "../../server/Server.ts";
 
 export type Fetch = (url: string, request?: RequestInit) => Promise<Response>;
 
 export function isTerminalCall(url: string, page: string): boolean {
-  if (!URL.canParse(url, page)) return false;
-  const called = new URL(url, page);
+  const called = readUrl(url, page);
+  if (!called) return false;
   const isOurs = LOCAL_HOSTS.includes(called.hostname) || called.origin === new URL(page).origin;
   return isOurs && TERMINAL_PATHS.test(called.pathname);
 }
