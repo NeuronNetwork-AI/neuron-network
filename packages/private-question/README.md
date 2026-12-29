@@ -36,18 +36,29 @@ A new nonce for each answer matters: a machine asked twice would otherwise lock 
 
 ## What the research found, 2026-12-29
 
-- **The hybrid key exchange.** MLKEM768-X25519, also called X-Wing, is the one to name. It has a fixed number in the HPKE working group's draft ([draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)). Neither that draft nor [X-Wing's](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is a finished standard, so the name in `suite` may have to change.
+- **The hybrid key exchange.** MLKEM768-X25519, also called X-Wing, is the one to name. It has a fixed number in the HPKE working group's draft ([draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)). Neither that draft nor [X-Wing's](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is a finished standard, so the name in `suite` may have to change. The number and the exchange agree with version 05 of the first: a test opens the worked example in its appendix A.5.
 - **Libraries.** [`hpke`](https://github.com/panva/hpke) in TypeScript, with `@noble/post-quantum`, and the [`hpke`](https://crates.io/crates/hpke) crate in Rust. `@noble/post-quantum` says it was not independently audited, and so does the `x-wing` crate behind the Rust one. We found no audited library for this exchange in a browser, which the ticket asked for.
 - **They agree.** By hand, a Rust program using that crate made a machine key, opened a question locked here, and locked a piece the device read. No test repeats this yet. It belongs with the sealed machine's own code.
 - **In a browser.** In Chrome on an Apple laptop, locking a question for 20 machines took 11 ms. It was 54 KB to send, and the device's side adds 26 KB to a page, compressed.
 
-Where this differs from the ticket, for the team to agree or refuse:
+## What was decided, 2026-12-29
+
+Where this differs from the ticket:
 
 - **No separate reply key.** The ticket has the device make a second key pair for the answer. The export above does the same job with 2.3 KB less to send, and also proves which machine wrote. If a machine's key leaked later, recorded answers could be read. So could the questions, with either design, and a question with its seed is enough to work its answer out again.
 - **AES-256-GCM rather than ChaCha20-Poly1305,** because browsers have it built in, so the words themselves never pass through a JavaScript cipher.
 - **A fingerprint of the question,** which the ticket didn't have.
 
-Still open: whether these sizes balance cost against what they show, how a Solana request names its public result, and how a saved conversation is locked.
+The rest of the first version:
+
+- **The sizes stay as they are.** The smallest question is 16 KB because the group's openings alone are about 32 KB, so a smaller size would save little and show more. A short answer takes 10 seconds to send at its steady pace, which is the price of not showing its length.
+- **Eight machines at least, and 20 at most,** as the ticket has it.
+- **Libraries without an audit are fine to build and test with, and not for a real person's question.** No private question is opened to anyone until all of this is done:
+  1. Somebody outside the team has reviewed this folder, and the libraries' key exchange with it.
+  2. The draft standards are compared again with the library in use. If the name or the number changed, `suite` changes with them.
+  3. The sealed machine's own code repeats the check that was made by hand (above) as a test.
+
+Left to the tickets they belong to: how a Solana request names its public result (#127), and how a saved conversation is locked (#107).
 
 ## Tests
 
