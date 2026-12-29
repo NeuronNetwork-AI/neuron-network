@@ -2,49 +2,12 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vite-plus/test";
 import type { Step } from "../../../../packages/private-question/ask/index.ts";
 import { renderPage } from "../testing/renderPage.tsx";
+import { answered, ScriptedTalk, words } from "../testing/ScriptedTalk.ts";
 import { serverRoutes } from "../testing/serverRoutes.ts";
 import { PrivatePage } from "./PrivatePage.tsx";
-import type { Talk } from "./talk.ts";
 
 const TRIAL = { model: "aa", machines: [{ machine: "m1", lockKey: "" }] };
 const HOSTILE = '<img src=x onerror="alert(1)">';
-
-type Answered = Extract<Step, { step: "answered" }>;
-const answered = (text: string): Step => {
-  const answer = { words: new TextEncoder().encode(text) };
-  return { step: "answered", answer } as unknown as Answered;
-};
-const words = (text: string): Step => ({ step: "words", text });
-
-class ScriptedTalk implements Talk {
-  readonly asked: string[] = [];
-  readonly ends: number[] = [];
-  #next: ((step: Step | Error) => void) | null = null;
-
-  async *ask(text: string, signal: AbortSignal): AsyncGenerator<Step> {
-    this.asked.push(text);
-    for (;;) {
-      const step = await new Promise<Step | Error>((resolve) => {
-        this.#next = resolve;
-        signal.addEventListener("abort", () => resolve(new Error("aborted")), { once: true });
-      });
-      if (step instanceof Error) throw step;
-      yield step;
-      if (["answered", "not-proven", "no-answer"].includes(step.step)) return;
-    }
-  }
-
-  end(): void {
-    this.ends.push(this.asked.length);
-  }
-
-  async tell(step: Step | Error): Promise<void> {
-    await act(async () => {
-      this.#next?.(step);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-  }
-}
 
 const box = () => screen.getByLabelText("Your question");
 const button = (name: string) => screen.getByRole("button", { name });
@@ -181,7 +144,7 @@ test.for([
   expect(open).not.toHaveBeenCalled();
 });
 
-test("nothing is written to the device, and an answer is shown as text", async () => {
+test("no words are written where the browser keeps them open, and an answer is shown as text", async () => {
   const { talk, ask } = opened();
   await ask("A secret");
   await talk.tell(answered(HOSTILE));

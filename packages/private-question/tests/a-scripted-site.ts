@@ -127,6 +127,6 @@ export async function twoSay(desk: Desk, [one, other]: readonly [number, number]
 
 export async function all(steps: AsyncIterable<Step>): Promise<Step[]> {
   const taken: Step[] = [];
-  for await (const step of steps) taken.push(step);
+  for await (const step of steps) if (step.step !== "left") taken.push(step);
   return taken;
 }

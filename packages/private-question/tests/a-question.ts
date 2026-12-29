@@ -34,7 +34,7 @@ export function aQuestion(changes: Partial<PrivateQuestion> = {}): PrivateQuesti
   };
 }
 
-export type Asked = { machines: Machine[]; locked: LockedQuestion; answerKeys: AnswerKeys };
+export type Asked = { machines: Machine[]; locked: LockedQuestion; sent: Bytes; answerKeys: AnswerKeys };
 
 export async function ask(question = aQuestion()): Promise<Asked> {
   const machines = await makeMachines(8);

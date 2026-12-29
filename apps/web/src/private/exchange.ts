@@ -58,6 +58,8 @@ export function answeredIn(exchanges: readonly Exchange[]): Answered[] {
 
 export function afterStep(exchange: Exchange, step: Step): Exchange {
   switch (step.step) {
+    case "left":
+      return exchange;
     case "waiting":
       return { ...exchange, progress: { kind: "waiting", ahead: step.ahead } };
     case "words":

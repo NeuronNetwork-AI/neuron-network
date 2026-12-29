@@ -1,30 +1,33 @@
-import type { AnswerKeys } from "../device.ts";
 import { lockQuestion } from "../device.ts";
 import { PrivateQuestionError } from "../errors.ts";
 import type { Accepted } from "../pair/accept.ts";
 import { acceptAnswer } from "../pair/accept.ts";
 import { isRefusedAs } from "../post.ts";
 import type { PrivateQuestion } from "../question.ts";
+import { readQuestion } from "../machine.ts";
 import type { Asked, SignedReceipt, WholeAnswer } from "../receipt/index.ts";
 import { asMachine, asRegistryEntry } from "../registry/index.ts";
 import type { Entry } from "../registry/index.ts";
 import type { Way } from "../ways/straight.ts";
-import { Box } from "./box.ts";
-import type { FromBox, Left } from "./box.ts";
+import { Box, forgetQuestion, newKey } from "./box.ts";
+import type { FromBox } from "./box.ts";
 import type { Purse } from "./purse.ts";
+import type { Slip } from "./slip.ts";
 import type { NoAnswerWhy, Signatures } from "./told.ts";
 import { Unfolding } from "./unfolding.ts";
 
-const MOST_TIMES_ASKED = 3;
+const MOST_TRIES = 3;
 const GONE = "box";
 
-export type PrivateAsk = { readonly way: Way; readonly purse: Purse; readonly question: PrivateQuestion; readonly approved: readonly Entry[]; readonly signal: AbortSignal };
+type Asking = { readonly way: Way; readonly purse: Purse; readonly approved: readonly Entry[]; readonly signal: AbortSignal };
+export type PrivateAsk = Asking & { readonly question: PrivateQuestion };
+export type PrivateReturn = Asking & { readonly slip: Slip };
 export type Answered = SignedReceipt & Pick<Asked, "sent"> & { readonly answer: WholeAnswer };
 export type LastStep =
   | ({ readonly step: "answered" } & Answered)
   | { readonly step: "not-proven"; readonly why: Exclude<Accepted["verdict"], "good" | "not-agreed"> }
   | { readonly step: "no-answer"; readonly why: NoAnswerWhy };
-export type Step = { readonly step: "waiting"; readonly ahead: number } | { readonly step: "words"; readonly text: string } | { readonly step: "starts-over" } | LastStep;
+export type Step = { readonly step: "left"; readonly slip: Slip } | { readonly step: "waiting"; readonly ahead: number } | { readonly step: "words"; readonly text: string } | { readonly step: "starts-over" } | LastStep;
 
 type OnTheWay = Exclude<FromBox, { tell: "answered" | "no-answer" }>;
 
@@ -46,15 +49,13 @@ async function follow(unfolding: Unfolding, told: OnTheWay): Promise<Step[]> {
   }
 }
 
-type Asking = { readonly left: Left; readonly asked: Asked; readonly answerKeys: AnswerKeys; readonly approved: readonly Entry[] };
-
-async function accept({ asked, approved }: Asking, { answer }: Unfolding, { at, signatures }: Signatures): Promise<LastStep> {
+async function accept({ slip: { sent }, approved }: PrivateReturn, { answer }: Unfolding, { at, signatures }: Signatures): Promise<LastStep> {
   const whole = answer?.whole ?? null;
   if (answer === null || whole === null) throw new PrivateQuestionError("damaged");
   const delivered = { at, signatures: new Map(signatures.map(({ machine, signature }) => [machine, signature])) };
-  const accepted = await acceptAnswer(asked, answer, delivered, approved.map(asRegistryEntry));
+  const accepted = await acceptAnswer({ question: readQuestion(sent), sent }, answer, delivered, approved.map(asRegistryEntry));
   if (accepted.verdict === "not-agreed") throw new PrivateQuestionError("damaged");
-  return accepted.verdict === "good" ? { step: "answered", ...accepted.signed, sent: asked.sent, answer: whole } : { step: "not-proven", why: accepted.verdict };
+  return accepted.verdict === "good" ? { step: "answered", ...accepted.signed, sent, answer: whole } : { step: "not-proven", why: accepted.verdict };
 }
 
 function canGoBetterNextTime(error: unknown): boolean {
@@ -62,29 +63,53 @@ function canGoBetterNextTime(error: unknown): boolean {
   return isRefusedAs(error, GONE) || wasSpoiledByAMachine;
 }
 
-async function* askOnce(asking: Asking): AsyncGenerator<Step> {
-  const unfolding = new Unfolding(asking.answerKeys);
-  const box = new Box(asking.left);
-  try {
-    for await (const told of box.read()) {
-      if (told.tell === "no-answer") return yield { step: "no-answer", why: told.why };
-      if (told.tell === "answered") return yield await accept(asking, unfolding, told);
-      yield* await follow(unfolding, told);
-    }
-  } finally {
-    await box.forget();
+async function* unfold(asking: PrivateReturn, box: Box): AsyncGenerator<Step> {
+  const unfolding = new Unfolding(asking.slip.answerKeys);
+  for await (const told of box.read()) {
+    if (told.tell === "no-answer") return yield { step: "no-answer", why: told.why };
+    if (told.tell === "answered") return yield await accept(asking, unfolding, told);
+    yield* await follow(unfolding, told);
   }
 }
 
-export async function* askPrivately({ way, purse, question, approved, signal }: PrivateAsk): AsyncGenerator<Step> {
-  const { locked, sent, answerKeys } = await lockQuestion(question, approved.map(asMachine));
-  const asking = { left: { way, purse, locked, signal }, asked: { question, sent }, answerKeys, approved };
-  for (let asked = 1; ; asked += 1) {
+async function* readOnce(asking: PrivateReturn): AsyncGenerator<Step> {
+  try {
+    yield* unfold(asking, new Box({ ...asking, ...asking.slip }));
+  } finally {
+    await forgetQuestion(asking.way, asking.slip);
+  }
+}
+
+async function* askOnce(asking: PrivateReturn): AsyncGenerator<Step> {
+  yield { step: "left", slip: asking.slip };
+  const box = new Box({ ...asking, ...asking.slip });
+  try {
+    await box.leave();
+    yield* unfold(asking, box);
+  } finally {
+    await forgetQuestion(asking.way, asking.slip);
+  }
+}
+
+async function* untilAnswered(asking: PrivateReturn, firstTry: AsyncGenerator<Step>): AsyncGenerator<Step> {
+  let trying = firstTry;
+  for (let tries = 1; ; tries += 1) {
     try {
-      return yield* askOnce(asking);
+      return yield* trying;
     } catch (error) {
-      if (asked >= MOST_TIMES_ASKED || !canGoBetterNextTime(error)) throw error;
+      if (tries >= MOST_TRIES || !canGoBetterNextTime(error)) throw error;
     }
     yield { step: "starts-over" };
+    trying = askOnce({ ...asking, slip: { ...asking.slip, key: newKey() } });
   }
+}
+
+export async function* askPrivately({ question, ...asking }: PrivateAsk): AsyncGenerator<Step> {
+  const locked = await lockQuestion(question, asking.approved.map(asMachine));
+  const first = { ...asking, slip: { key: newKey(), ...locked } };
+  yield* untilAnswered(first, askOnce(first));
+}
+
+export async function* comeBackTo(asking: PrivateReturn): AsyncGenerator<Step> {
+  yield* untilAnswered(asking, readOnce(asking));
 }

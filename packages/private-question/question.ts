@@ -15,6 +15,8 @@ export type PrivateQuestion = {
   readonly requestId: Bytes;
 };
 
+export const turnsOf = ({ conversation }: PrivateQuestion): readonly Turn[] => (conversation.kind === "text" ? conversation.turns : []);
+
 function wellFormed(conversation: Conversation): Conversation {
   if (conversation.kind === "tokens") return conversation;
   return { ...conversation, turns: conversation.turns.map(({ from, text }) => ({ from, text: text.toWellFormed() })) };

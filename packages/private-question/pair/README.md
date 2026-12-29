@@ -72,6 +72,5 @@ A machine that is free only looks at the questions that name it. What is held is
 
 ## Still to do in #108
 
-- The server's routes and the page, keeping an answer for somebody who closed the page, and a limit on how long a question waits.
 - Counting marks and failed [tests](../known/README.md) on Solana (#106). **Three signatures alone must not take a machine off the list.** Two bad machines and a bad asker could sign them without the relay. Somebody has to be able to run the question again before a mark counts for good (#137).
 - The same tests on real sealed machines of each kind (#118, #119). The machines' own program is in [packages/model/private-machine](../../model/private-machine/README.md), and runs on ordinary computers so far.

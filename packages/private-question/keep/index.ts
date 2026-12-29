@@ -3,6 +3,7 @@ import { fromBase64, randomBytes, textBytes, toBase64 } from "../bytes.ts";
 import { openBytes, sealBytes } from "../cipher.ts";
 import { PrivateQuestionError } from "../errors.ts";
 import type { Turn } from "../question.ts";
+import { turnsOf } from "../question.ts";
 import type { Shown } from "../receipt/index.ts";
 import { checkShown, checkSignatures, readQuestion, readShown, writeShown } from "../receipt/index.ts";
 import { keyFrom } from "./passphrase.ts";
@@ -53,11 +54,7 @@ export async function openConversation(file: string, passphrase: string): Promis
   return Promise.all(texts.map(readAnswer));
 }
 
-export function questionIn({ sent }: Shown): string {
-  const { conversation } = readQuestion(sent);
-  const last = conversation.kind === "text" ? conversation.turns.at(-1) : undefined;
-  return last?.text ?? "";
-}
+export const questionIn = ({ sent }: Shown): string => turnsOf(readQuestion(sent)).at(-1)?.text ?? "";
 
 export const answerIn = ({ answer }: Shown): string => new TextDecoder().decode(answer.words);
 

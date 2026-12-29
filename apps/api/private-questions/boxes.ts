@@ -1,7 +1,7 @@
 import type { AnswerBox } from "./answer-box.ts";
 import type { Told } from "./schemas.ts";
 
-const HOUR_MS = 3_600_000;
+const DAY_MS = 86_400_000;
 
 export class Boxes {
   readonly #byKey = new Map<string, AnswerBox>();
@@ -45,7 +45,7 @@ export class Boxes {
   }
 
   outOfTime(now: number): AnswerBox[] {
-    return [...this.#byQuestion.values()].filter(({ endedAt, readAt }) => now - (endedAt ?? readAt) > HOUR_MS);
+    return [...this.#byQuestion.values()].filter(({ endedAt, readAt }) => now - (endedAt ?? readAt) > DAY_MS);
   }
 
   makeRoom(): void {
