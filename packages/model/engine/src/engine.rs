@@ -320,6 +320,18 @@ impl<'a> Engine<'a> {
         }
     }
 
+    #[cfg(feature = "gpu")]
+    pub fn limit_card_pieces(&mut self, secs: f64) {
+        for card in &mut self.gpu {
+            card.limit_pieces(secs);
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn card_pieces_sent(&self) -> usize {
+        self.gpu.iter().map(crate::gpu::Gpu::pieces_sent).sum()
+    }
+
     pub fn options(&self) -> Options {
         self.opts
     }
