@@ -1,4 +1,4 @@
-import { ed25519 } from "@noble/curves/ed25519";
+import { ed25519 } from "noble-curves-2/ed25519.js";
 import type { Bytes } from "../bytes.ts";
 import { lockQuestion, openQuestion } from "../index.ts";
 import type { PrivateQuestion } from "../index.ts";
@@ -53,6 +53,6 @@ export async function answered({ question = aQuestion(), answer = anAnswer(), ot
   const [first, second] = receipt.machines;
   const signatures = [await signedBy(signers, first, leaf), await signedBy(signers, second, leaf)] as const;
   const { root, places } = await makeBundle([...others, leaf]);
-  const shown = { receipt, signatures, place: found(places.at(-1)), slot: 42, sent, answer };
+  const shown = { receipt, signatures, block: { slot: 42, place: found(places.at(-1)) }, sent, answer };
   return { shown, bundle: { root, at: ANSWERED_AT + 2 }, registry: [entryFor(ANNA), entryFor(BO)] };
 }

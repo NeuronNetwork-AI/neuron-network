@@ -51,7 +51,7 @@ const button = (name: string) => screen.getByRole("button", { name });
 const shown = () =>
   within(screen.getByRole("list", { name: "Your conversation" }))
     .queryAllByRole("listitem")
-    .map((item) => [...item.children].map((line) => line.textContent));
+    .map((item) => [...item.querySelectorAll(":scope > p")].map((line) => line.textContent));
 
 function opened() {
   const talk = new ScriptedTalk();
@@ -94,7 +94,9 @@ test("an answer is shown as it comes and called checked only once both machines 
   expect(shown()).toEqual([
     ["What is this rash?", "It may be heat.", "Being written, not checked yet"],
   ]);
+  expect(screen.queryByText("Save this answer")).toBeNull();
   await talk.tell(answered("It may be heat."));
+  expect(screen.getByText("Save this answer")).toBeTruthy();
 
   const checked = "Checked: two machines on the list signed this same answer";
   expect(shown()).toEqual([["What is this rash?", "It may be heat.", checked]]);

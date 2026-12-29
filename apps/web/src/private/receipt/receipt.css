@@ -1,0 +1,54 @@
+@import "../../styles/tokens/media.css";
+
+.receipt__file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+}
+.receipt__file input {
+  max-width: 100%;
+  font: var(--text-md) / 1.5 var(--font-sans);
+  color: var(--color-text-primary);
+}
+.receipt__file input::file-selector-button {
+  min-height: 44px;
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-glass-active);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.receipt__finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.receipt__finding:empty {
+  display: none;
+}
+.receipt__words,
+.receipt__facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.receipt__words dt,
+.receipt__facts dt {
+  font-size: var(--text-sm);
+  color: var(--color-text-faint);
+}
+.receipt__words dd,
+.receipt__facts dd {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+.receipt__facts dd {
+  font-size: var(--text-sm);
+}

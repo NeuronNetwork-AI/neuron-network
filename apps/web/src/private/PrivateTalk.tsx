@@ -1,6 +1,7 @@
 import type { Exchange } from "./exchange.ts";
 import { progressText } from "./exchange.ts";
 import { QuestionBox } from "./QuestionBox.tsx";
+import { SaveAnswer } from "./SaveAnswer.tsx";
 import type { OpenTalk } from "./talk.ts";
 import type { Trial } from "./trial.ts";
 import { useTalk } from "./useTalk.ts";
@@ -12,6 +13,7 @@ function ExchangeLines({ exchange }: { readonly exchange: Exchange }) {
       <p className="talk__you">{question}</p>
       {answer && <p className="talk__model">{answer}</p>}
       <p className={`talk__state is-${progress.kind}`}>{progressText(exchange)}</p>
+      {progress.kind === "checked" && <SaveAnswer answered={progress.answered} />}
     </li>
   );
 }

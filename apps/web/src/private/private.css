@@ -2,6 +2,7 @@
 
 .private {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
   align-content: start;
 }
@@ -63,4 +64,16 @@
 }
 .talk__box:focus {
   background: var(--color-glass-active);
+}
+.talk__save {
+  font-size: var(--text-sm);
+}
+.talk__save p {
+  margin: var(--space-3) 0;
+}
+.talk__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert";
 import { randomBytes, textBytes, toBase64 } from "../bytes.ts";
-import { checkReceipt, checkShown, fingerprintsOf, leafOf, pairOf, readReceipt, readShown, statementOf, writeReceipt, writeShown } from "../receipt/index.ts";
+import { checkReceipt, checkShown, fingerprintsOf, leafOf, pairOf, readEither, readReceipt, readShown, statementOf, writeReceipt, writeShown } from "../receipt/index.ts";
 import type { Shown, ShownVerdict } from "../receipt/index.ts";
 import { writeQuestion } from "../question.ts";
 import { aQuestion } from "./a-question.ts";
@@ -95,7 +95,7 @@ const damaged = async (change: (file: Record<string, unknown>) => unknown) => JS
 const damages: [string, (file: Record<string, unknown>) => unknown][] = [
   ["of another version", (file) => ({ ...file, version: 2 })],
   ["with a short signature", (file) => ({ ...file, signatures: ["AAAA", "AAAA"] })],
-  ["without its place", ({ place: _, ...file }) => file],
+  ["that doesn't say whether it is in a block", ({ block: _, ...file }) => file],
   ["that is a list", () => []],
 ];
 
@@ -109,4 +109,20 @@ for (const [what, change] of damages) {
 
 test("a file that isn't JSON is refused", () => {
   assert.throws(() => readReceipt("{"), { refusal: "not-a-receipt" });
+});
+
+test("whoever is given a file needn't know which of the two it is", async () => {
+  const { shown } = await answered();
+  const waiting = { ...shown, block: null };
+  const { sent: _sent, answer: _answer, ...receiptAlone } = waiting;
+
+  assert.deepEqual(readEither(writeShown(waiting)), { version: 1, ...waiting });
+  assert.deepEqual(readEither(writeReceipt(waiting)), { version: 1, ...receiptAlone });
+});
+
+test("a file whose words are damaged isn't taken for a receipt that has none", async () => {
+  const { shown } = await answered();
+  const file = JSON.stringify({ ...JSON.parse(writeShown(shown)), sent: "not base64!" });
+
+  assert.throws(() => readEither(file), { refusal: "not-a-receipt" });
 });

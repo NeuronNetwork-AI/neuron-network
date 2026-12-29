@@ -103,7 +103,8 @@ Its moving drawings (the backdrop, the neuron and the zoom) run outside React, i
 2. Open the page with the same list of machines: `VITE_PRIVATE_TRIAL="$(cat machines.jsonl)" npm run dev`
 
 - **Never build the site people use with a trial's list.** The machines of a trial aren't sealed, so whoever runs them can read the questions. The page says so.
-- The question is locked on the reader's device. Nothing is written to it: closing the tab, or "Forget it now", forgets the conversation.
+- The question is locked on the reader's device. Nothing is written to it unless the reader saves an answer: closing the tab, or "Forget it now", forgets the conversation.
+- A checked answer can be saved to a file, with the words or without. `/private/receipt/` opens such a file on the reader's device and says whether the two machines named in it signed it ([#109](https://github.com/NeuronNetwork-AI/neuron-network/issues/109)). It can't say yet whether those are approved machines, and tells the reader so.
 - An answer shows as it is written, and is called checked only after both machines signed it. If they don't, it is taken off the page.
 - The code that locks a question is about 150 KB, and loads with the first question.
 - The libraries it needs are in this folder's `package.json` too, with the same versions as in the root's. `vite.config.ts` and `tsconfig.json` point to them, because the site is built without the root's.

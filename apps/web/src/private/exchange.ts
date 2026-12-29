@@ -1,9 +1,10 @@
-import type { Step } from "../../../../packages/private-question/ask/index.ts";
+import type { Answered, Step } from "../../../../packages/private-question/ask/index.ts";
 
 type NoAnswerWhy = Extract<Step, { step: "no-answer" }>["why"];
 
 export type Progress =
-  | { readonly kind: "locking" | "asking-again" | "writing" | "checked" | "stopped" }
+  | { readonly kind: "locking" | "asking-again" | "writing" | "stopped" }
+  | { readonly kind: "checked"; readonly answered: Answered }
   | { readonly kind: "waiting"; readonly ahead: number }
   | { readonly kind: "failed"; readonly why: string };
 
@@ -50,7 +51,7 @@ export function afterStep(exchange: Exchange, step: Step): Exchange {
       return {
         ...exchange,
         answer: new TextDecoder().decode(step.answer.words),
-        progress: { kind: "checked" },
+        progress: { kind: "checked", answered: step },
       };
     case "not-proven":
       return failed(exchange, NOT_CHECKED);
