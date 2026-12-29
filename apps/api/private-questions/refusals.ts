@@ -9,7 +9,7 @@ export const REFUSALS = {
   full: { status: 503, message: "Too many private questions are waiting right now. Try again in a minute." },
   "not-listed": { status: 403, message: "This machine isn't one that answers private questions here." },
   "not-signed": { status: 403, message: "That isn't signed by the machine it names, for this site and this minute." },
-  resting: { status: 429, message: "This machine was late with an answer. It can join again in a minute." },
+  resting: { status: 429, message: "This machine was late with an answer, or refused five questions in a row. It can join again in a minute." },
   "needs-a-test": { status: 403, message: "This machine's answer differed from another's. It gets no question until it is tested again." },
   pass: { status: 401, message: "This pass isn't in use any more. Join again." },
   turn: { status: 409, message: "That turn is over. Join again." },

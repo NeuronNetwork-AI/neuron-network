@@ -6,14 +6,16 @@ const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
 const HOUR = 3_600;
 
-test("asking again with the same key is the same question, and with another key it is refused", async (t) => {
-  const { room } = new ARoom(t);
-  room.ask(KEY, QUESTION);
-  room.ask(KEY, QUESTION);
+test("asking again with the same key is the same question, and another question with that key is refused", async (t) => {
+  const here = new ARoom(t);
+  here.room.ask(KEY, QUESTION);
+  here.room.ask(KEY, QUESTION);
+  here.room.ask(askersKey("x"), aLockedQuestion("x"));
+  const reading = here.room.read(askersKey("x"), 0);
+  here.pass(20);
 
-  assert.throws(() => room.ask(askersKey("x"), QUESTION), { code: "asked" });
-  assert.throws(() => room.ask(KEY, aLockedQuestion("z")), { code: "asked" });
-  await assert.rejects(room.read(askersKey("x"), 0), { code: "box" });
+  assert.equal((await reading).ahead, 1);
+  assert.throws(() => here.room.ask(KEY, aLockedQuestion("z")), { code: "asked" });
 });
 
 test("a question locked for a machine that isn't listed is refused, and too small a group is told", async (t) => {

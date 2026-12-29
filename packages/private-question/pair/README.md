@@ -27,12 +27,12 @@ await acceptAnswer(asked, answer, delivered, registry); // "good", or what is wr
 | What happens | What is done |
 |---|---|
 | The two answers differ | Both machines are re-tested and get no question until they pass. A fresh pair without them is asked, up to three times. The person is told it is being checked again |
-| A fresh pair agrees | The person gets the answer. An earlier machine that wrote something else to the same question is marked wrong, with three signatures as the evidence: its own and the pair's |
+| A fresh pair agrees | The person gets the answer. An earlier machine that wrote something else to the same question is marked wrong, with three signatures as the evidence: its own and the pair's. One that signed for another question gets no mark, because its signature proves nothing about this one, but it stays out until it is re-tested |
 | No fresh pair agrees | The person is told. Every machine involved is re-tested, and nobody is marked |
 | A machine stops sending, leaves, or signs badly | It is marked late, and another free machine writes the answer from the start. The other one doesn't write again |
 | Too few machines are free | The question waits, and the person can see how many are ahead. It never goes to one machine alone |
-| Both machines say they can't read the question | The person is told, and nobody is marked. The device locked something no machine can answer |
-| One says so and the other writes an answer | The one that refused is marked late, and another writes in its place |
+| Two machines say they can't read the question | The person is told, and nobody is marked. The device locked something they can't answer |
+| One says so and the other writes an answer | Another writes in its place. The one that refused isn't marked, because a device can lock a question that only one machine can open. If its replacement refuses too, the person is told, so such a question can't go round the whole group |
 | The group has too few machines left | The person is told |
 | The person stops it | Both machines stop, and nobody is marked. There is no receipt for a stopped answer |
 
