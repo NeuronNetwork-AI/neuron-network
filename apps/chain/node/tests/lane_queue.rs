@@ -149,6 +149,7 @@ impl Desk {
             late_recover: 2,
             invite_key: None,
             gate_key: None,
+            site: None,
             open: false,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
@@ -774,6 +775,7 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         late_recover,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     };
     Outside::open(&config, &new_dir(), "").unwrap()
@@ -865,6 +867,7 @@ fn sharing_desk(follow_ms: u64, lending: &[Pubkey]) -> Desk {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: true,
     };
     let outside = Arc::new(Outside::open(&config, &dir, "").unwrap());
