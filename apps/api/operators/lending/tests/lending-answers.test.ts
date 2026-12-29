@@ -7,6 +7,7 @@ import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import { LastAsked, Lending } from "../../index.ts";
 import type { ShownMachines } from "../../reconnecting.ts";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { address, CALLER, COLLECTING, dataDirWith, served } from "../../tests/fixtures/served.ts";
 import type { Given } from "../../tests/fixtures/served.ts";
 import { passOf } from "../../tests/fixtures/signed-in.ts";
@@ -36,7 +37,7 @@ type Lent = Partial<LendingParts> & { ok?: boolean | undefined };
 type LendingServer = Given & { files?: Record<string, unknown>; ok?: boolean };
 
 function lendingOn(dataDir: string, { ok = true, ...given }: Lent = {}): Lending {
-  return new Lending({ site: "https://neuronnetwork.dev", dataDir, first: [], chances: 3, holders: { holding: async () => ({ ok }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), ...given });
+  return new Lending({ site: "https://neuronnetwork.dev", dataDir, first: [], chances: 3, holders: lendersWho(() => ok), access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), ...given });
 }
 
 async function lendingServer(t: TestContext, { files = KEPT_BY_THE_NODE, ok, ...parts }: LendingServer = {}) {
@@ -45,7 +46,7 @@ async function lendingServer(t: TestContext, { files = KEPT_BY_THE_NODE, ok, ...
   const server = await served(t, { reports: COLLECTING, lists: { dataDir, first: [], chances: 3 }, lending, ...parts });
   const post = (name: string, body: object) => server.ask("POST", `/feed/operators/${name}`, { body: JSON.stringify(body) });
   const mine = () => post("mine", { pass: passOf(lending, LENDER) });
-  return { dataDir, ...server, post, mine };
+  return { dataDir, lending, ...server, post, mine };
 }
 
 test("the list shows the machines that write from the files the node keeps, those with most answers first", async (t) => {
@@ -163,8 +164,9 @@ for (const [what, asked, message] of [
 }
 
 test("a wallet sees its own machines and where each stands", async (t) => {
-  const { mine, costs } = await lendingServer(t);
+  const { lending, mine, costs } = await lendingServer(t);
 
+  await lending.passing();
   const { status, body } = await mine();
 
   assert.deepEqual([status, body, costs], [200, { machines: [{ key: WRITING, status: "working", written: 120, wrong: 1 }, { key: LINKED, status: "waiting for its card check", written: 0, wrong: 0 }] }, [[CALLER, 2]]]);

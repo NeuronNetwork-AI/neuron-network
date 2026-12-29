@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { address, dataDirWith, served } from "../../tests/fixtures/served.ts";
 import { passOf, signatureOf } from "../../tests/fixtures/signed-in.ts";
 import { Lending } from "../lending.ts";
@@ -23,7 +24,7 @@ async function lendingSite(t: TestContext, { holdsEnough = true } = {}) {
   });
   const clock = { t: START };
   const passesFile = path.join(dataDir, "machine-passes.json");
-  const open = () => new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, passesFile, holders: { holding: async () => ({ ok: holdsEnough }) }, access: { of: () => "gated" }, chain: () => "chain", key: Keypair.generate(), now: () => clock.t });
+  const open = () => new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, passesFile, holders: lendersWho(() => holdsEnough), access: { of: () => "gated" }, chain: () => "chain", key: Keypair.generate(), now: () => clock.t });
   const lending = open();
   const { ask } = await served(t, { lending });
   const post = (name: string, body: object) => ask("POST", `/feed/operators/${name}`, { body: JSON.stringify(body) });
@@ -57,6 +58,7 @@ test("without a sign-in the answer is the same for a wallet with machines, one w
 test("a wallet that no longer holds enough can still sign in, and sees that its machines are paused", async (t) => {
   const { lender, lending, post } = await lendingSite(t, { holdsEnough: false });
 
+  await lending.passing();
   const { body } = await post("mine", { pass: passOf(lending, lender) });
 
   assert.deepEqual(body.machines, [{ key: MINE, status: "paused by the gate", written: 0, wrong: 0 }]);

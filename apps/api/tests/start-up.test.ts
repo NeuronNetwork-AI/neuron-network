@@ -233,7 +233,7 @@ test("the server says what runs: its health, its chain and the address of its fe
 
   const [health, info] = [await told(`${run.at}/feed/health`), await told(`${run.at}/rpc/info`)];
 
-  assert.deepEqual(Object.keys(health), ["status", "run", "turn", "chain", "turnsOnChain", "kept", "clients", "asksWaiting", "guestsWaiting", "readerTerminal", "holders", "uptimeSeconds", "reads"]);
+  assert.deepEqual(Object.keys(health), ["status", "run", "turn", "chain", "turnsOnChain", "kept", "clients", "asksWaiting", "guestsWaiting", "readerTerminal", "holders", "lending", "uptimeSeconds", "reads"]);
   assert.deepEqual([health["status"], health["turn"], health["chain"], health["kept"], health["clients"]], ["ok", 1, 1, true, 0]);
   assert.deepEqual(Object.keys(info), ["chain", "genesis", "settlement", "program", "model", "modelName", "parts", "sha256", "session", "cacheParts", "now", "turnsOnChain", "cast", "keys", "asks", "record", "pages", "picks", "guests", "operators", "turns"]);
   assert.deepEqual([info["modelName"], info["genesis"].stateRoot, info["settlement"], info["turns"].length], [MODEL, "root", null, 1]);

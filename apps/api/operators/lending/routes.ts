@@ -63,7 +63,7 @@ function machineRoutes({ allowed, lending, log }: OpenLendingParts): Feature {
       const wallet = lending.signIns.walletOf(body["pass"]);
       if (!wallet) return reply.code(401).send(SIGN_IN_FIRST);
       try {
-        return { machines: await lending.mine(wallet) };
+        return { machines: lending.mine(wallet) };
       } catch (e) {
         log(`lending: a wallet's machines can't be read (${wordsOf(e)})`);
         return reply.code(500).send(CANT_LIST);

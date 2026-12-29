@@ -112,7 +112,7 @@ function lendingOf({ settings, chain }: Pick<Running, "settings" | "chain">, { a
   if (!settings.lending) return null;
   if (!holders) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
   const { key, everyMs, first } = settings.lending;
-  const lending = new Lending({ dataDir: dataDirOf(settings.chain), passesFile: besideState(settings, "machine-passes.json"), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
+  const lending = new Lending({ dataDir: dataDirOf(settings.chain), passesFile: besideState(settings, "machine-passes.json"), verdictsFile: besideState(settings, "lender-verdicts.json"), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
   lending.keepTelling({ nodeUrl: () => chain.url, everyMs });
   return lending;
 }
@@ -199,6 +199,7 @@ function health({ settings, feed, story, profiles, readers }: Opened) {
     guestsWaiting: profiles ? profiles.guests.waiting() : null,
     readerTerminal: readers ? readers.chats.info() : null,
     holders: readers ? readers.gate.status() : null,
+    lending: readers?.lending ? readers.lending.status() : null,
     uptimeSeconds: Math.round((Date.now() - feed.started) / 1000),
   };
 }

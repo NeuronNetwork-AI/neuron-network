@@ -5,6 +5,7 @@ import { HolderError } from "./holder-error.ts";
 import { LatestPrice } from "./latest-price.ts";
 import { LIMITS, type Limits } from "./limits.ts";
 import { Locks } from "./locks.ts";
+import { Lookups } from "./lookups.ts";
 import type { Log } from "./outside.ts";
 import { type GivenPass, Passes } from "./passes.ts";
 import { type SignedMessage, SignIns } from "./sign-ins.ts";
@@ -63,7 +64,9 @@ export class Holders {
   #locks: Locks;
   #balances: Balances;
   #price: LatestPrice | null;
+  #lookups: { visitors: Lookups; lenders: Lookups };
   #signingIn = new Set<string>();
+  #lenders = new Set<string>();
   #passed = new Map<string, boolean>();
 
   constructor({ balance, site, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = NEURON_DECIMALS, seenFile = null, seenMax = WALLETS_KEPT, passesFile = null, locksFile = null, onWatch = () => {}, onChange = () => {} }: HoldersOptions) {
@@ -82,7 +85,8 @@ export class Holders {
     this.#firstSignIns = new FirstSignIns({ file: seenFile, most: seenMax, log });
     this.#passes = new Passes({ ...shared, file: passesFile });
     this.#locks = new Locks({ ...shared, file: locksFile });
-    this.#balances = new Balances({ ...shared, read: balance, isInUse: (wallet) => this.#signingIn.has(wallet) || this.#passes.isHeldBy(wallet) });
+    this.#balances = new Balances({ ...shared, read: balance, isInUse: (wallet) => this.#signingIn.has(wallet) || this.#lenders.has(wallet) || this.#passes.isHeldBy(wallet) });
+    this.#lookups = { visitors: new Lookups({ perMinute: this.#limits.lookupsPerMin, now }), lenders: new Lookups({ perMinute: this.#limits.lenderLookupsPerMin, now }) };
     this.#price = price && new LatestPrice({ ...shared, read: price, onPrice: (at, usd) => this.#locks.addPrice(at, usd) });
     for (const wallet of this.#passes.wallets()) this.#balances.readByAge(wallet);
   }
@@ -110,13 +114,7 @@ export class Holders {
     this.#signingIn.add(wallet);
     let verdict: Verdict;
     try {
-      let isTaken: unknown;
-      try {
-        isTaken = await this.#onWatch(wallet);
-      } catch {
-        isTaken = false;
-      }
-      if (isTaken === false) this.#balances.readByAge(wallet);
+      await this.#watch(wallet);
       verdict = await this.holding(wallet, this.#limits.retryMs);
     } finally {
       this.#signingIn.delete(wallet);
@@ -124,6 +122,26 @@ export class Holders {
     if (!verdict.ok) throw new HolderError("none", 403, whyTurnedAway(verdict, { passInUse: false }));
     this.#passed.set(wallet, true);
     return { ...this.#passes.give(wallet), minUsd: verdict.min };
+  }
+
+  async #watch(wallet: string): Promise<void> {
+    let isTaken: unknown;
+    try {
+      isTaken = await this.#onWatch(wallet);
+    } catch {
+      isTaken = false;
+    }
+    if (isTaken === false) this.#balances.readByAge(wallet);
+  }
+
+  followLenders(wallets: string[]): void {
+    const added = wallets.filter((wallet) => !this.#lenders.has(wallet));
+    this.#lenders = new Set(wallets);
+    for (const wallet of added) void this.#watch(wallet);
+  }
+
+  async lenderVerdict(wallet: string): Promise<Verdict> {
+    return this.#judge(wallet, await this.#balances.freshAmountOf(wallet, this.#limits.lenderAgeMs, this.#lookups.lenders));
   }
 
   async check(pass: unknown): Promise<string> {
@@ -135,7 +153,10 @@ export class Holders {
   }
 
   async holding(wallet: string, maxAgeMs: number): Promise<Verdict> {
-    const amount = await this.#balances.amountOf(wallet, maxAgeMs);
+    return this.#judge(wallet, await this.#balances.amountOf(wallet, maxAgeMs, this.#lookups.visitors));
+  }
+
+  async #judge(wallet: string, amount: bigint): Promise<Verdict> {
     const verdict = this.#withoutPrice(wallet, amount);
     if (!("needsPriceFor" in verdict)) return verdict;
     if (!this.#price) throw new Error("holders: a minimum in dollars needs a price");
@@ -170,7 +191,7 @@ export class Holders {
   }
 
   watchedWallets(): string[] {
-    return [...new Set([...this.#signingIn, ...this.#passes.wallets()])];
+    return [...new Set([...this.#signingIn, ...this.#lenders, ...this.#passes.wallets()])];
   }
 
   setWatching(on: boolean): void {

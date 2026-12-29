@@ -7,6 +7,7 @@ import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import type { Allowed } from "../../../http/index.ts";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { served } from "../../tests/fixtures/served.ts";
 import { passOf } from "../../tests/fixtures/signed-in.ts";
 import { Lending } from "../lending.ts";
@@ -20,7 +21,7 @@ function lending(links: object = {}, now = () => 1_800_000_000_000) {
   fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [], lastChangeAt: 0 }));
   fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({}));
   fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify({}));
-  return new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), now, log: () => {} });
+  return new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: lendersWho(() => true), access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), now, log: () => {} });
 }
 
 const ask = async (t: TestContext, l: Lending | null, route: string, body: object, allowed: Allowed = () => true) => (await served(t, { lending: l, allowed })).ask("POST", route, { body: JSON.stringify(body) });

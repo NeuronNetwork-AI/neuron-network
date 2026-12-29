@@ -9,4 +9,5 @@ export { walletGateRoutes } from "./routes.ts";
 export type { WalletGateParts } from "./routes.ts";
 export { SignInPosted } from "./schemas.ts";
 export { NEURON_MINT } from "./token-accounts.ts";
+export { writeWhole } from "./whole-file.ts";
 export { WalletSignIn } from "./wallet-sign-in.ts";

@@ -124,6 +124,7 @@ What is on the volume:
 | `terminal-state.json` | Where the story is, and who waits in line |
 | `story.jsonl`, `asks.jsonl`, `picks.jsonl`, `profiles.jsonl`, `operators.jsonl`, `pages.jsonl` | The records. They grow and never shrink. The scripts above copy the first four |
 | `reader-sessions*.json` | The chats' accounts on the chain, used again after a restart |
+| `lender-verdicts.json` | Which linked wallets passed the gate at the last read of their balance, and when that was. Without it linked machines wait until each balance is read again |
 | `machine-passes.json` | Who is signed in to see the machines they lend, by the hash of each pass. Without it they sign in again |
 | `wallets-seen.txt`, `holder-passes.json`, `holder-locks.json` | When each wallet first signed in, who is signed in, and who has qualified. A wallet new to the first gets a new test day. It holds the newest 100,000 |
 

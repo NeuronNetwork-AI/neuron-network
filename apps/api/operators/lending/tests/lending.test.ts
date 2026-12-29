@@ -22,7 +22,7 @@ const CHAIN = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 type Kept = { links?: object; invited?: string[]; requests?: object; standing?: object };
 type Fetch = NonNullable<LendingParts["fetch"]>;
 type Lent = { rich?: string[]; mode?: string; fetch?: Fetch; now?: () => number; key?: Keypair };
-type Wallet = { links: Record<string, { wallet: string; letIn: boolean }>; invited?: string[]; requests?: string[]; standing?: Record<string, Seen>; passing?: string[] };
+type Wallet = { links: Record<string, { wallet: string; letIn: boolean }>; invited?: string[]; requests?: string[]; standing?: Record<string, Seen>; passes?: boolean };
 
 function dirWith({ links = {}, invited = [], requests = {}, standing = {} }: Kept = {}): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lending-"));
@@ -34,7 +34,8 @@ function dirWith({ links = {}, invited = [], requests = {}, standing = {} }: Kep
 }
 
 const holdersOf = (rich: string[] | "down", calls: string[] = []) => ({
-  holding: async (wallet: string) => {
+  followLenders: () => undefined,
+  lenderVerdict: async (wallet: string) => {
     calls.push(wallet);
     if (rich === "down") throw new Error("Solana couldn't be asked");
     return { ok: rich.includes(wallet) };
@@ -98,16 +99,16 @@ test("the wallets that pass are the linked ones the gate lets lend, each asked o
   const dir = dirWith({ links: { [M1]: { wallet: WALLET_A, at: 1, letIn: false }, [M2]: { wallet: WALLET_A, at: 1, letIn: false }, [M3]: { wallet: WALLET_B, at: 1, letIn: false } } });
   const calls: string[] = [];
   const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
-  assert.deepEqual([...(await l.passing())], [WALLET_A]);
+  assert.deepEqual(await l.passing(), [WALLET_A]);
   assert.deepEqual(calls.sort(), [WALLET_A, WALLET_B].sort());
 });
 
-test("a wallet whose balance can't be told doesn't pass, and when lending is free every linked wallet does", async () => {
+test("a wallet whose balance was never read doesn't pass, and when lending is free every linked wallet does", async () => {
   const links = { [M1]: { wallet: WALLET_A, at: 1, letIn: false }, [M3]: { wallet: WALLET_B, at: 1, letIn: false } };
   const down = new Lending({ site: "https://neuronnetwork.dev", dataDir: dirWith({ links }), first: [], chances: 3, holders: holdersOf("down"), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
-  assert.deepEqual([...(await down.passing())], []);
+  assert.deepEqual(await down.passing(), []);
   const free = lending(dirWith({ links }), { mode: "free" });
-  assert.deepEqual([...(await free.passing())].sort(), [WALLET_A, WALLET_B].sort());
+  assert.deepEqual((await free.passing()).sort(), [WALLET_A, WALLET_B].sort());
 });
 
 test("telling the node posts the signed gate to its work route and says whether it was taken", async () => {
@@ -139,7 +140,7 @@ test("a gate the node didn't take, or couldn't be reached, is said and is not th
 
 const SEEN = { written: 0, late: 0, wrong: 0 };
 function rows(over: Wallet) {
-  return machineRows({ links: new Map(Object.entries(over.links)), invited: over.invited || [], requests: over.requests || [], standing: over.standing || {}, chances: 3, passing: new Set(over.passing || []), wallet: WALLET_A });
+  return machineRows({ links: new Map(Object.entries(over.links)), invited: over.invited || [], requests: over.requests || [], standing: over.standing || {}, chances: 3, passes: over.passes ?? false, wallet: WALLET_A });
 }
 
 test("a linked machine that hasn't asked to join is waiting for its card check", () => {
@@ -152,7 +153,7 @@ test("a machine that asked to join while its wallet doesn't pass the gate waits 
 
 test("a machine let in is on trial until it has 100 correct answers, then it works", () => {
   const links = { [M1]: { wallet: WALLET_A, letIn: true }, [M2]: { wallet: WALLET_A, letIn: true } };
-  const found = rows({ links, invited: [M1, M2], passing: [WALLET_A], standing: { [M1]: { ...SEEN, written: 99 }, [M2]: { ...SEEN, written: 100 } } });
+  const found = rows({ links, invited: [M1, M2], passes: true, standing: { [M1]: { ...SEEN, written: 99 }, [M2]: { ...SEEN, written: 100 } } });
   assert.deepEqual(found.map((r) => [r.key, r.status, r.written]), [[M1, "trial", 99], [M2, "working", 100]]);
 });
 
@@ -162,16 +163,16 @@ test("a machine let in whose wallet stops passing is paused by the gate", () => 
 
 test("a machine with three wrong answers is out, and one the team took off the list is removed", () => {
   const links = { [M1]: { wallet: WALLET_A, letIn: true }, [M2]: { wallet: WALLET_A, letIn: true } };
-  const found = rows({ links, invited: [M1], passing: [WALLET_A], standing: { [M1]: { ...SEEN, wrong: 3 } } });
+  const found = rows({ links, invited: [M1], passes: true, standing: { [M1]: { ...SEEN, wrong: 3 } } });
   assert.deepEqual(found.map((r) => [r.key, r.status, r.wrong]), [[M1, "out", 3], [M2, "removed", 0]]);
 });
 
-test("only the machines linked to the wallet are shown, and the gate is asked about that wallet alone", async () => {
+test("only the machines linked to the wallet are shown, and looking at them reads no balance", async () => {
   const dir = dirWith({ links: { [M1]: { wallet: WALLET_A, at: 1, letIn: true }, [M3]: { wallet: WALLET_B, at: 1, letIn: true } }, invited: [M1, M3] });
   const calls: string[] = [];
   const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
-  assert.deepEqual((await l.mine(WALLET_A)).map((r) => [r.key, r.status]), [[M1, "trial"]]);
-  assert.deepEqual(calls, [WALLET_A]);
+  assert.deepEqual(l.mine(WALLET_A).map((r) => [r.key, r.status]), [[M1, "not checked yet"]]);
+  assert.deepEqual(calls, []);
 });
 
 test("machines joining are the linked ones not let in and the ones that asked, never one the node lists", () => {

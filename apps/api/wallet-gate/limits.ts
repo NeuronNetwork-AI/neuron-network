@@ -10,6 +10,8 @@ export const LIMITS = {
   priceMs: MINUTE_MS,
   clientPer10Min: 10,
   lookupsPerMin: 120,
+  lenderLookupsPerMin: 240,
+  lenderAgeMs: 20_000,
   perWallet: 5,
   passesMax: 20_000,
   meanMs: 24 * HOUR_MS,

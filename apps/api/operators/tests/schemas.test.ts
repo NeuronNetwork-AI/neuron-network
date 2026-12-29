@@ -15,6 +15,7 @@ import type { OperatorsParts } from "../index.ts";
 import { REFUSALS } from "../reports/refusals.ts";
 import { OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
 import { WordsToSign } from "../../signatures/index.ts";
+import { lendersWho } from "./fixtures/lenders.ts";
 import { passOf } from "./fixtures/signed-in.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
@@ -52,7 +53,8 @@ async function everythingOpen(t: TestContext): Promise<OperatorsParts> {
   });
   const nodeUrl = () => node;
   const reports = openReports({ log: { bytes: 0, add: () => true, info: () => ({ bytes: 0, head: null }) }, logged: (add) => eachEntry(WRITTEN_BEFORE, add), file: WRITTEN_BEFORE, maxBytes: 1, oddAfter: 3, chain: CHAIN, nodeUrl });
-  const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
+  const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, holders: lendersWho(() => true), access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
+  await lending.passing();
   return { allowed: () => true, nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: Date.now(), lastAsked: null, reports, lending };
 }
 

@@ -3,11 +3,11 @@ import { newWords, type WordsToSign, wordsToSign } from "../../signatures/index.
 import { WalletSignIn } from "../../wallet-gate/index.ts";
 import { isAddress } from "./address.ts";
 import { signedGate } from "./gate.ts";
+import { LenderChecks, type LenderBalances, type LenderStatus } from "./lender-checks.ts";
 import { machineRows } from "./machines.ts";
 import type { Machine } from "./machines.ts";
 import { readInvited, readLinks, readRequests, readStanding, wordsOf } from "./node-files.ts";
 
-const WALLET_MAX_AGE_MS = 60_000;
 const SEE_MACHINES = "See my machines. This shows that the wallet is yours. Signing costs nothing and moves no funds.";
 
 export const linkStatement = (machine: string): string => `Link machine ${machine} to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.`;
@@ -16,12 +16,13 @@ export type LendingParts = {
   dataDir: string;
   first?: string[];
   chances: number;
-  holders: { holding: (wallet: string, maxAgeMs: number) => Promise<{ ok: boolean }> };
+  holders: LenderBalances;
   access: { of: (kind: "tools", id: string, fallback: "gated") => string };
   site: string;
   chain: () => string;
   key: Keypair;
   passesFile?: string | null;
+  verdictsFile?: string | null;
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
   now?: () => number;
   log?: (line: string) => void;
@@ -30,37 +31,39 @@ export type LendingParts = {
 export class Lending {
   readonly signIns: WalletSignIn;
   readonly #parts: Required<LendingParts>;
+  readonly #checks: LenderChecks;
   #lastAt = 0;
 
-  constructor({ first = [], passesFile = null, fetch = globalThis.fetch, now = Date.now, log = () => {}, ...parts }: LendingParts) {
-    this.#parts = { first, passesFile, fetch, now, log, ...parts };
+  constructor({ first = [], passesFile = null, verdictsFile = null, fetch = globalThis.fetch, now = Date.now, log = () => {}, ...parts }: LendingParts) {
+    this.#parts = { first, passesFile, verdictsFile, fetch, now, log, ...parts };
     this.signIns = new WalletSignIn({ site: parts.site, chain: parts.chain, statement: SEE_MACHINES, file: passesFile, now, log });
+    this.#checks = new LenderChecks({ holders: parts.holders, file: verdictsFile, now, log });
   }
 
   linkedWallets(): string[] {
     return [...new Set([...readLinks(this.#parts.dataDir).values()].map((l) => l.wallet))];
   }
 
-  async passes(wallet: string): Promise<boolean> {
-    const { access, holders } = this.#parts;
-    if (access.of("tools", "lend", "gated") === "free") return true;
-    try {
-      return (await holders.holding(wallet, WALLET_MAX_AGE_MS)).ok === true;
-    } catch {
-      return false;
-    }
+  #isFree(): boolean {
+    return this.#parts.access.of("tools", "lend", "gated") === "free";
   }
 
-  async passing(wallets = this.linkedWallets()): Promise<Set<string>> {
-    const found = await Promise.all(wallets.map(async (w) => ((await this.passes(w)) ? w : null)));
-    return new Set(found.filter((w): w is string => Boolean(w)));
+  async passing(): Promise<string[]> {
+    const wallets = this.linkedWallets();
+    if (this.#isFree()) return wallets;
+    await this.#checks.refresh(wallets);
+    return wallets.filter((wallet) => this.#checks.passes(wallet) === true);
+  }
+
+  status(): LenderStatus {
+    return this.#checks.status();
   }
 
   async push(nodeUrl: string): Promise<boolean> {
     const { now, log, key, chain, fetch } = this.#parts;
     let passing;
     try {
-      passing = [...(await this.passing())];
+      passing = await this.passing();
     } catch (e) {
       log(`lending: the links couldn't be read (${wordsOf(e)}): the gate says nothing`);
       return false;
@@ -93,9 +96,9 @@ export class Lending {
     return wordsToSign(newWords({ site, wallet, statement: linkStatement(machine), chain: chain(), now: now() }));
   }
 
-  async mine(wallet: string): Promise<Machine[]> {
+  mine(wallet: string): Machine[] {
     const { dataDir, first, chances, now, log } = this.#parts;
-    const passing = await this.passing([wallet]);
-    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passing, wallet });
+    const passes = this.#isFree() || this.#checks.passes(wallet);
+    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passes, wallet });
   }
 }

@@ -20,7 +20,8 @@ test("looking at a wallet's machines does not start that wallet's test day", asy
   const seenFile = path.join(dir, "wallets-seen.txt");
   const holders = new Holders({ site: "https://neuronnetwork.dev", balance: async () => 10n ** 9n, chain: "c", testDay: { ms: 86_400_000, minWhole: 1 }, seenFile });
   const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders, access: { of: () => "gated" }, chain: () => "c", key: Keypair.generate(), log: () => {} });
-  const rows = await l.mine(wallet);
+  await l.passing();
+  const rows = l.mine(wallet);
   assert.equal(rows.length, 1);
   assert.equal("testDay" in (await holders.holding(wallet, 0)), false);
   assert.equal(fs.existsSync(seenFile), false);

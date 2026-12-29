@@ -2067,7 +2067,7 @@ export interface paths {
                                 /** @description The machine's address */
                                 key: string;
                                 /** @enum {string} */
-                                status: "waiting for its card check" | "waiting for the gate" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
+                                status: "waiting for its card check" | "waiting for the gate" | "not checked yet" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
                                 written: number;
                                 wrong: number;
                             }[];

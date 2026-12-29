@@ -4200,6 +4200,7 @@
                             "enum": [
                               "waiting for its card check",
                               "waiting for the gate",
+                              "not checked yet",
                               "trial",
                               "working",
                               "paused by the gate",

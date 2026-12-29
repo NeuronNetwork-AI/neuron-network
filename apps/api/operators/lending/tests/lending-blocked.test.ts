@@ -8,7 +8,7 @@ const KEYS = ["11111111111111111111111111111112", "11111111111111111111111111111
 function rows(wrongs: number[]) {
   const links = new Map(KEYS.map((k) => [k, { wallet: WALLET, letIn: true }]));
   const standing = Object.fromEntries(KEYS.map((k, i) => [k, { written: 0, wrong: wrongs[i] ?? 0 }]));
-  return machineRows({ links, invited: KEYS, requests: [], standing, chances: 3, passing: new Set([WALLET]), wallet: WALLET });
+  return machineRows({ links, invited: KEYS, requests: [], standing, chances: 3, passes: true, wallet: WALLET });
 }
 
 test("once three machines of a wallet are out the wallet is blocked and its other machines say so", () => {

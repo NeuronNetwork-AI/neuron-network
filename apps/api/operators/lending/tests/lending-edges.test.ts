@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { served } from "../../tests/fixtures/served.ts";
 import { passOf } from "../../tests/fixtures/signed-in.ts";
 import { Lending } from "../lending.ts";
@@ -28,7 +29,7 @@ function lendingWith(t: TestContext, links: string) {
     site: "https://neuronnetwork.dev",
     dataDir,
     chances: 3,
-    holders: { holding: async () => ({ ok: true }) },
+    holders: lendersWho(() => true),
     access: { of: () => "gated" },
     chain: () => CHAIN,
     key: Keypair.generate(),

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { Keypair } from "@solana/web3.js";
+import { lendersWho } from "../../tests/fixtures/lenders.ts";
 import { Lending } from "../../index.ts";
 
 const EVERY_MS = 30_000;
@@ -20,7 +21,7 @@ async function telling(t: TestContext, urls: string[]) {
     told.push(url);
     return { ok: true, status: 200 };
   };
-  const holders = { holding: async () => ({ ok: false }) };
+  const holders = lendersWho(() => false);
   const access = { of: () => "gated" };
   t.mock.timers.enable({ apis: ["setInterval"] });
   const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, first: [], chances: 3, holders, access, chain: () => "genesis", key, log: (line: string) => said.push(line), fetch: answer });
