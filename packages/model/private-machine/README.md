@@ -26,7 +26,7 @@ The program has no network of its own. Whatever runs it writes one JSON order on
 
 - **The keys are made at the start and stay in memory.** Nobody hands it a key, and a restart makes new ones.
 - **The model's name is the SHA-256 of its file,** worked out from the bytes it loaded. A question for any other model is refused.
-- **The pace says nothing.** Pieces are equal and leave on the clock, whether or not there are new words. If the model has nothing new for 30 seconds the machine goes quiet, and the relay replaces it.
+- **The pace says nothing.** Pieces are equal and leave on the clock, whether or not there are new words. A long question can take minutes to read, and pieces leave during that too. If the model gets stuck, with no pass through its layers for 30 seconds, the machine goes quiet and the relay replaces it.
 - **A person can't write the model's own marks.** Text such as `<|im_start|>` in a message is read as plain letters, so a message can't pose as the system or the model.
 - **It signs only what it finished,** only for a pair it is in, only with a partner the question was locked for, and only within 60 seconds of its own clock. It remembers its last 256 finished answers.
 - **A stranger's question can't stop it.** The host passes the locked question on as text it doesn't read, and one that makes no sense is refused. A broken order from the host itself, or one over 2 MB, ends the program.

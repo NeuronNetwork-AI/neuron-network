@@ -62,7 +62,7 @@ pub fn answer_jobs(answering: &Answering, jobs: Receiver<Job>, events: &Sender<E
         let on_words = |words| {
             let _ = events.send(Event::Words { number, words });
         };
-        let result = answering.answer(&question, on_words, || goes_on.is_wanted());
+        let result = answering.answer(&question, on_words, || goes_on.into_next_pass());
         let _ = events.send(Event::Ended { number, result });
     }
 }
