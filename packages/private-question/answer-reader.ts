@@ -1,14 +1,15 @@
+import type { Closing } from "./answer-pieces.ts";
 import { readPiece, streamKeyOf } from "./answer-pieces.ts";
 import type { Bytes } from "./bytes.ts";
 import { openBytes } from "./cipher.ts";
+import { PrivateQuestionError } from "./errors.ts";
 
-export type Words = { readonly bytes: Bytes; readonly text: string };
+const NO_WORDS = new Uint8Array(0);
 
 export class AnswerReader {
   readonly #key: Bytes;
-  readonly #decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   #read = 0;
-  #complete = false;
+  #closing: Closing | null = null;
   #before: Promise<unknown> = Promise.resolve();
 
   private constructor(key: Bytes) {
@@ -19,20 +20,23 @@ export class AnswerReader {
     return new AnswerReader(await streamKeyOf(answerKey, nonce));
   }
 
-  get complete(): boolean {
-    return this.#complete;
+  get closing(): Closing | null {
+    return this.#closing;
   }
 
-  read(sealed: Bytes): Promise<Words> {
+  read(sealed: Bytes): Promise<Bytes> {
     const reading = this.#before.then(() => this.#readNext(sealed));
     this.#before = reading.catch(() => undefined);
     return reading;
   }
 
-  async #readNext(sealed: Bytes): Promise<Words> {
-    const { words, complete } = readPiece(await openBytes(this.#key, this.#read, sealed));
+  async #readNext(sealed: Bytes): Promise<Bytes> {
+    const piece = readPiece(await openBytes(this.#key, this.#read, sealed));
     this.#read += 1;
-    this.#complete = complete;
-    return { bytes: words, text: this.#decoder.decode(words, { stream: !complete }) };
+    const isFiller = "words" in piece && piece.words.length === 0;
+    if (this.#closing !== null && !isFiller) throw new PrivateQuestionError("damaged");
+    if ("words" in piece) return piece.words;
+    this.#closing = piece.closing;
+    return NO_WORDS;
   }
 }

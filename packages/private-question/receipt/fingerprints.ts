@@ -1,11 +1,11 @@
+import type { Closing, Ending } from "../answer-pieces.ts";
 import type { Bytes } from "../bytes.ts";
 import type { PrivateQuestion } from "../question.ts";
 import { salted } from "./hashes.ts";
 
-const ENDINGS = { stopped: 0, finished: 1, longest: 2 } as const;
+const ENDINGS: Record<Ending, number> = { stopped: 0, finished: 1, longest: 2 };
 
-export type Ending = keyof typeof ENDINGS;
-export type WholeAnswer = { readonly words: Bytes; readonly ending: Ending; readonly work: Bytes };
+export type WholeAnswer = Closing & { readonly words: Bytes };
 export type Asked = { readonly question: PrivateQuestion; readonly sent: Bytes };
 export type Fingerprints = { readonly question: Bytes; readonly request: Bytes; readonly answer: Bytes };
 

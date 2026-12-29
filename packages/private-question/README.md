@@ -1,15 +1,15 @@
 # private-question
 
-Locks a question on the asker's device so that only a chosen group of machines can read it, and locks their answers so that only that device can. **Nothing uses it yet.** Private questions are rolling out, and this is the lock they will use ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). It still needs the list of approved sealed machines (#106), pairs of machines that answer (#108), and somebody outside the team to review it.
+Locks a question on the asker's device so that only a chosen group of machines can read it, and locks their answers so that only that device can. **Nothing uses it yet.** Private questions are rolling out, and this is the lock they will use ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). It still needs the list of approved sealed machines (#106) and somebody outside the team to review it.
 
 ```ts
 const { locked, answerKeys } = await lockQuestion(question, approvedMachines); // on the device
 const { question, answerKey } = await openQuestion(locked, machineId, machineKeys); // in a machine
-const stream = await AnswerStream.open(answerKey); // write(bytes), finish(), and next() every 250 ms
-const [one, other] = await readPair(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
+const stream = await AnswerStream.open(answerKey); // write(bytes), finish({ ending, work }), and next() every 250 ms
+const answer = new AgreedAnswer(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
 ```
 
-The receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
+How two machines answer each question is in [pair/](pair/README.md), and the receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
 
 ## What each side can count on
 
@@ -17,11 +17,11 @@ The receipt that proves an answer afterwards is in [receipt/](receipt/README.md)
 - **Every machine of the group reads the same question.** The locked question carries a fingerprint of its key and its locked words together, and each machine's part of the lock is tied to that fingerprint. Without it, an asker could make two honest machines read different questions, and have one of them marked as wrong. A single bad machine of the group, which knows the question's key, could also lock other words for the rest.
 - **An answer is from the machine it names.** Each machine's answer key comes out of its own part of the lock, so no other machine of the group can write or read in its place.
 - **Sizes say little.** A question is sent as 16 KB, 64 KB, 256 KB or 1 MB, and a longer one is refused. Every piece of an answer is 272 bytes, and there are 40, 160, 640 or 2,560 of them, or a multiple of 2,560.
-- **Missing pieces are noticed.** Pieces open only in order, and `complete` stays false until the machine has said its answer is whole. Several may be handed to the reader at once: it takes them one after the other.
-- **The device sees the bytes a machine wrote,** and the text they make. Compare the bytes of two answers, because two that differ can look the same as text.
+- **Missing pieces are noticed.** Pieces open only in order, and `closing` stays empty until the machine has said its answer is whole. Several may be handed to the reader at once: it takes them one after the other.
+- **The device sees the exact bytes a machine wrote,** so two answers that only look the same are told apart.
 - **One bad key stops nobody.** A machine whose key can't be used is passed over. A list that names one machine or one key twice is refused, because it could supply both halves of a pair.
 
-What it leaves to the caller: which machines are approved and still in good standing, sending a piece every 250 ms whether or not there are new words, showing a word only once both machines have sent it, refusing a request id seen before, and storing `answerKeys` encrypted.
+What it leaves to the caller: which machines are approved and still in good standing, sending a piece every 250 ms whether or not there are new words, refusing a request id seen before, and storing `answerKeys` encrypted.
 
 ## The format
 
@@ -32,7 +32,7 @@ What it leaves to the caller: which machines are approved and still in good stan
 | `fingerprint` | HKDF-SHA256 of the question's key, with the SHA-256 of `body` as the salt and `neuron-private-question-v1 fingerprint` as `info` |
 | `body` | AES-256-GCM with a nonce of zeros, under HKDF-SHA256 of the question's key, no salt, `info` `neuron-private-question-v1 body`. Inside: a 4-byte big-endian length, the question as JSON, then zeros. Its text is well-formed Unicode: half an emoji becomes `U+FFFD` on the device, and a machine refuses one |
 
-A machine's answer key is HPKE's export for `neuron-private-answer-v1`, 32 bytes. For each answer the machine draws a new 32-byte nonce, and locks the pieces with AES-256-GCM under HKDF-SHA256 of the answer key, with that nonce as the salt and `neuron-private-answer-v1 stream` as `info`. The nonce of a piece is its number, from 0, as 12 big-endian bytes. A piece holds a byte that is 1 once the answer is whole, a byte for the length, and up to 254 bytes of words.
+A machine's answer key is HPKE's export for `neuron-private-answer-v1`, 32 bytes. For each answer the machine draws a new 32-byte nonce, and locks the pieces with AES-256-GCM under HKDF-SHA256 of the answer key, with that nonce as the salt and `neuron-private-answer-v1 stream` as `info`. The nonce of a piece is its number, from 0, as 12 big-endian bytes. A piece holds a byte for its kind, a byte for the length, and up to 254 bytes. Kind 0 is words. Kinds 1, 2 and 3 end the answer (stopped, finished, longest) and hold the 32-byte work fingerprint. Only empty pieces can follow.
 
 A new nonce for each answer matters: a machine asked twice would otherwise lock two different pieces under the same key and number, and both could then be read.
 

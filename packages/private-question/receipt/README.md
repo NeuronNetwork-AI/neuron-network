@@ -1,6 +1,6 @@
 # Receipts for private answers
 
-A receipt lets somebody who asked privately prove later what a model told them ([#109](https://github.com/NeuronNetwork-AI/neuron-network/issues/109)). Whoever they give it to can check it without seeing a word. **Nothing makes receipts yet.** This is the format and its checks, built with the [lock](../README.md) they belong to.
+A receipt lets somebody who asked privately prove later what a model told them ([#109](https://github.com/NeuronNetwork-AI/neuron-network/issues/109)). Whoever they give it to can check it without seeing a word. **Nothing makes receipts yet.** This is the format and its checks, built with the [lock](../README.md) and the [pair of machines](../pair/README.md) they belong to.
 
 ```ts
 const receipt = { ...(await fingerprintsOf(asked, answer)), model, machines: pairOf(one, other), at };

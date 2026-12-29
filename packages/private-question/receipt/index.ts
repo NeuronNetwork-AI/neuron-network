@@ -1,10 +1,10 @@
 export { BUNDLE_SIZE, isInBundle, makeBundle } from "./bundle.ts";
 export type { Bundle, Place } from "./bundle.ts";
-export { checkReceipt, checkShown } from "./check.ts";
-export type { BundleOnChain, KeptReceipt, RegistryEntry, Shown, ShownVerdict, Verdict } from "./check.ts";
+export { checkReceipt, checkShown, checkSigned } from "./check.ts";
+export type { BundleOnChain, KeptReceipt, RegistryEntry, Shown, SignedReceipt, ShownVerdict, Verdict } from "./check.ts";
 export { readReceipt, readShown, writeReceipt, writeShown } from "./file.ts";
 export { fingerprintsOf } from "./fingerprints.ts";
-export type { Asked, Ending, Fingerprints, WholeAnswer } from "./fingerprints.ts";
+export type { Asked, Fingerprints, WholeAnswer } from "./fingerprints.ts";
 export { leafOf, pairOf, statementOf } from "./receipt.ts";
 export type { Receipt, Statement } from "./receipt.ts";
 export { isSignedBy, signLeaf } from "./signature.ts";

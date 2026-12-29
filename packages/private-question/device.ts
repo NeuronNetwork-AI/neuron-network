@@ -41,13 +41,8 @@ export async function lockQuestion(question: PrivateQuestion, approved: readonly
   };
 }
 
-function readerFor(answerKeys: AnswerKeys, { machine, nonce }: AnswerStart): Promise<AnswerReader> {
+export function readerFor(answerKeys: AnswerKeys, { machine, nonce }: AnswerStart): Promise<AnswerReader> {
   const answerKey = answerKeys.get(machine);
   if (answerKey === undefined) throw new PrivateQuestionError("outside-the-group");
   return AnswerReader.open(answerKey, nonce);
-}
-
-export async function readPair(answerKeys: AnswerKeys, [first, second]: readonly [AnswerStart, AnswerStart]): Promise<[AnswerReader, AnswerReader]> {
-  if (first.machine === second.machine) throw new PrivateQuestionError("same-machine-twice");
-  return [await readerFor(answerKeys, first), await readerFor(answerKeys, second)];
 }

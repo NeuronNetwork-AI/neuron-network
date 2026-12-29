@@ -6,7 +6,9 @@ export type Refusal =
   | "not-for-this-machine"
   | "damaged"
   | "outside-the-group"
+  | "outside-the-pair"
   | "same-machine-twice"
+  | "wrong-time"
   | "bundle-full"
   | "not-a-receipt";
 
@@ -18,7 +20,9 @@ const MEANING: Record<Refusal, string> = {
   "not-for-this-machine": "This question isn't locked for this machine.",
   damaged: "These locked bytes were changed, cut short or put out of order.",
   "outside-the-group": "The answer came from a machine the question wasn't locked for.",
+  "outside-the-pair": "This machine isn't one of the two that answer this question.",
   "same-machine-twice": "Both answers came from the same machine.",
+  "wrong-time": "The time to sign is too far from this machine's own clock.",
   "bundle-full": "This bundle can't hold that many receipts.",
   "not-a-receipt": "This file isn't a receipt, or it was damaged.",
 };
