@@ -50,6 +50,15 @@ test("on the live site every command to run names the live site", async () => {
   expect(commands().filter((text) => !text.includes(" https://neuronnetwork.dev "))).toEqual([]);
 });
 
+test("each model shows the memory it needs, and nothing when its size isn't known", async () => {
+  await opened();
+
+  expect(model("SmolLM2").closest("label")?.textContent).toBe(
+    "SmolLM2366 MB download366 MB of free memory, or about 731 MB without a graphics card",
+  );
+  expect(model("Qwen3 4B").closest("label")?.textContent).toBe("Qwen3 4B");
+});
+
 test("unpicking a model leaves only the others in every write command", async () => {
   const reader = await opened();
 

@@ -1,4 +1,4 @@
-import { downloadSize } from "./hostingRules.ts";
+import { memoryNeed, sizeText } from "./hostingRules.ts";
 import type { ModelPick } from "./useModelPick.ts";
 
 export function ModelPicker({ models, picked, note, toggle }: ModelPick) {
@@ -17,7 +17,10 @@ export function ModelPicker({ models, picked, note, toggle }: ModelPick) {
             />
             <span className="pick__name">{name}</span>
             {bytes !== null && (
-              <span className="pick__size">{`${downloadSize(bytes)} download`}</span>
+              <>
+                <span className="pick__size">{`${sizeText(bytes)} download`}</span>
+                <span className="pick__memory">{memoryNeed(bytes)}</span>
+              </>
             )}
           </label>
         ))}

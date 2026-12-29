@@ -1,6 +1,6 @@
 import { expect, test } from "vite-plus/test";
 import { minimumText } from "./holderRule.ts";
-import { downloadSize, writeCommand } from "./hostingRules.ts";
+import { memoryNeed, sizeText, writeCommand } from "./hostingRules.ts";
 
 const KEEP =
   "$50 of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.";
@@ -31,6 +31,13 @@ test.for([
   [365_666_711, "366 MB"],
   [4_035_751_933, "4.0 GB"],
   [1000, "1 MB"],
-] as const)("a download of %i bytes reads as %s", ([bytes, expected]) => {
-  expect(downloadSize(bytes)).toBe(expected);
+] as const)("%i bytes reads as %s", ([bytes, expected]) => {
+  expect(sizeText(bytes)).toBe(expected);
+});
+
+test.for([
+  [365_666_711, "366 MB of free memory, or about 731 MB without a graphics card"],
+  [4_035_751_933, "4.0 GB of free memory, or about 8.1 GB without a graphics card"],
+] as const)("a model of %i bytes says how much memory it needs", ([bytes, expected]) => {
+  expect(memoryNeed(bytes)).toBe(expected);
 });
