@@ -1,7 +1,7 @@
 use {
     super::{choice, live_models, places, reach, ChainModel, WriteOptions},
     crate::{
-        follow::Source,
+        follow::{Source, STATE_FILE},
         memory::{self, Needs},
     },
     anyhow::Result,
@@ -50,6 +50,8 @@ pub async fn list_models(options: &WriteOptions) -> Result<Vec<ListedModel>> {
     let kept = choice::kept(&options.data_dir)?;
     let has_choice = kept.is_some();
     let chosen = kept.unwrap_or_default();
+    let is_shared = options.data_dir.join(STATE_FILE).exists();
+    let can_free = has_choice && !is_shared;
     let places = places(options)?;
     let mut listed = Vec::new();
     for model in live {
@@ -63,7 +65,7 @@ pub async fn list_models(options: &WriteOptions) -> Result<Vec<ListedModel>> {
         );
         let is_chosen = chosen.contains(&model.model);
         let file = options.data_dir.join(&model.path);
-        let is_unused = has_choice && !is_chosen && file.is_file();
+        let is_unused = can_free && !is_chosen && file.is_file();
         listed.push(ListedModel {
             model,
             needs,

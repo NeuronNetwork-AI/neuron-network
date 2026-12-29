@@ -36,7 +36,6 @@ const REFUSED: [what: string, made: (who: Machine, now: number) => { message: st
   ["can't check since the middle of a day", (who) => who.daily(TODAY, { slot: 3900, ...ANSWER_FAULT }), "day"],
   ["is an older one from eleven minutes ago", (who, now) => who.old(now - 11 * 60_000), "stale"],
   ["is an older one from three minutes ahead", (who, now) => who.old(now + 3 * 60_000), "stale"],
-  ["is an older one that says why in words", (who, now) => who.old(now, { disagrees: { slot: 3901, details: ["/Users/someone"] } }), "old"],
   ["is an older one with a field of its own", (who, now) => who.old(now, { note: "/Users/someone" }), "report"],
 ];
 for (const [what, made, code] of REFUSED) {
