@@ -1,6 +1,6 @@
 # private-question
 
-Locks a question on the asker's device so that only a chosen group of machines can read it, and locks their answers so that only that device can. **Nothing uses it yet.** Private questions are rolling out, and this is the lock they will use ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). It still needs the list of approved sealed machines (#106) and somebody outside the team to review it.
+Locks a question on the asker's device so that only a chosen group of machines can read it, and locks their answers so that only that device can. **Nothing uses it yet.** Private questions are rolling out, and this is the lock they will use ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). It still needs sealed machines that are proven on Solana (#112) and somebody outside the team to review it.
 
 ```ts
 const { locked, answerKeys } = await lockQuestion(question, approvedMachines); // on the device
@@ -9,7 +9,7 @@ const stream = await AnswerStream.open(answerKey); // write(bytes), finish({ end
 const answer = new AgreedAnswer(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
 ```
 
-How two machines answer each question is in [pair/](pair/README.md), and the receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
+How a device knows which machines are approved is in [registry/](registry/README.md), how two of them answer each question is in [pair/](pair/README.md), and the receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
 
 ## What each side can count on
 
@@ -21,7 +21,7 @@ How two machines answer each question is in [pair/](pair/README.md), and the rec
 - **The device sees the exact bytes a machine wrote,** so two answers that only look the same are told apart.
 - **One bad key stops nobody.** A machine whose key can't be used is passed over. A list that names one machine or one key twice is refused, because it could supply both halves of a pair.
 
-What it leaves to the caller: which machines are approved and still in good standing, sending a piece every 250 ms whether or not there are new words, refusing a request id seen before, and storing `answerKeys` encrypted.
+What it leaves to the caller: sending a piece every 250 ms whether or not there are new words, refusing a request id seen before, and storing `answerKeys` encrypted.
 
 ## The format
 

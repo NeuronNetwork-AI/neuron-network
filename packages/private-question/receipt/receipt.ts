@@ -1,4 +1,5 @@
 import type { Bytes } from "../bytes.ts";
+import { fromHex } from "../bytes.ts";
 import { PrivateQuestionError } from "../errors.ts";
 import type { Fingerprints } from "./fingerprints.ts";
 import { hashed } from "./hashes.ts";
@@ -9,8 +10,6 @@ export type Receipt = Fingerprints & {
   readonly at: number;
 };
 export type Statement = { readonly question: Bytes; readonly answer: Bytes; readonly rest: Bytes };
-
-const fromHex = (hex: string): Bytes => Uint8Array.from(hex.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
 
 function secondsAsBytes(at: number): Bytes {
   const bytes = new Uint8Array(8);

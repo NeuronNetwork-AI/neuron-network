@@ -9,6 +9,8 @@ export type Refusal =
   | "outside-the-pair"
   | "same-machine-twice"
   | "wrong-time"
+  | "too-few-services"
+  | "services-disagree"
   | "bundle-full"
   | "not-a-receipt";
 
@@ -23,6 +25,8 @@ const MEANING: Record<Refusal, string> = {
   "outside-the-pair": "This machine isn't one of the two that answer this question.",
   "same-machine-twice": "Both answers came from the same machine.",
   "wrong-time": "The time to sign is too far from this machine's own clock.",
+  "too-few-services": "The list of approved machines has to come from two different services, and fewer answered.",
+  "services-disagree": "The services that read Solana for you don't show the same approved machines. Nothing was sent.",
   "bundle-full": "This bundle can't hold that many receipts.",
   "not-a-receipt": "This file isn't a receipt, or it was damaged.",
 };
