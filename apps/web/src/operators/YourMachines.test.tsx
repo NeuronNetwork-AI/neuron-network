@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vite-plus/test";
 import { announceWallets, fakeWallet, WALLET_ADDRESS } from "../testing/fakeWallet.ts";
+import { fakeWords } from "../testing/fakeWords.ts";
 import { answer, renderPage } from "../testing/renderPage.tsx";
 import type { FakeAnswer } from "../testing/renderPage.tsx";
 import { serverRoutes } from "../testing/serverRoutes.ts";
@@ -19,7 +20,7 @@ const machine = (changes: object = {}) => ({
   ...changes,
 });
 const machines = (...rows: object[]) => answer(200, { machines: rows });
-const words = answer(200, { message: "the words", at: 1_800_000_000 });
+const words = answer(200, fakeWords("the words"));
 const section = () => within(screen.getByRole("region", { name: "Your machines" }));
 const wait = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 
@@ -132,14 +133,14 @@ test("markup in a machine's status is shown as text", async () => {
   expect(section().getByText(HOSTILE)).toBeTruthy();
 });
 
-test("a signed link shows the command with the wallet, the time and the signature", async () => {
+test("a signed link shows the command with the site, the signed words and the signature", async () => {
   const { asked } = await connected({ [MINE]: machines(), "/feed/operators/link": words });
 
   await link(`  ${MACHINE}  `);
 
   const query = `wallet=${WALLET_ADDRESS}&machine=${MACHINE}`;
   expect(asked.at(-1)).toBe(`http://127.0.0.1:4174/feed/operators/link?${query}`);
-  const command = `neuron-node link --to http://127.0.0.1:4174 --data-dir "<the folder you gave --data-dir>" --wallet ${WALLET_ADDRESS} --at 1800000000 --signature CQgH`;
+  const command = `neuron-node link --to https://neuronnetwork.dev --data-dir "<the folder you gave --data-dir>" --words dGhlIHdvcmRz --signature CQgH`;
   expect(section().getByText(command)).toBeTruthy();
 });
 
@@ -157,6 +158,12 @@ test.for([
     "That isn't a machine's address.",
   ],
   ["a refusal with no reason", answer(400, {}), false, "That machine can't be linked here."],
+  [
+    "a server that gives no words to sign",
+    answer(200, { sign: "the words" }),
+    false,
+    "The words to sign didn't load. Try again in a moment.",
+  ],
   [
     "words to sign that don't load",
     () => new Response("<html>"),

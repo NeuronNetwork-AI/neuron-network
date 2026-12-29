@@ -25,6 +25,7 @@ function lendingWith(t: TestContext, links: string) {
   const clock = { ms: 1_800_000_000_000 };
   const posted: GateWord[] = [];
   const lending = new Lending({
+    site: "https://neuronnetwork.dev",
     dataDir,
     chances: 3,
     holders: { holding: async () => ({ ok: true }) },

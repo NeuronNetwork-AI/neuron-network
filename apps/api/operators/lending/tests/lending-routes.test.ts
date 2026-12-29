@@ -19,7 +19,7 @@ function lending(links: object = {}, now = () => 1_800_000_000_000) {
   fs.writeFileSync(path.join(dir, INVITED_FILE), JSON.stringify({ keys: [], lastChangeAt: 0 }));
   fs.writeFileSync(path.join(dir, REQUESTS_FILE), JSON.stringify({}));
   fs.writeFileSync(path.join(dir, STANDING_FILE), JSON.stringify({}));
-  return new Lending({ dataDir: dir, first: [], chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), now, log: () => {} });
+  return new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), now, log: () => {} });
 }
 
 const ask = async (t: TestContext, l: Lending | null, route: string, params: Record<string, string>, allowed: Allowed = () => true) => (await served(t, { lending: l, allowed })).ask("GET", `${route}?${new URLSearchParams(params)}`);
@@ -31,11 +31,11 @@ test("the words a wallet is given to sign are for that wallet and that machine, 
   const l = lending();
   const given = await ask(t, l, "/feed/operators/link", { wallet: wallet.publicKey.toBase58(), machine: machine.publicKey.toBase58() });
   assert.equal(given.status, 200);
-  assert.match(given.body.message, new RegExp(`Wallet: ${wallet.publicKey.toBase58()}\\nMachine: ${machine.publicKey.toBase58()}\\nChain: ${CHAIN}\\n`));
-  assert.ok(holds(sign(wallet, given.body.message), given.body.message, wallet));
-  assert.ok(!holds(sign(thief, given.body.message), given.body.message, wallet), "another wallet's signature is not the wallet's");
+  assert.match(given.body.sign, new RegExp(`\\n${wallet.publicKey.toBase58()}\\n\\nLink machine ${machine.publicKey.toBase58()} to my wallet\\.`));
+  assert.ok(holds(sign(wallet, given.body.sign), given.body.sign, wallet));
+  assert.ok(!holds(sign(thief, given.body.sign), given.body.sign, wallet), "another wallet's signature is not the wallet's");
   const forOther = await ask(t, l, "/feed/operators/link", { wallet: wallet.publicKey.toBase58(), machine: other.publicKey.toBase58() });
-  assert.ok(!holds(sign(wallet, given.body.message), forOther.body.message, wallet), "a signature for one machine is no signature for another");
+  assert.ok(!holds(sign(wallet, given.body.sign), forOther.body.sign, wallet), "a signature for one machine is no signature for another");
 });
 
 test("a link asked for later is made at a later time, so an older one can't stand in for it", async (t) => {
@@ -45,8 +45,8 @@ test("a link asked for later is made at a later time, so an older one can't stan
   const first = await ask(t, l, "/feed/operators/link", params);
   at += 5000;
   const second = await ask(t, l, "/feed/operators/link", params);
-  assert.equal(second.body.at - first.body.at, 5);
-  assert.notEqual(second.body.message, first.body.message);
+  assert.deepEqual([first.body.signIn.issuedAt, second.body.signIn.issuedAt], ["2027-01-15T08:00:00.000Z", "2027-01-15T08:00:05.000Z"]);
+  assert.notEqual(second.body.sign, first.body.sign);
 });
 
 test("an address that isn't one is turned away with the reason", async (t) => {

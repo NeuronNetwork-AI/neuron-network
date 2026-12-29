@@ -8,7 +8,7 @@ const MACHINE = "AbcdEFGHijklMNOPqrstUVWXyz";
 const machine = (over = {}) => ({ key: MACHINE, status: "trial", written: 12, wrong: 1, ...over });
 const wallet = (address, sign = async () => new Uint8Array([9, 8, 7])) => ({ address, sign });
 const machines = (...rows) => () => reply(200, { machines: rows });
-const prepared = () => reply(200, { message: "the words", at: 1_800_000_000 });
+const prepared = () => reply(200, { sign: "the words", signIn: { uri: "https://neuronnetwork.dev" } });
 
 async function opened({ connected = wallet("WalletA"), mine = machines(), link = prepared, walletScriptLate = false } = {}) {
   const now = { connected };
@@ -111,13 +111,13 @@ test("markup in a machine's address and status is shown as text", async () => {
   assert.deepEqual([rows(page)[0].slice(0, 2), page.$$("[data-mine-rows] img").length], [["<img…1)\">", HOSTILE], 0]);
 });
 
-test("a signed link shows the command with the wallet, the time and the signature", async () => {
+test("a signed link shows the command with the site, the signed words and the signature", async () => {
   const page = await opened();
 
   await page.linkMachine(`  ${MACHINE}  `);
 
   assert.equal(page.requests.at(-1).url, `/feed/operators/link?wallet=WalletA&machine=${MACHINE}`);
-  assert.equal(page.$("[data-link-cmd-text]").textContent, 'neuron-node link --to https://neuronnetwork.dev --data-dir "<the folder you gave --data-dir>" --wallet WalletA --at 1800000000 --signature CQgH');
+  assert.equal(page.$("[data-link-cmd-text]").textContent, 'neuron-node link --to https://neuronnetwork.dev --data-dir "<the folder you gave --data-dir>" --words dGhlIHdvcmRz --signature CQgH');
   assert.equal(page.$("[data-link-cmd]").hidden, false);
 });
 

@@ -33,7 +33,7 @@ type Lent = Partial<LendingParts> & { ok?: boolean | undefined };
 type LendingServer = Given & { files?: Record<string, unknown>; ok?: boolean };
 
 function lendingOn(dataDir: string, { ok = true, ...given }: Lent = {}): Lending {
-  return new Lending({ dataDir, first: [], chances: 3, holders: { holding: async () => ({ ok }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), ...given });
+  return new Lending({ site: "https://neuronnetwork.dev", dataDir, first: [], chances: 3, holders: { holding: async () => ({ ok }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate(), ...given });
 }
 
 async function lendingServer(t: TestContext, { files = KEPT_BY_THE_NODE, ok, ...parts }: LendingServer = {}) {
@@ -132,14 +132,15 @@ test("the first of two keys is the one asked about", async (t) => {
   assert.deepEqual(body, { state: "invited" });
 });
 
-test("a wallet is given the words to sign, with the time they were made", async (t) => {
+test("a wallet is given the words to sign, as text and as fields", async (t) => {
   const { ask } = await lendingServer(t);
 
   const { status, body } = await ask("GET", `/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`);
 
-  assert.deepEqual([status, Object.keys(body)], [200, ["message", "at"]]);
-  assert.ok(Math.abs(body.at - Date.now() / 1000) < 60);
-  assert.equal(body.message, `Neuron Network: link a machine to my wallet\n\nWallet: ${WALLET}\nMachine: ${LINKED}\nChain: ${CHAIN}\nTime: ${body.at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine.`);
+  assert.deepEqual([status, Object.keys(body)], [200, ["sign", "signIn"]]);
+  assert.ok(Math.abs(Date.parse(body.signIn.issuedAt) - Date.now()) < 60_000);
+  assert.deepEqual([body.signIn.address, body.signIn.resources], [WALLET, [`urn:neuron:chain:${CHAIN}`]]);
+  assert.ok(body.sign.includes(`\n\nLink machine ${LINKED} to my wallet. `));
 });
 
 for (const [what, query, message] of [

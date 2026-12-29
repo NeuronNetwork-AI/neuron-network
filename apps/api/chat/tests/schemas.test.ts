@@ -100,7 +100,7 @@ test("contract and answers agree before any model is open, and for every rule th
     [{ minUsd: 50, price }, { minUsd: 50, minFrom: null }],
     [{ minUsd: 50, price, minFrom }, { minUsd: 50, minFrom: "2026-12-24T00:00:00.000Z" }],
   ] as const) {
-    const passes = new Holders({ chain: "a chain", balance: async () => 0n, ...options });
+    const passes = new Holders({ site: "https://neuronnetwork.dev", chain: "a chain", balance: async () => 0n, ...options });
     const { state } = await pageOf(t, new ChatRooms([{ id: "kept", name: "Kept", line: "", holders: true, chats: terminal().chats }], { live: () => new Set(["kept"]), passes }));
     assert.deepEqual((await state()).models, [{ id: "kept", name: "Kept", line: "", holders: true, ...rule }]);
   }
@@ -137,6 +137,7 @@ test("contract and answers agree in each refusal of the wallet gate", async (t) 
   const solana = { amount: 5_000_000n, isDown: false };
   const clock = { t: Date.parse("2026-12-22T12:00:00.000Z") };
   const passes = new Holders({
+    site: "https://neuronnetwork.dev",
     chain: "2EKBd5zBYwfEQmZjZx1cQcWc5DqV7mLk4o6uDKQmFm6B",
     now: () => clock.t,
     limits: { lookupsPerMin: 1 },
@@ -150,7 +151,7 @@ test("contract and answers agree in each refusal of the wallet gate", async (t) 
       throw new Error("no price");
     },
   });
-  const message = passes.prepare({ wallet: wallet.publicKey.toBase58() });
+  const message = passes.prepare({ wallet: wallet.publicKey.toBase58() }).sign;
   const signature = Buffer.from(ed25519.sign(Buffer.from(message), wallet.secretKey.slice(0, 32))).toString("base64");
   const { pass } = await passes.signIn({ message, signature });
   const { post } = await pageOf(t, new ChatRooms([{ id: "kept", name: "Kept", line: "A line.", holders: true, chats: terminal().chats }], { live: () => new Set(["kept"]), passes }));

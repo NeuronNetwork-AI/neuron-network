@@ -12,6 +12,7 @@ pub mod genesis;
 pub mod invite;
 pub mod lane;
 pub mod link;
+pub mod link_words;
 pub mod memory;
 pub mod models;
 pub mod node;
@@ -25,6 +26,7 @@ pub mod store;
 pub mod sync;
 pub mod upload;
 pub mod util;
+pub mod wallet_words;
 pub mod write;
 
 pub use {

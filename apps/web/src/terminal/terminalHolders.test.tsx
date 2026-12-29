@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vite-plus/test";
 import { announceWallets, fakeWallet, WALLET_ADDRESS } from "../testing/fakeWallet.ts";
+import { fakeWords } from "../testing/fakeWords.ts";
 import { answer } from "../testing/renderPage.tsx";
 import { FREE, HELD } from "./testing/fakeTerminal.ts";
 import { click, find, openTerminal, say, texts } from "./testing/openTerminal.tsx";
@@ -78,7 +79,7 @@ const PASS = { pass: "secret-1", wallet: WALLET_ADDRESS, until: 4_102_444_800_00
 
 async function signInWith(sign: string) {
   const signed: number[][] = [];
-  const holder = [answer(200, { sign }), answer(200, PASS)];
+  const holder = [answer(200, fakeWords(sign)), answer(200, PASS)];
   const terminal = await openTerminal({ models: [HELD], holder });
   announceWallets(
     fakeWallet({

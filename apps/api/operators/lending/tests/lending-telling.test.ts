@@ -23,7 +23,7 @@ async function telling(t: TestContext, urls: string[]) {
   const holders = { holding: async () => ({ ok: false }) };
   const access = { of: () => "gated" };
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const lending = new Lending({ dataDir, first: [], chances: 3, holders, access, chain: () => "genesis", key, log: (line: string) => said.push(line), fetch: answer });
+  const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, first: [], chances: 3, holders, access, chain: () => "genesis", key, log: (line: string) => said.push(line), fetch: answer });
   lending.keepTelling({ nodeUrl: () => urls[Math.min(told.length, urls.length - 1)] ?? "", everyMs: EVERY_MS });
   for (let i = 0; i < 20; i++) await settled();
   return { key, told, said };

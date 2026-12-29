@@ -348,10 +348,12 @@ struct LinkArgs {
     key: Option<PathBuf>,
     #[arg(long)]
     data_dir: Option<PathBuf>,
-    #[arg(long)]
-    wallet: String,
-    #[arg(long)]
-    at: i64,
+    #[arg(
+        long,
+        value_name = "BASE64",
+        help = "The words the wallet signed, as the Operators page gives them"
+    )]
+    words: String,
     #[arg(long)]
     signature: String,
 }
@@ -721,6 +723,13 @@ fn invite(args: InviteArgs) -> Result<()> {
     Ok(())
 }
 
+fn signed_words(base64: &str) -> Result<String> {
+    let bytes = neuron_node::util::unb64(base64)
+        .context("--words isn't what the Operators page gives: copy the whole command")?;
+    String::from_utf8(bytes)
+        .context("--words isn't what the Operators page gives: copy the whole command")
+}
+
 fn link(args: LinkArgs) -> Result<()> {
     let path = match (args.key, args.data_dir) {
         (Some(key), _) => key,
@@ -732,8 +741,7 @@ fn link(args: LinkArgs) -> Result<()> {
         .ok()
         .filter(|t| !t.is_empty());
     let link = neuron_node::outside::Link {
-        wallet: args.wallet,
-        at: args.at,
+        words: signed_words(&args.words)?,
         signature: args.signature,
     };
     let runtime = tokio::runtime::Builder::new_current_thread()

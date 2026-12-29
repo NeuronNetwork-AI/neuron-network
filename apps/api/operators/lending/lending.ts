@@ -1,4 +1,5 @@
 import type { Keypair } from "@solana/web3.js";
+import { newWords, type WordsToSign, wordsToSign } from "../../signatures/index.ts";
 import { isAddress } from "./address.ts";
 import { signedGate } from "./gate.ts";
 import { machineRows } from "./machines.ts";
@@ -7,11 +8,7 @@ import { readInvited, readLinks, readRequests, readStanding, wordsOf } from "./n
 
 const WALLET_MAX_AGE_MS = 60_000;
 
-export type LinkToSign = { message: string; at: number };
-
-export function linkMessage({ wallet, machine, chain, at }: { wallet: string; machine: string; chain: string; at: number }): string {
-  return `Neuron Network: link a machine to my wallet\n\nWallet: ${wallet}\nMachine: ${machine}\nChain: ${chain}\nTime: ${at}\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine.`;
-}
+export const linkStatement = (machine: string): string => `Link machine ${machine} to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.`;
 
 export type LendingParts = {
   dataDir: string;
@@ -19,6 +16,7 @@ export type LendingParts = {
   chances: number;
   holders: { holding: (wallet: string, maxAgeMs: number) => Promise<{ ok: boolean }> };
   access: { of: (kind: "tools", id: string, fallback: "gated") => string };
+  site: string;
   chain: () => string;
   key: Keypair;
   fetch?: (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ ok: boolean; status: number }>;
@@ -83,11 +81,11 @@ export class Lending {
     log(`lending: ${key.publicKey.toBase58()} tells the node every ${everyMs / 1000} seconds which linked wallets pass the gate`);
   }
 
-  prepareLink({ wallet, machine }: { wallet: string; machine: string }): LinkToSign {
+  prepareLink({ wallet, machine }: { wallet: string; machine: string }): WordsToSign {
     if (!isAddress(wallet)) throw new Error("That isn't a Solana wallet address.");
     if (!isAddress(machine)) throw new Error("That isn't a machine's address.");
-    const at = Math.floor(this.#parts.now() / 1000);
-    return { message: linkMessage({ wallet, machine, chain: this.#parts.chain(), at }), at };
+    const { site, chain, now } = this.#parts;
+    return wordsToSign(newWords({ site, wallet, statement: linkStatement(machine), chain: chain(), now: now() }));
   }
 
   async mine(wallet: string): Promise<Machine[]> {

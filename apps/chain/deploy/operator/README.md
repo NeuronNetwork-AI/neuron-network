@@ -48,7 +48,7 @@ The first start prints the machine's address and asks the node to let it in. The
 - **You link it to your wallet** on the Operators page: connect the wallet, enter the machine's address and sign. The page then shows a command. Run it on the machine within five minutes, with the machine's own data dir, so that the machine's key signs too:
 
   ```bash
-  neuron-node link --to https://neuronnetwork.dev --data-dir ~/neuron-operator --wallet WALLET --at TIME --signature SIGNATURE
+  neuron-node link --to https://neuronnetwork.dev --data-dir ~/neuron-operator --words WORDS --signature SIGNATURE
   ```
 
   Once the wallet passes the site's gate, the machine is let in.

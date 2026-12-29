@@ -29,6 +29,7 @@ fn config(keys: &[Pubkey]) -> OutsideConfig {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     }
 }

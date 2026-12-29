@@ -1,6 +1,13 @@
 import type { ConnectedWallet, ConnectMode, SendOptions, WalletChoice } from "./wallet.ts";
+import type { SignInFields } from "./wordsToSign.ts";
 
 type Account = { readonly address: string };
+
+type SignedIn = {
+  readonly account: Account;
+  readonly signedMessage: Uint8Array;
+  readonly signature: Uint8Array;
+};
 
 type StandardFeatures = {
   readonly "standard:connect": {
@@ -11,6 +18,9 @@ type StandardFeatures = {
       readonly account: Account;
       readonly message: Uint8Array;
     }): Promise<{ readonly signedMessage?: Uint8Array; readonly signature: Uint8Array }[]>;
+  };
+  readonly "solana:signIn"?: {
+    signIn(fields: SignInFields): Promise<SignedIn[]>;
   };
   readonly "solana:signAndSendTransaction"?: {
     signAndSendTransaction(request: {
@@ -49,6 +59,21 @@ function signerFor(wallet: StandardWallet, account: Account): ConnectedWallet["s
   };
 }
 
+function wordsSignerFor(wallet: StandardWallet, account: Account): ConnectedWallet["signWords"] {
+  const sign = signerFor(wallet, account);
+  const feature = wallet.features["solana:signIn"];
+  return async ({ text, signIn }) => {
+    const message = new TextEncoder().encode(text);
+    if (!feature) return sign(message);
+    const [signed] = await feature.signIn(signIn);
+    const isSameAccount = signed?.account.address === account.address;
+    if (signed && isSameAccount && haveSameBytes(signed.signedMessage, message)) {
+      return signed.signature;
+    }
+    return sign(message);
+  };
+}
+
 function senderFor(wallet: StandardWallet, account: Account): ConnectedWallet["send"] {
   const feature = wallet.features["solana:signAndSendTransaction"];
   if (!feature) return null;
@@ -73,6 +98,7 @@ async function connectTo(wallet: StandardWallet, mode: ConnectMode): Promise<Con
     name: wallet.name,
     address: account.address,
     sign: signerFor(wallet, account),
+    signWords: wordsSignerFor(wallet, account),
     send: senderFor(wallet, account),
   };
 }

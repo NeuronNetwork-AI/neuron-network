@@ -3904,19 +3904,76 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "message": {
-                      "type": "string"
+                    "sign": {
+                      "type": "string",
+                      "description": "The text, for a wallet that signs messages"
                     },
-                    "at": {
-                      "type": "number",
-                      "description": "The time in the message, in seconds"
+                    "signIn": {
+                      "type": "object",
+                      "properties": {
+                        "domain": {
+                          "type": "string",
+                          "description": "The site that asks"
+                        },
+                        "address": {
+                          "type": "string",
+                          "description": "The wallet that signs"
+                        },
+                        "statement": {
+                          "type": "string",
+                          "description": "What signing does, in words"
+                        },
+                        "uri": {
+                          "type": "string",
+                          "description": "The site's address"
+                        },
+                        "version": {
+                          "type": "string",
+                          "enum": [
+                            "1"
+                          ]
+                        },
+                        "nonce": {
+                          "type": "string",
+                          "description": "Made for this message, and good for one use"
+                        },
+                        "issuedAt": {
+                          "type": "string",
+                          "description": "A time, such as 2026-12-29T14:05:09.120Z"
+                        },
+                        "expirationTime": {
+                          "type": "string",
+                          "description": "A time, such as 2026-12-29T14:05:09.120Z"
+                        },
+                        "resources": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "The chain the words are for, by its first block's hash"
+                        }
+                      },
+                      "required": [
+                        "domain",
+                        "address",
+                        "statement",
+                        "uri",
+                        "version",
+                        "nonce",
+                        "issuedAt",
+                        "expirationTime",
+                        "resources"
+                      ],
+                      "additionalProperties": false,
+                      "title": "The same words as Sign In With Solana fields"
                     }
                   },
                   "required": [
-                    "message",
-                    "at"
+                    "sign",
+                    "signIn"
                   ],
-                  "additionalProperties": false
+                  "additionalProperties": false,
+                  "title": "The words to sign"
                 }
               }
             }
@@ -9219,14 +9276,75 @@
                       "type": "object",
                       "properties": {
                         "sign": {
-                          "type": "string"
+                          "type": "string",
+                          "description": "The text, for a wallet that signs messages"
+                        },
+                        "signIn": {
+                          "type": "object",
+                          "properties": {
+                            "domain": {
+                              "type": "string",
+                              "description": "The site that asks"
+                            },
+                            "address": {
+                              "type": "string",
+                              "description": "The wallet that signs"
+                            },
+                            "statement": {
+                              "type": "string",
+                              "description": "What signing does, in words"
+                            },
+                            "uri": {
+                              "type": "string",
+                              "description": "The site's address"
+                            },
+                            "version": {
+                              "type": "string",
+                              "enum": [
+                                "1"
+                              ]
+                            },
+                            "nonce": {
+                              "type": "string",
+                              "description": "Made for this message, and good for one use"
+                            },
+                            "issuedAt": {
+                              "type": "string",
+                              "description": "A time, such as 2026-12-29T14:05:09.120Z"
+                            },
+                            "expirationTime": {
+                              "type": "string",
+                              "description": "A time, such as 2026-12-29T14:05:09.120Z"
+                            },
+                            "resources": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "The chain the words are for, by its first block's hash"
+                            }
+                          },
+                          "required": [
+                            "domain",
+                            "address",
+                            "statement",
+                            "uri",
+                            "version",
+                            "nonce",
+                            "issuedAt",
+                            "expirationTime",
+                            "resources"
+                          ],
+                          "additionalProperties": false,
+                          "title": "The same words as Sign In With Solana fields"
                         }
                       },
                       "required": [
-                        "sign"
+                        "sign",
+                        "signIn"
                       ],
                       "additionalProperties": false,
-                      "title": "The message to sign"
+                      "title": "The words to sign"
                     },
                     {
                       "type": "object",
@@ -9299,6 +9417,8 @@
                         "body",
                         "wallet",
                         "message",
+                        "site",
+                        "action",
                         "chain",
                         "stale",
                         "signature",

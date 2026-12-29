@@ -38,7 +38,7 @@ export function walletGateRoutes({ allowed, holders }: WalletGateParts): Feature
       onRequest: async ({ raw }, reply) => (allowed(clientOf(raw), CALLS_PER_SIGN_IN) ? undefined : reply.code(429).send(TOO_MANY)),
       errorHandler: (error, _request, reply) => refuse(error, reply),
     }, async ({ body, raw }) => {
-      if (body["signature"] === undefined) return { sign: holders.prepare(body) };
+      if (body["signature"] === undefined) return holders.prepare(body);
       return holders.signIn(body, clientOf(raw)).catch(holdsTooLittle);
     });
   };

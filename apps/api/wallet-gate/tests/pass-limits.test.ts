@@ -8,7 +8,7 @@ import type { Limits } from "../limits.ts";
 function gate(limits: Partial<Limits> = {}) {
   const clock = { t: START };
   const world = { lookups: 0 };
-  const holders = new Holders({ chain: CHAIN, now: () => clock.t, limits, balance: async () => ((world.lookups += 1), 5n) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => clock.t, limits, balance: async () => ((world.lookups += 1), 5n) });
   return { clock, world, holders };
 }
 
@@ -83,7 +83,7 @@ test("a balance is read again once it is exactly ten minutes old for a pass, and
 
 test("what the health check and the page are told has these names", () => {
   const { holders } = gate();
-  const minimum = new Holders({ chain: CHAIN, now: () => START, balance: async () => 5n, minUsd: 50, minFrom: START + 1, price: async () => ({ usd: 1, decimals: 2 }) });
+  const minimum = new Holders({ site: "https://neuronnetwork.dev", chain: CHAIN, now: () => START, balance: async () => 5n, minUsd: 50, minFrom: START + 1, price: async () => ({ usd: 1, decimals: 2 }) });
 
   assert.deepEqual(holders.info(), { mint: "9qaj3NxuBaxCAvFg6PeJyhVwBdyn35fTx6z4bmSApump", passes: 0, watching: false, unknown: false, asked: 0, failed: 0, minUsd: null, usdPrice: null });
   assert.deepEqual([minimum.info().minUsd, minimum.rule()], [null, { minUsd: 50, minFrom: new Date(START + 1).toISOString() }]);

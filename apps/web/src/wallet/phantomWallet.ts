@@ -17,10 +17,13 @@ declare global {
 async function connectTo(phantom: PhantomProvider, mode: ConnectMode): Promise<ConnectedWallet> {
   const options = mode === "silent" ? ({ onlyIfTrusted: true } as const) : undefined;
   const { publicKey } = await phantom.connect(options);
+  const sign: ConnectedWallet["sign"] = async (message) =>
+    (await phantom.signMessage(message, "utf8")).signature;
   return {
     name: "Phantom",
     address: publicKey.toString(),
-    sign: async (message) => (await phantom.signMessage(message, "utf8")).signature,
+    sign,
+    signWords: ({ text }) => sign(new TextEncoder().encode(text)),
     send: null,
   };
 }

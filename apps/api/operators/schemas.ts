@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { refusal, ServerFailed } from "../contract/index.ts";
+import { WordsToSign } from "../signatures/index.ts";
 import { STATUSES } from "./lending/machines.ts";
 
 const Key = z.string().meta({ description: "The machine's address" });
@@ -89,8 +90,6 @@ export const OperatorsList = z.strictObject({
 
 export const Status = z.strictObject({ state: z.enum(["invited", "waiting", "unknown"]) });
 
-export const LinkToSign = z.strictObject({ message: z.string(), at: z.number().meta({ description: "The time in the message, in seconds" }) });
-
 export const WalletMachines = z.strictObject({
   machines: z.array(z.strictObject({ key: Key, status: z.enum(STATUSES), written: z.number(), wrong: z.number() })),
 });
@@ -107,7 +106,7 @@ export const ReportAnswers = {
 
 export const ListAnswers = { 200: OperatorsList, 404: refusal(["closed"]), 429: refusal(["rate"]), 500: ServerFailed };
 export const StatusAnswers = { 200: Status, 400: refusal(["key"]), 404: refusal(["lane"]), 429: refusal(["rate"]), 500: ServerFailed };
-export const LinkAnswers = { 200: LinkToSign, 400: refusal(["address"]), 404: refusal(["lend"]), 429: refusal(["rate"]), 500: ServerFailed };
+export const LinkAnswers = { 200: WordsToSign, 400: refusal(["address"]), 404: refusal(["lend"]), 429: refusal(["rate"]), 500: ServerFailed };
 export const MineAnswers = { 200: WalletMachines, 400: refusal(["wallet"]), 404: refusal(["lend"]), 429: refusal(["rate"]), 500: refusal(["read", "server"]) };
 
 const passedOn = (type: string) => ({ description: "What the chain's node answered, passed on. It can also answer with statuses and errors of its own", content: { [type]: { schema: z.unknown() } } });

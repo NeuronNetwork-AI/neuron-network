@@ -156,7 +156,7 @@ test("a page that asks first whether it may post is told so, open or closed, at 
   }
 });
 
-const gate = (): Holders => new Holders({ chain: () => CHAIN, balance: async () => 5n });
+const gate = (): Holders => new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, balance: async () => 5n });
 test("a page may read a sign-in's answer and its refusal, and another site's page may not", LIMIT, async (t) => {
   const url = await serving(t, { walletGate: { holders: gate() } });
   const asked = JSON.stringify({ wallet: Keypair.generate().publicKey.toBase58() });

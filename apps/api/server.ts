@@ -108,7 +108,7 @@ function lendingOf({ settings, chain }: Pick<Running, "settings" | "chain">, { a
   if (!settings.lending) return null;
   if (!holders) throw new Error("The gate key (LANE_GATE_KEY_FILE or LANE_GATE_KEY) needs the wallet gate: set GATE_PROVIDERS, or HOLDERS_RPC_URL, and a model or tool kept for holders");
   const { key, everyMs, first } = settings.lending;
-  const lending = new Lending({ dataDir: dataDirOf(settings.chain), first, chances: LANE_CHANCES, holders, access, chain: () => chain.genesis, key, log: say });
+  const lending = new Lending({ dataDir: dataDirOf(settings.chain), first, chances: LANE_CHANCES, holders, access, site: settings.site, chain: () => chain.genesis, key, log: say });
   lending.keepTelling({ nodeUrl: () => chain.url, everyMs });
   return lending;
 }
@@ -138,6 +138,7 @@ async function readersOf({ settings, chain, model }: Pick<Running, "settings" | 
     accessFile: files.gateAccess,
     priceHost: hostOf(settings.gate.priceUrl),
     stateDir: files.state ? path.dirname(files.state) : null,
+    site: settings.site,
     chain: () => chain.genesis,
     models: list,
     log: say,

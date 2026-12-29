@@ -222,7 +222,7 @@ These work without being set. A feature's own settings are in its part below.
 | `TERMINAL_STORY`, `TERMINAL_ASKS`, `TERMINAL_PICKS`, `TERMINAL_PROFILES`, `TERMINAL_OPERATORS`, `TERMINAL_PAGES`, `TERMINAL_READER_SESSIONS` | The place of one file, when it is somewhere other than beside `TERMINAL_STATE` |
 | `TURN_PAUSE_MS` | The pause between turns. The image's start command says 2,500, and an option wins over a setting |
 | `SEASON_TURNS` | On a chain without `--keep-chain`, makes a new one after this many turns |
-| `SITE_URL` | The site that shared links lead to |
+| `SITE_URL` | The site that shared links lead to, and the only one whose words a wallet can sign in or link a machine with. It has to be the address readers see |
 | `FEED_HOST`, `FEED_ORIGINS` | The address the server listens on, and the other sites whose pages may call it |
 | `NEURON_FONTS` | The folder with the typeface for shared pictures |
 | `STORY_DEBUG` | Says more in the log. Any value turns it on, `0` too |

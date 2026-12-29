@@ -154,6 +154,7 @@ A request has 30 seconds, and half a second more for each word it may read or wr
 keys = ["…", "…"]    # the first machines that may take work. Read until the node has a list of its own
 invite_key = "…"     # the key that changes that list while the node runs (neuron-node invite). It never takes work
 gate_key = "…"       # the key that says which wallets may lend a machine. It never takes work
+site = "https://…"   # the site whose words link a machine to a wallet. Without it, no machine can be linked
 open = false         # true: any key may take work, and the list is ignored
 chances = 3          # wrong answers before a key gets no more work
 write_here = true    # false: this node's cards read answers again and write none

@@ -13,7 +13,8 @@ import { createApi, documentOf } from "../../contract/index.ts";
 import { Lending, openReports, operatorsRoutes } from "../index.ts";
 import type { OperatorsParts } from "../index.ts";
 import { REFUSALS } from "../reports/refusals.ts";
-import { LinkToSign, OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
+import { OperatorsList, ReportAnswers, ReportPosted, Status, TakenReport, WalletMachines } from "../schemas.ts";
+import { WordsToSign } from "../../signatures/index.ts";
 
 const CHAIN = "2EKBd5zB4VccjiUxMUYw3DAKLzADKifPR1kRiLWmFm6B";
 const WRITTEN_BEFORE = path.join(import.meta.dirname, "fixtures/written-by-the-first-version.jsonl");
@@ -48,7 +49,7 @@ async function everythingOpen(t: TestContext): Promise<OperatorsParts> {
   });
   const nodeUrl = () => node;
   const reports = openReports({ log: { bytes: 0, add: () => true, info: () => ({ bytes: 0, head: null }) }, logged: (add) => eachEntry(WRITTEN_BEFORE, add), file: WRITTEN_BEFORE, maxBytes: 1, oddAfter: 3, chain: CHAIN, nodeUrl });
-  const lending = new Lending({ dataDir, chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
+  const lending = new Lending({ site: "https://neuronnetwork.dev", dataDir, chances: 3, holders: { holding: async () => ({ ok: true }) }, access: { of: () => "gated" }, chain: () => CHAIN, key: Keypair.generate() });
   return { allowed: () => true, nodeUrl, lane: true, lists: { dataDir, first: [], chances: 3 }, startedAt: Date.now(), lastAsked: null, reports, lending };
 }
 
@@ -88,7 +89,7 @@ test("contract and answers agree on where a machine stands, a link and a wallet'
   const ask = await asking(t);
 
   assert.equal(Status.parse(await ask(`/feed/operators/status?key=${ASKED}`)).state, "waiting");
-  assert.match(LinkToSign.parse(await ask(`/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`)).message, new RegExp(LINKED));
+  assert.match(WordsToSign.parse(await ask(`/feed/operators/link?wallet=${WALLET}&machine=${LINKED}`)).sign, new RegExp(LINKED));
   assert.deepEqual(WalletMachines.parse(await ask(`/feed/operators/mine?wallet=${WALLET}`)).machines.map(({ status }) => status), ["working", "waiting for its card check"]);
 });
 

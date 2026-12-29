@@ -2,7 +2,6 @@
   const $ = (s, r = document) => r.querySelector(s);
   const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
   const BASE = LOCAL ? "http://127.0.0.1:4174" : "";
-  const SITE = LOCAL ? BASE : "https://neuronnetwork.dev";
   const EVERY_MS = 30_000;
   const currentWallet = () => (window.NeuronWallet ? window.NeuronWallet.current() : null);
   const base64 = (bytes) => window.NeuronWallet.base64(bytes);
@@ -93,11 +92,11 @@
     say(ui.answer, "Approve the message in your wallet. Signing it is free and moves no funds.");
     let signature;
     try {
-      signature = await me.sign(new TextEncoder().encode(made.message));
+      signature = await me.sign(new TextEncoder().encode(made.sign));
     } catch {
       return "Nothing was linked, because the wallet didn't sign.";
     }
-    ui.cmdText.textContent = `neuron-node link --to ${SITE} --data-dir "<the folder you gave --data-dir>" --wallet ${me.address} --at ${made.at} --signature ${base64(signature)}`;
+    ui.cmdText.textContent = `neuron-node link --to ${made.signIn.uri} --data-dir "<the folder you gave --data-dir>" --words ${base64(new TextEncoder().encode(made.sign))} --signature ${base64(signature)}`;
     ui.cmd.hidden = false;
     return "Signed. Now run this on the machine, within five minutes. The machine signs too, and the link counts only when both have.";
   }

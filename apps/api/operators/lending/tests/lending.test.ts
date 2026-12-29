@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Keypair } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519";
-import { Lending, linkMessage } from "../lending.ts";
+import { Lending } from "../lending.ts";
 import type { LendingParts } from "../lending.ts";
 import { readLinks, LINKS_FILE, STANDING_FILE, INVITED_FILE, REQUESTS_FILE } from "../node-files.ts";
 import { signedGate, GATE_HEADING } from "../gate.ts";
@@ -43,21 +43,34 @@ const holdersOf = (rich: string[] | "down", calls: string[] = []) => ({
 const accessOf = (mode: string) => ({ of: (kind: string, id: string, fallback: string) => (kind === "tools" && id === "lend" ? mode : fallback) });
 
 function lending(dir: string, { rich = [], mode = "gated", fetch, now = () => 1_800_000_000_000, key = Keypair.generate() }: Lent = {}): Lending {
-  return new Lending({ dataDir: dir, first: [], chances: 3, holders: holdersOf(rich), access: accessOf(mode), chain: () => CHAIN, key, ...(fetch ? { fetch } : {}), now, log: () => {} });
+  return new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf(rich), access: accessOf(mode), chain: () => CHAIN, key, ...(fetch ? { fetch } : {}), now, log: () => {} });
 }
 
-test("the words a wallet signs name the wallet, the machine, the chain and the time, and match the node's", () => {
+test("the words that link a machine name the site, the wallet, the machine, the chain and when they run out", () => {
+  const made = lending(dirWith()).prepareLink({ wallet: WALLET_A, machine: M1 });
+
   assert.equal(
-    linkMessage({ wallet: WALLET_A, machine: M1, chain: CHAIN, at: 1_800_000_000 }),
-    `Neuron Network: link a machine to my wallet\n\nWallet: ${WALLET_A}\nMachine: ${M1}\nChain: ${CHAIN}\nTime: 1800000000\n\nSigning this costs nothing and moves no funds. It says this wallet owns that machine.`,
+    made.sign.replace(/^Nonce: [0-9a-f]{16}$/m, "Nonce: 3f9a1c7e5b2d4860"),
+    [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      WALLET_A,
+      "",
+      `Link machine ${M1} to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.`,
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2027-01-15T08:00:00.000Z",
+      "Expiration Time: 2027-01-15T08:05:00.000Z",
+      "Resources:",
+      `- urn:neuron:chain:${CHAIN}`,
+    ].join("\n"),
   );
 });
 
-test("preparing a link says the time it is made at and refuses what isn't an address", () => {
+test("a link isn't prepared for what isn't an address", () => {
   const l = lending(dirWith());
-  const made = l.prepareLink({ wallet: WALLET_A, machine: M1 });
-  assert.equal(made.at, 1_800_000_000);
-  assert.equal(made.message, linkMessage({ wallet: WALLET_A, machine: M1, chain: CHAIN, at: 1_800_000_000 }));
+
   assert.throws(() => l.prepareLink({ wallet: "nope", machine: M1 }), /wallet/);
   assert.throws(() => l.prepareLink({ wallet: WALLET_A, machine: "nope" }), /machine/);
 });
@@ -84,14 +97,14 @@ test("what the gate tells the node is signed by the gate's key, for this chain a
 test("the wallets that pass are the linked ones the gate lets lend, each asked once", async () => {
   const dir = dirWith({ links: { [M1]: { wallet: WALLET_A, at: 1, letIn: false }, [M2]: { wallet: WALLET_A, at: 1, letIn: false }, [M3]: { wallet: WALLET_B, at: 1, letIn: false } } });
   const calls: string[] = [];
-  const l = new Lending({ dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
+  const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
   assert.deepEqual([...(await l.passing())], [WALLET_A]);
   assert.deepEqual(calls.sort(), [WALLET_A, WALLET_B].sort());
 });
 
 test("a wallet whose balance can't be told doesn't pass, and when lending is free every linked wallet does", async () => {
   const links = { [M1]: { wallet: WALLET_A, at: 1, letIn: false }, [M3]: { wallet: WALLET_B, at: 1, letIn: false } };
-  const down = new Lending({ dataDir: dirWith({ links }), first: [], chances: 3, holders: holdersOf("down"), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
+  const down = new Lending({ site: "https://neuronnetwork.dev", dataDir: dirWith({ links }), first: [], chances: 3, holders: holdersOf("down"), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
   assert.deepEqual([...(await down.passing())], []);
   const free = lending(dirWith({ links }), { mode: "free" });
   assert.deepEqual([...(await free.passing())].sort(), [WALLET_A, WALLET_B].sort());
@@ -116,7 +129,7 @@ test("telling the node posts the signed gate to its work route and says whether 
 test("a gate the node didn't take, or couldn't be reached, is said and is not thrown", async () => {
   const dir = dirWith({ links: { [M1]: { wallet: WALLET_A, at: 1, letIn: false } } });
   const said: string[] = [];
-  const make = (fetch: Fetch) => new Lending({ dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A]), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), fetch, now: () => 0, log: (m) => said.push(m) });
+  const make = (fetch: Fetch) => new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A]), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), fetch, now: () => 0, log: (m) => said.push(m) });
   assert.equal(await make(async () => ({ ok: false, status: 403 })).push("http://node:1"), false);
   assert.equal(await make(async () => { throw new Error("down"); }).push("http://node:1"), false);
   assert.equal(said.length, 2);
@@ -156,7 +169,7 @@ test("a machine with three wrong answers is out, and one the team took off the l
 test("only the machines linked to the wallet are shown, and the gate is asked about that wallet alone", async () => {
   const dir = dirWith({ links: { [M1]: { wallet: WALLET_A, at: 1, letIn: true }, [M3]: { wallet: WALLET_B, at: 1, letIn: true } }, invited: [M1, M3] });
   const calls: string[] = [];
-  const l = new Lending({ dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
+  const l = new Lending({ site: "https://neuronnetwork.dev", dataDir: dir, first: [], chances: 3, holders: holdersOf([WALLET_A], calls), access: accessOf("gated"), chain: () => CHAIN, key: Keypair.generate(), now: () => 0, log: () => {} });
   assert.deepEqual((await l.mine(WALLET_A)).map((r) => [r.key, r.status]), [[M1, "trial"]]);
   assert.deepEqual(calls, [WALLET_A]);
 });

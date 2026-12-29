@@ -2,7 +2,6 @@ export const MINUTE_MS = 60_000;
 export const HOUR_MS = 60 * MINUTE_MS;
 
 export const LIMITS = {
-  freshMs: 5 * MINUTE_MS,
   aheadMs: MINUTE_MS,
   passMs: 24 * HOUR_MS,
   recheckMs: 10 * MINUTE_MS,

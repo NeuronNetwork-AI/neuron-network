@@ -9,7 +9,7 @@ import { CHAIN, DAY, START, signIn } from "./holders-bench.ts";
 const wallet = Keypair.generate().publicKey.toBase58();
 
 function holding(amount: bigint, price: Price, minUsd = 50): Promise<Verdict> {
-  const holders = new Holders({ chain: () => "chain", balance: async () => amount, price: async () => price, minUsd, now: () => 0 });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => "chain", balance: async () => amount, price: async () => price, minUsd, now: () => 0 });
   return holders.holding(wallet, 1);
 }
 const DOLLAR_IN_CENTS = { usd: 1, decimals: 2 };
@@ -35,7 +35,7 @@ test("a balance past what a plain number holds exactly is still priced", async (
 test("a wallet past its test day isn't said to have lost access while no price is known", async () => {
   const clock = { t: START };
   const changes: boolean[] = [];
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, balance: async () => 5_000_000n, price: async () => DOLLAR_IN_CENTS, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, onChange: (_wallet, ok) => changes.push(ok) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, balance: async () => 5_000_000n, price: async () => DOLLAR_IN_CENTS, minUsd: 50, testDay: { ms: DAY, minWhole: 1 }, onChange: (_wallet, ok) => changes.push(ok) });
   const keypair = Keypair.generate();
   await signIn(holders, keypair);
   clock.t += DAY;

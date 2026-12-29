@@ -1,3 +1,4 @@
+import type { WordsToSign } from "../signatures/index.ts";
 import { Balances, type ReadWallet } from "./balances.ts";
 import { FirstSignIns, WALLETS_KEPT } from "./first-sign-ins.ts";
 import { HolderError } from "./holder-error.ts";
@@ -19,6 +20,7 @@ export type HoldersInfo = { mint: string; passes: number; watching: boolean; unk
 
 export type HoldersOptions = {
   balance: ReadWallet;
+  site: string;
   chain: string | (() => string);
   mint?: string;
   minUsd?: number | null;
@@ -63,7 +65,7 @@ export class Holders {
   #signingIn = new Set<string>();
   #passed = new Map<string, boolean>();
 
-  constructor({ balance, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = NEURON_DECIMALS, seenFile = null, seenMax = WALLETS_KEPT, passesFile = null, locksFile = null, onWatch = () => {}, onChange = () => {} }: HoldersOptions) {
+  constructor({ balance, site, chain, mint = NEURON_MINT, minUsd = null, minFrom = null, price = null, limits = {}, now = Date.now, log = () => {}, testDay = null, decimals = NEURON_DECIMALS, seenFile = null, seenMax = WALLETS_KEPT, passesFile = null, locksFile = null, onWatch = () => {}, onChange = () => {} }: HoldersOptions) {
     checkRule({ testDay, minUsd, price, minFrom });
     this.#mint = mint;
     this.#minUsd = minUsd;
@@ -75,7 +77,7 @@ export class Holders {
     this.#onWatch = onWatch;
     this.#onChange = onChange;
     const shared = { now, limits: this.#limits, log };
-    this.#signIns = new SignIns({ ...shared, chain: typeof chain === "function" ? chain : () => chain });
+    this.#signIns = new SignIns({ ...shared, site, chain: typeof chain === "function" ? chain : () => chain });
     this.#firstSignIns = new FirstSignIns({ file: seenFile, most: seenMax, log });
     this.#passes = new Passes({ ...shared, file: passesFile });
     this.#locks = new Locks({ ...shared, file: locksFile });
@@ -97,8 +99,8 @@ export class Holders {
     return this.#minFrom === null || this.#now() >= this.#minFrom ? this.#minUsd : null;
   }
 
-  prepare({ wallet }: { wallet?: unknown } = {}): string {
-    return this.#signIns.messageFor(wallet);
+  prepare({ wallet }: { wallet?: unknown } = {}): WordsToSign {
+    return this.#signIns.wordsFor(wallet);
   }
 
   async signIn(signed: SignedMessage = {}, client = "?"): Promise<SignedIn> {

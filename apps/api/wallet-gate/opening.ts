@@ -21,6 +21,7 @@ type Opening = {
   priceUrl: string;
   priceHost: string;
   stateDir: string | null;
+  site: string;
   chain: () => string;
   log: Log;
 };
@@ -68,7 +69,7 @@ function ruleLine({ plan, mint, priceHost, gatedIds }: { plan: GatePlan; mint: s
   return `wallet gate for wallets holding ${token} (${testDay}at least $${rule.minUsd} of it, priced by ${priceHost}), ${through}; gated: ${gatedIds.join(", ") || "none"}`;
 }
 
-async function openHolders({ env, mint, priceUrl, priceHost, stateDir, chain, gatedIds, log }: Opening & { gatedIds: () => string[] }): Promise<{ holders: Holders; feed: BalanceFeed | null }> {
+async function openHolders({ env, mint, priceUrl, priceHost, stateDir, site, chain, gatedIds, log }: Opening & { gatedIds: () => string[] }): Promise<{ holders: Holders; feed: BalanceFeed | null }> {
   if (!isAddress(mint)) throw new Error(`HOLDERS_MINT is a token's mint address on Solana, not ${mint}`);
   const plan = gatePlan(env);
   if (plan.problem) log(`wallet gate (${plan.mode}): ${plan.problem}`);
@@ -76,6 +77,7 @@ async function openHolders({ env, mint, priceUrl, priceHost, stateDir, chain, ga
   const kept = (name: string): string | null => (stateDir ? path.join(stateDir, name) : null);
   let feed: BalanceFeed | null = null;
   const holders = holdersFor(plan, {
+    site,
     chain,
     mint,
     price: () => tokenPrice(priceUrl, mint),

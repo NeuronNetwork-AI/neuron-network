@@ -2382,7 +2382,7 @@ dependencies = [
 
 [[package]]
 name = "neuron-node"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2394,6 +2394,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "jiff",
  "libc",
  "log",
  "memmap2",

@@ -1891,9 +1891,29 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
-                            message: string;
-                            /** @description The time in the message, in seconds */
-                            at: number;
+                            /** @description The text, for a wallet that signs messages */
+                            sign: string;
+                            /** The same words as Sign In With Solana fields */
+                            signIn: {
+                                /** @description The site that asks */
+                                domain: string;
+                                /** @description The wallet that signs */
+                                address: string;
+                                /** @description What signing does, in words */
+                                statement: string;
+                                /** @description The site's address */
+                                uri: string;
+                                /** @enum {string} */
+                                version: "1";
+                                /** @description Made for this message, and good for one use */
+                                nonce: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                issuedAt: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                expirationTime: string;
+                                /** @description The chain the words are for, by its first block's hash */
+                                resources: string[];
+                            };
                         };
                     };
                 };
@@ -5394,7 +5414,29 @@ export interface paths {
                     };
                     content: {
                         "application/json": {
+                            /** @description The text, for a wallet that signs messages */
                             sign: string;
+                            /** The same words as Sign In With Solana fields */
+                            signIn: {
+                                /** @description The site that asks */
+                                domain: string;
+                                /** @description The wallet that signs */
+                                address: string;
+                                /** @description What signing does, in words */
+                                statement: string;
+                                /** @description The site's address */
+                                uri: string;
+                                /** @enum {string} */
+                                version: "1";
+                                /** @description Made for this message, and good for one use */
+                                nonce: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                issuedAt: string;
+                                /** @description A time, such as 2026-12-29T14:05:09.120Z */
+                                expirationTime: string;
+                                /** @description The chain the words are for, by its first block's hash */
+                                resources: string[];
+                            };
                         } | {
                             /** @description What to send with each message to a gated model */
                             pass: string;
@@ -5423,7 +5465,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "body" | "wallet" | "message" | "chain" | "stale" | "signature" | "again";
+                            error: "body" | "wallet" | "message" | "site" | "action" | "chain" | "stale" | "signature" | "again";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { toBase64 } from "../../wallet/base64.ts";
 import { shortAddress } from "../../wallet/address.ts";
 import type { ConnectedWallet } from "../../wallet/wallet.ts";
+import type { WordsToSign } from "../../wallet/wordsToSign.ts";
 import { hasLines } from "../conversation/conversation.ts";
 import type { Desk } from "../desk/Desk.ts";
 import { setPick } from "../desk/leave.ts";
@@ -18,10 +19,10 @@ import { inWindow, readPass, renderWallet, say, settlePass } from "./passes.ts";
 const APPROVE = "Approve the message in your wallet. Signing it is free and moves no funds.";
 const NOT_SIGNED = "The wallet didn't sign, so nothing changed. Pick it again to try once more.";
 
-async function signedMessage(desk: Desk, wallet: ConnectedWallet, message: string) {
+async function signatureOf(desk: Desk, wallet: ConnectedWallet, words: WordsToSign) {
   say(desk, APPROVE);
   try {
-    return await wallet.sign(new TextEncoder().encode(message));
+    return await wallet.signWords(words);
   } catch {
     say(desk, NOT_SIGNED, true);
     listWallets(desk);
@@ -38,14 +39,14 @@ function refused(desk: Desk, message: string, holdsNone: boolean): void {
 async function askForPass(desk: Desk, wallet: ConnectedWallet): Promise<Pass | null> {
   say(desk, "Getting the sign-in message ready…");
   const first = await postHolder(desk.server, { wallet: wallet.address });
-  if (!first.sign) {
+  if (!first.words) {
     say(desk, first.message, true);
     return null;
   }
-  const signature = await signedMessage(desk, wallet, first.sign);
+  const signature = await signatureOf(desk, wallet, first.words);
   if (!signature) return null;
   say(desk, "Checking what the wallet holds…");
-  const body = { message: first.sign, signature: toBase64(signature) };
+  const body = { message: first.words.text, signature: toBase64(signature) };
   const second = await postHolder(desk.server, body);
   if (!second.pass) refused(desk, second.message, second.holdsNone);
   return second.pass;

@@ -16,7 +16,7 @@ async function setup() {
     solana.asked += 1;
     return solana.amount;
   };
-  const holders = new Holders({ chain: () => CHAIN, now: () => clock.t, balance, onWatch: (wallet) => feed.watch(wallet), onChange: (_wallet, ok) => changes.push(ok) });
+  const holders = new Holders({ site: "https://neuronnetwork.dev", chain: () => CHAIN, now: () => clock.t, balance, onWatch: (wallet) => feed.watch(wallet), onChange: (_wallet, ok) => changes.push(ok) });
   feed = new BalanceFeed({ providers: [a, b], holders, now: () => clock.t });
   await feed.start();
   return { a, b, changes, clock, feed, holders, solana };
