@@ -97,7 +97,7 @@ test("after starting over, a machine that leaves is replaced as before", async (
   assert.deepEqual((await all(steps)).map((step) => (step.step === "words" ? step.text : step.step)), ["starts-over", "Yes", ".", "answered"]);
 });
 
-test("when the site forgot the question, the same locked question is left there again", async (t) => {
+test("when the site forgot the question, the same locked question is left there again, under a new key", async (t) => {
   const { steps, posts } = await askAt(t, [async (desk) => {
     const one = await desk.writer(0);
     return [reading([one.started, await one.says("Yes.")]), refusal(404, "box")];
@@ -107,7 +107,8 @@ test("when the site forgot the question, the same locked question is left there 
 
   assert.deepEqual([taken[0], taken.at(-1)?.step], [STARTS_OVER, "answered"]);
   assert.equal(asks.length, 2);
-  assert.deepEqual(asks[0], asks[1]);
+  assert.deepEqual(asks[0]?.body["locked"], asks[1]?.body["locked"]);
+  assert.notEqual(asks[0]?.body["key"], asks[1]?.body["key"]);
 });
 
 test("a site that keeps forgetting is asked three times and no more", async (t) => {

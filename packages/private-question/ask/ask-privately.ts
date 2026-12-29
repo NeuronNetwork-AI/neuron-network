@@ -9,7 +9,7 @@ import type { Asked, SignedReceipt, WholeAnswer } from "../receipt/index.ts";
 import { asMachine, asRegistryEntry } from "../registry/index.ts";
 import type { Entry } from "../registry/index.ts";
 import { Box } from "./box.ts";
-import type { FromBox } from "./box.ts";
+import type { FromBox, Left } from "./box.ts";
 import type { NoAnswerWhy, Signatures } from "./told.ts";
 import { Unfolding } from "./unfolding.ts";
 
@@ -44,7 +44,7 @@ async function follow(unfolding: Unfolding, told: OnTheWay): Promise<Step[]> {
   }
 }
 
-type Asking = { readonly box: Box; readonly asked: Asked; readonly answerKeys: AnswerKeys; readonly approved: readonly Entry[] };
+type Asking = { readonly left: Left; readonly asked: Asked; readonly answerKeys: AnswerKeys; readonly approved: readonly Entry[] };
 
 async function accept({ asked, approved }: Asking, { answer }: Unfolding, { at, signatures }: Signatures): Promise<LastStep> {
   const whole = answer?.whole ?? null;
@@ -63,27 +63,27 @@ function canGoBetterNextTime(error: unknown): boolean {
 
 async function* askOnce(asking: Asking): AsyncGenerator<Step> {
   const unfolding = new Unfolding(asking.answerKeys);
-  for await (const told of asking.box.read()) {
-    if (told.tell === "no-answer") return yield { step: "no-answer", why: told.why };
-    if (told.tell === "answered") return yield await accept(asking, unfolding, told);
-    yield* await follow(unfolding, told);
+  const box = new Box(asking.left);
+  try {
+    for await (const told of box.read()) {
+      if (told.tell === "no-answer") return yield { step: "no-answer", why: told.why };
+      if (told.tell === "answered") return yield await accept(asking, unfolding, told);
+      yield* await follow(unfolding, told);
+    }
+  } finally {
+    await box.forget();
   }
 }
 
 export async function* askPrivately({ site, question, approved, signal }: PrivateAsk): AsyncGenerator<Step> {
   const { locked, sent, answerKeys } = await lockQuestion(question, approved.map(asMachine));
-  const box = new Box({ site, locked, signal });
-  try {
-    for (let asked = 1; ; asked += 1) {
-      try {
-        return yield* askOnce({ box, asked: { question, sent }, answerKeys, approved });
-      } catch (error) {
-        if (asked >= MOST_TIMES_ASKED || !canGoBetterNextTime(error)) throw error;
-      }
-      await box.forget();
-      yield { step: "starts-over" };
+  const asking = { left: { site, locked, signal }, asked: { question, sent }, answerKeys, approved };
+  for (let asked = 1; ; asked += 1) {
+    try {
+      return yield* askOnce(asking);
+    } catch (error) {
+      if (asked >= MOST_TIMES_ASKED || !canGoBetterNextTime(error)) throw error;
     }
-  } finally {
-    await box.forget();
+    yield { step: "starts-over" };
   }
 }
