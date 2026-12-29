@@ -34,7 +34,7 @@ export class Lending {
 
   constructor({ first = [], passesFile = null, fetch = globalThis.fetch, now = Date.now, log = () => {}, ...parts }: LendingParts) {
     this.#parts = { first, passesFile, fetch, now, log, ...parts };
-    this.signIns = new WalletSignIn({ site: parts.site, chain: parts.chain, statement: SEE_MACHINES, file: passesFile, now, log });
+    this.signIns = new WalletSignIn({ site: parts.site, chain: parts.chain, statement: SEE_MACHINES, file: passesFile, now, log, keepsPlace: () => new Set(this.linkedWallets()) });
   }
 
   linkedWallets(): string[] {

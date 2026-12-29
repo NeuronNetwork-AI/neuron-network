@@ -67,11 +67,12 @@ export function useYourMachines(): YourMachinesView {
     isSigning.current = true;
     say(PREPARING);
     const onAskToSign = () => say(APPROVE);
-    const signingIn = { keeper: { server, device }, wallet: connected, onAskToSign };
+    const isConnected = () => wallet.current() === connected;
+    const keeper = { server, device };
+    const signingIn = { keeper, wallet: connected, onAskToSign, isConnected };
     void signInToMachines(signingIn).then((found) => {
       isSigning.current = false;
-      if (found) show(found);
-      else look();
+      return found ? show(found) : look();
     });
   };
   useOnConnect(signIn);
