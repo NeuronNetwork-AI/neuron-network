@@ -68,7 +68,7 @@ test("a machine that gets it wrong is out for an hour, its proof is kept, and th
 
   assert.deepEqual([here.room.machines, here.failed], [0, [PROOF]]);
   here.pass(3_599);
-  assert.throws(() => here.room.join(joinFor(machine)), { code: "failed" });
+  assert.throws(() => here.room.join(joinFor(machine)), { code: "needs-a-test" });
   here.pass(1);
   const again = here.joinAgain(machine);
   for (const tests of [1, 2, 3]) await takeTest(again, tests);
