@@ -71,7 +71,7 @@ async function aRunningSite(t: TestContext, { model: options, asks, change = (kn
 
 async function all(steps: AsyncIterable<Step>): Promise<Step[]> {
   const taken: Step[] = [];
-  for await (const step of steps) taken.push(step);
+  for await (const step of steps) if (step.step !== "left") taken.push(step);
   return taken;
 }
 

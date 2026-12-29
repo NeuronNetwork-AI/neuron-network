@@ -6,7 +6,7 @@ import { answer } from "./a-stand-in.ts";
 
 const KEY = askersKey("k");
 const QUESTION = aLockedQuestion();
-const HOUR = 3_600;
+const DAY = 86_400;
 
 test("a key can't be used for another question while it has one, and another key may ask the same question", async (t) => {
   const here = new ARoom(t);
@@ -29,11 +29,11 @@ test("a question locked for a machine that isn't listed is refused, and too smal
   assert.deepEqual((await room.read(KEY, 0)).told, [{ tell: "no-answer", why: "bad-group" }]);
 });
 
-test("a question nobody came back for in an hour is forgotten, and one that is read is kept", async (t) => {
+test("a question nobody came back for in a day is forgotten, and one that is read is kept", async (t) => {
   const here = new ARoom(t);
   here.room.ask(KEY, QUESTION);
   here.room.ask(askersKey("r"), aLockedQuestion("r"));
-  here.pass(HOUR - 1);
+  here.pass(DAY - 1);
   const reading = here.room.read(askersKey("r"), 0);
   here.pass(20);
 
@@ -41,10 +41,10 @@ test("a question nobody came back for in an hour is forgotten, and one that is r
   await assert.rejects(here.told(KEY), { code: "box" });
 });
 
-test("an answer is kept for an hour after it ended", async (t) => {
+test("an answer is kept for a day after it ended", async (t) => {
   const here = new ARoom(t);
   here.room.ask(KEY, aLockedQuestion("s", LISTED.slice(0, 7)));
-  here.pass(HOUR);
+  here.pass(DAY);
   const kept = await here.told(KEY);
   here.pass(1);
 

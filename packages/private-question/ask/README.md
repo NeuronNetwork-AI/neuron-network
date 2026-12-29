@@ -4,6 +4,7 @@ What runs on the asker's device: it locks the question, leaves it at the site, p
 
 ```ts
 for await (const step of askPrivately({ way, purse, question, approved, signal })) {
+  // { step: "left", slip }                keep this to come back for the answer, before anything is sent
   // { step: "waiting", ahead }            how many questions are before this one
   // { step: "words", text }               more of the answer, once both machines wrote it
   // { step: "starts-over" }               clear what was shown: other machines begin again
@@ -31,16 +32,29 @@ talk.end(); // forgets everything
 - One question at a time. The next one is refused until the answer to the last is in, or was stopped.
 - A longer conversation shows as a larger question: 16 KB, 64 KB, 256 KB or 1 MB. Past that the device leaves out the oldest turns itself.
 
+## Coming back for an answer
+
+```ts
+const kept = writeSlip(slip); // bytes to keep, locked, until the question is over
+for await (const step of talk.comeBack(readSlip(kept), signal)) { ... } // the same steps, from the start of the answer
+await forgetQuestion(way, readSlip(kept)); // or drop it, at the site too
+```
+
+- **A slip opens the answer.** It holds the question's words, the key to fetch the answer with, and the keys that unlock it. Whoever has it can read both, so it never leaves the device.
+- **Coming back asks for nothing new.** The question kept its place and is already paid for. If the site forgot it, the same locked question is asked again, with a new token and a new slip.
+- **The talk goes on.** What was said before the question is in the slip, so the next question carries it too.
+- If the machines it was locked for all leave the list while it waits, the person is told there is no answer. Locking it again without losing its place is still to do.
+
 ## What a page has to know
 
 - **Words that were shown aren't checked until `answered`.** They are what both machines wrote, so one machine can't slip in a word. That the two are the approved ones who signed is known only at the end.
 - **`answered` holds all that a kept receipt needs,** except its place on Solana (#109).
 - **The site is asked once a second,** and answers when it has something. So words come in steps of about a second, and the page can smooth them out.
 - **The same locked question is asked again, up to three times in all,** if the site restarts, or if a machine sends pieces that don't open or other words than it signed. Each time it gets a new key, so what was left of the first try can't come back. The site can't see such a machine, and the device can't prove it to the site without showing the answer. So the machine gets no mark for it, and two others are likely picked next time. The site learns nothing new from it.
-- **When it ends, however it ends, the site is told to forget the question.** If the device disappears before that, the site drops it after an hour.
+- **When it ends, however it ends, the site is told to forget the question.** If the device disappears before that, the site keeps it for a day, so the person can come back.
 - No cookie and no address of the page goes with a request. Through a forwarder, the site doesn't see where it comes from either.
 - With the list of machines and the receipt check, it adds 71 KB to a page, compressed. The code here checks what it is sent with `zod/mini`, because the full `zod` would add 84 KB more.
 
 ## Tests
 
-`tests/ask-privately.test.ts` and `tests/conversation.test.ts` ask a stand-in site. In `apps/api/private-questions/tests/`, `real-machines.test.ts` asks the real server, with two real machine programs behind it.
+`tests/ask-privately.test.ts`, `tests/conversation.test.ts` and `tests/coming-back.test.ts` ask a stand-in site. In `apps/api/private-questions/tests/`, `real-machines.test.ts` asks the real server, with two real machine programs behind it.

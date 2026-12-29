@@ -3,9 +3,11 @@ import { LONGEST_QUESTION } from "../padding.ts";
 import type { Sampling, Turn } from "../question.ts";
 import type { Entry } from "../registry/index.ts";
 import type { Way } from "../ways/straight.ts";
-import { askPrivately } from "./ask-privately.ts";
-import type { Answered, Step } from "./ask-privately.ts";
+import { askPrivately, comeBackTo } from "./ask-privately.ts";
+import type { Answered, PrivateAsk, Step } from "./ask-privately.ts";
 import type { Purse } from "./purse.ts";
+import type { Slip } from "./slip.ts";
+import { talkIn } from "./slip.ts";
 
 const SECRET_BYTES = 32;
 const ROOM_FOR_THE_REST = 1024;
@@ -20,6 +22,8 @@ export type About = {
   readonly system?: string;
   readonly said?: readonly Turn[];
 };
+
+type There = Pick<PrivateAsk, "way" | "purse" | "approved">;
 
 const sizeOf = (turn: Turn): number => textBytes(JSON.stringify(turn)).length + 1;
 const sizeOfAll = (turns: readonly Turn[]): number => turns.reduce((size, turn) => size + sizeOf(turn), 0);
@@ -53,23 +57,35 @@ export class PrivateConversation {
     return this.#said;
   }
 
-  async *ask(text: string, signal: AbortSignal): AsyncGenerator<Step> {
+  ask(text: string, signal: AbortSignal): AsyncGenerator<Step> {
+    return this.#follow(text, (there) => askPrivately({ ...there, question: this.#questionWith(text), signal }));
+  }
+
+  comeBack(slip: Slip, signal: AbortSignal): AsyncGenerator<Step> {
+    const { before, question } = talkIn(slip);
+    return this.#follow(question, (there) => {
+      this.#said = before;
+      return comeBackTo({ ...there, slip, signal });
+    });
+  }
+
+  end(): void {
+    this.#said = [];
+  }
+
+  async *#follow(text: string, start: (there: There) => AsyncGenerator<Step>): AsyncGenerator<Step> {
     if (this.#isAsking) throw new Error("This conversation is still waiting for its last answer.");
     this.#isAsking = true;
     try {
       const { wayForOneQuestion, purse, approvedNow } = this.#about;
       const approved = await approvedNow();
-      for await (const step of askPrivately({ way: wayForOneQuestion(), purse, question: this.#questionWith(text), approved, signal })) {
+      for await (const step of start({ way: wayForOneQuestion(), purse, approved })) {
         if (step.step === "answered") this.#keep(text, step);
         yield step;
       }
     } finally {
       this.#isAsking = false;
     }
-  }
-
-  end(): void {
-    this.#said = [];
   }
 
   #questionWith(text: string) {

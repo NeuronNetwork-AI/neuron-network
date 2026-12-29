@@ -194,7 +194,7 @@ test("whoever stops asking, or leaves in the middle, has the question dropped at
   await assert.rejects(async () => {
     for await (const _ of stopped.steps) leaving.abort();
   }, { name: "AbortError" });
-  for await (const _ of left.steps) break;
+  for await (const { step } of left.steps) if (step === "words") break;
   assert.deepEqual([stopped.posts.at(-1)?.name, left.posts.at(-1)?.name], ["stop", "stop"]);
 });
 

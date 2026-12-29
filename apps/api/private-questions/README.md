@@ -19,7 +19,7 @@ Which machine answers what, and what happens when two answers differ, is decided
 ## What it sees and keeps
 
 - That a question arrived, for which group of machines, which two answered, and the locked bytes in their fixed sizes. Never a word, a wallet or an account.
-- Everything is in memory. A finished answer is kept for an hour, and so is a question nobody comes back for. A restart forgets both, and the device asks again.
+- Everything is in memory. A finished answer is kept for a day, and so is a question nobody comes back for, so somebody can close the page and fetch the answer later. When memory runs out, the oldest finished answers go first. A restart forgets both, and the device asks again.
 - The one thing written to disk is `marks.jsonl`: the three signatures that prove a machine wrong about somebody's question, which hold salted fingerprints and not words, and each failed test, which holds the test's own question and answer so that anybody can run it again.
 - The log and `/health` say how many machines are here, never how many questions there are.
 

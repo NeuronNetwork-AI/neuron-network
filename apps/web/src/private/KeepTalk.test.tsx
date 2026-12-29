@@ -42,7 +42,7 @@ function openPage() {
     const ask = async function* (text: string) {
       yield await signed(text, `About ${text}`);
     };
-    return { ask, end: () => undefined };
+    return { ask, comeBack: () => ask(""), forget: async () => undefined, end: () => undefined };
   };
   serverRoutes({});
   renderPage(<PrivatePage trial={TRIAL} open={open} />);

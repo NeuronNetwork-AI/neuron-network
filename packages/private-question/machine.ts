@@ -14,7 +14,7 @@ const bytes = (length: number) => z.pipe(z.base64(), z.transform(fromBase64)).ch
 const count = z.int().check(z.nonnegative());
 const text = z.string().check(z.refine((words) => words.isWellFormed()));
 
-const lockedQuestion = z.object({
+export const lockedQuestion = z.object({
   suite: z.string(),
   openings: z.array(z.object({ machine: z.string(), exchange: z.base64(), wrappedKey: z.base64() })),
   fingerprint: z.base64(),
@@ -36,7 +36,7 @@ const privateQuestion = z.object({
   requestId: bytes(32),
 });
 
-function parsed<Shape>(schema: z.ZodMiniType<Shape>, value: unknown): Shape {
+export function parsed<Shape>(schema: z.ZodMiniType<Shape>, value: unknown): Shape {
   const result = schema.safeParse(value);
   if (!result.success) throw new PrivateQuestionError("damaged");
   return result.data;
@@ -44,7 +44,7 @@ function parsed<Shape>(schema: z.ZodMiniType<Shape>, value: unknown): Shape {
 
 export const readQuestion = (sent: Bytes): PrivateQuestion => parsed(privateQuestion, readJson(sent));
 
-function readJson(content: Bytes): unknown {
+export function readJson(content: Bytes): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(content));
   } catch {

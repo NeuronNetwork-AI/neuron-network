@@ -1,9 +1,11 @@
-import type { Step } from "../../../../packages/private-question/ask/index.ts";
+import type { Slip, Step } from "../../../../packages/private-question/ask/index.ts";
 import type { Turn } from "../../../../packages/private-question/index.ts";
 import type { Trial } from "./trial.ts";
 
 export type Talk = {
   readonly ask: (text: string, signal: AbortSignal) => AsyncIterable<Step>;
+  readonly comeBack: (slip: Slip, signal: AbortSignal) => AsyncIterable<Step>;
+  readonly forget: (slip: Slip) => Promise<void>;
   readonly end: () => void;
 };
 
@@ -23,10 +25,11 @@ const approvedAround = (now: number) => ({
 });
 
 export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
-  const [{ PrivateConversation, Purse, straightTo }, { fromBase64 }] = await Promise.all([
-    import("../../../../packages/private-question/ask/index.ts"),
-    import("../../../../packages/private-question/bytes.ts"),
-  ]);
+  const [{ forgetQuestion, PrivateConversation, Purse, straightTo }, { fromBase64 }] =
+    await Promise.all([
+      import("../../../../packages/private-question/ask/index.ts"),
+      import("../../../../packages/private-question/bytes.ts"),
+    ]);
   const approvedNow = async () =>
     machines.map(({ machine, lockKey }) => ({
       ...approvedAround(Math.floor(Date.now() / 1000)),
@@ -46,6 +49,8 @@ export const openTalk: OpenTalk = async ({ model, machines }, site, said) => {
   });
   return {
     ask: (text, signal) => conversation.ask(text, signal),
+    comeBack: (slip, signal) => conversation.comeBack(slip, signal),
+    forget: (slip) => forgetQuestion(way, slip),
     end: () => conversation.end(),
   };
 };
