@@ -2,6 +2,7 @@ use {
     super::{ChainModel, WriteOptions},
     crate::{follow::ModelFiles, kept_json},
     anyhow::{bail, Context, Result},
+    log::info,
     serde::{Deserialize, Serialize},
     solana_pubkey::Pubkey,
     std::{path::Path, str::FromStr},
@@ -18,11 +19,6 @@ struct Kept {
     models: Vec<String>,
 }
 
-pub(super) struct Choice {
-    pub models: Vec<Pubkey>,
-    pub is_kept: bool,
-}
-
 pub(super) fn kept(data_dir: &Path) -> Result<Option<Vec<Pubkey>>> {
     let kept: Option<Kept> = kept_json::read(data_dir, CHOICE_FILE)?;
     let read = |m: &String| {
@@ -33,7 +29,7 @@ pub(super) fn kept(data_dir: &Path) -> Result<Option<Vec<Pubkey>>> {
         .transpose()
 }
 
-pub(super) fn keep(data_dir: &Path, models: &[Pubkey]) -> Result<()> {
+fn keep(data_dir: &Path, models: &[Pubkey]) -> Result<()> {
     let models = models.iter().map(Pubkey::to_string).collect();
     kept_json::write(data_dir, CHOICE_FILE, &Kept { models })
 }
@@ -45,9 +41,10 @@ fn addresses(models: impl Iterator<Item = Pubkey>) -> String {
         .join(", ")
 }
 
-fn check_all_live(live: &[ChainModel], named: &[Pubkey]) -> Result<()> {
+fn check_all_live(live: &[ChainModel], named: &[Pubkey], before: &[Pubkey]) -> Result<()> {
     let is_live = |model: &Pubkey| live.iter().any(|m| m.model == *model);
-    let missing = addresses(named.iter().copied().filter(|model| !is_live(model)));
+    let is_new = |model: &Pubkey| !is_live(model) && !before.contains(model);
+    let missing = addresses(named.iter().copied().filter(is_new));
     if !missing.is_empty() {
         let all = addresses(live.iter().map(|m| m.model));
         bail!("not models of this chain: {missing} (the chain has {all})");
@@ -56,7 +53,8 @@ fn check_all_live(live: &[ChainModel], named: &[Pubkey]) -> Result<()> {
 }
 
 pub(super) fn choose(data_dir: &Path, live: &[ChainModel], named: &[Pubkey]) -> Result<()> {
-    check_all_live(live, named)?;
+    let before = kept(data_dir).ok().flatten().unwrap_or_default();
+    check_all_live(live, named, &before)?;
     keep(data_dir, named)
 }
 
@@ -74,22 +72,21 @@ pub(super) async fn settle(
     options: &WriteOptions,
     files: &ModelFiles,
     live: &[ChainModel],
-) -> Result<Choice> {
+) -> Result<Vec<Pubkey>> {
     if let Some(named) = &options.models {
         choose(&options.data_dir, live, named)?;
     }
     if let Some(models) = kept(&options.data_dir)? {
-        return Ok(Choice {
-            models,
-            is_kept: true,
-        });
+        return Ok(models);
     }
     let models = held(files, live).await?;
+    if let Some(chosen_meanwhile) = kept(&options.data_dir)? {
+        return Ok(chosen_meanwhile);
+    }
     if models.is_empty() {
         return Err(NoneChosen.into());
     }
-    Ok(Choice {
-        models,
-        is_kept: false,
-    })
+    keep(&options.data_dir, &models)?;
+    info!("this machine goes on with the {} models it already held, kept as its choice: change it with `neuron-node models`", models.len());
+    Ok(models)
 }
