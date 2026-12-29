@@ -17,6 +17,16 @@ The terminal's tests that run a real node need the built node, the model program
 
 The test that the server picks the build for newer processors (`apps/api/tests/start-script.test.ts`) needs Linux with AVX2, because `start.sh` reads `/proc/cpuinfo`.
 
+## Graphics cards on GitHub
+
+GitHub's machines have no graphics card. The Model workflow runs the engine's card tests on [llvmpipe](https://docs.mesa3d.org/drivers/llvmpipe.html), a driver that does a card's work on the processor. So a pull request that breaks the card's code turns red, and the bytes have to be the same as the processor's on one more driver.
+
+- **It never counts as proof of a card.** Only a check on the real card does ([the cards proven so far](../packages/model/engine/README.md)), and the public list never shows this one.
+- **It can't happen by accident.** The engine leaves such drivers out, unless it is built with `--features pretend-card`. No released program is, and there is no setting for it.
+- **stories15M is left out,** because it takes minutes without a card. stories260K runs in full.
+
+On Linux: `sudo apt-get install mesa-vulkan-drivers`, then `npm run model:test:pretend-card`.
+
 ## Known flaws in the Rust dependencies
 
 The Advisories workflow compares every `Cargo.lock` in the repo with [RustSec](https://rustsec.org), the public list of known flaws in Rust packages. It runs on each pull request, on each push to `main` or `staging`, and once a day, because a flaw can be published in a package that hasn't changed here. GitHub runs the daily check on `main` only. A new `Cargo.lock` is checked without being listed anywhere.

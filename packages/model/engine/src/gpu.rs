@@ -143,6 +143,10 @@ pub fn usable(cards: &[Card]) -> Vec<usize> {
     }
 }
 
+fn counts_as_a_card(kind: wgpu::DeviceType) -> bool {
+    kind != wgpu::DeviceType::Cpu || cfg!(feature = "pretend-card")
+}
+
 fn adapters() -> Vec<(wgpu::Adapter, Card)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let found: Vec<(wgpu::Adapter, Card)> = pollster::block_on(
@@ -150,8 +154,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
     )
     .into_iter()
     .map(|a| (a.get_info(), a))
-    // A driver that only pretends to be a card, on the processor (llvmpipe).
-    .filter(|(info, _)| info.device_type != wgpu::DeviceType::Cpu)
+    .filter(|(info, _)| counts_as_a_card(info.device_type))
     .map(|(info, a)| {
         let problem = (!a.features().contains(wgpu::Features::SHADER_INT64))
             .then(|| "no 64-bit integers in shaders".to_string());
