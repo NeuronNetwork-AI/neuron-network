@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import type { Bytes } from "../bytes.ts";
 import { fromBase64, toBase64 } from "../bytes.ts";
 import { DIGEST, KIND } from "./entry.ts";
@@ -8,9 +8,12 @@ const DEADLINE_MS = 10_000;
 export type Service = { readonly name: string; readonly ask: (method: string, params: readonly unknown[]) => Promise<unknown> };
 export type Listing = ReadonlyMap<string, string>;
 
-const content = z.tuple([z.base64(), z.literal("base64")]).transform(([data]) => data);
+const content = z.pipe(
+  z.tuple([z.base64(), z.literal("base64")]),
+  z.transform(([data]) => data),
+);
 const listed = z.array(z.object({ pubkey: z.string(), account: z.object({ data: content }) }));
-const accounts = z.object({ value: z.array(z.object({ data: content }).nullable()) });
+const accounts = z.object({ value: z.array(z.nullable(z.object({ data: content }))) });
 const reply = z.object({ result: z.unknown() });
 
 export function serviceAt(url: string): Service {

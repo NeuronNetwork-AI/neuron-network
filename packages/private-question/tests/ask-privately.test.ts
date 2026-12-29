@@ -1,0 +1,169 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { found } from "../../../tests/shared/found.ts";
+import { checkShown } from "../receipt/index.ts";
+import { refusedAs } from "./a-question.ts";
+import { all, askAt, reading, refusal } from "./a-scripted-site.ts";
+import type { Desk, Play } from "./a-scripted-site.ts";
+
+const words = (text: string) => ({ step: "words", text });
+const STARTS_OVER = { step: "starts-over" };
+
+async function twoSay(desk: Desk, [one, other]: readonly [number, number], says: string) {
+  const [first, second] = [await desk.writer(one), await desk.writer(other)];
+  return [first.started, await first.says(says), await first.ends(), second.started, await second.says(says), await second.ends()];
+}
+
+const twoAnswer: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")])];
+
+test("an answer from two machines is shown, checked, and handed over with what proves it", async (t) => {
+  const { steps, posts } = await askAt(t, [async (desk) => [reading([], 3), ...(await twoAnswer(desk))]]);
+  const taken = await all(steps);
+  const last = found(taken.pop());
+
+  assert.deepEqual(taken, [{ step: "waiting", ahead: 3 }, words("Yes.")]);
+  assert.equal(last.step, "answered");
+  assert.equal(new TextDecoder().decode(last.answer.words), "Yes.");
+  assert.equal(await checkShown({ ...last, place: { index: 0, path: [] }, slot: 0 }), "good");
+  assert.deepEqual(posts.map(({ name }) => name), ["ask", "read", "read", "stop"]);
+});
+
+test("the site gets a key nobody can guess and the locked question, and nothing about the words", async (t) => {
+  const { steps, posts } = await askAt(t, [twoAnswer]);
+  await all(steps);
+  const [ask, read, stop] = posts.map(({ body }) => body);
+
+  assert.match(String(ask?.["key"]), /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual([Object.keys(ask ?? {}), Object.keys(Object(ask?.["locked"]))], [["key", "locked"], ["suite", "openings", "fingerprint", "body"]]);
+  assert.deepEqual([read, stop], [{ key: ask?.["key"], from: 0 }, { key: ask?.["key"] }]);
+});
+
+test("each read starts after the last thing that was read", async (t) => {
+  const split: Play = async (desk) => {
+    const told = [...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")];
+    return [reading(told.slice(0, 4)), reading(told.slice(4))];
+  };
+  const { steps, posts } = await askAt(t, [split]);
+
+  assert.equal((await all(steps)).at(-1)?.step, "answered");
+  assert.deepEqual(posts.flatMap(({ name, body }) => (name === "read" ? [body["from"]] : [])), [0, 4]);
+});
+
+test("a machine that leaves before the other has begun is forgotten", async (t) => {
+  const { steps } = await askAt(t, [async (desk) => {
+    const gone = await desk.writer(2);
+    return [reading([gone.started, await gone.says("No"), gone.left, ...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")])];
+  }]);
+
+  assert.deepEqual((await all(steps)).map((step) => (step.step === "words" ? step.text : step.step)), ["Yes.", "answered"]);
+});
+
+test("when one of the two leaves, its place is taken and the words shown so far stay", async (t) => {
+  const { steps } = await askAt(t, [async (desk) => {
+    const [stays, leaves, comes] = [await desk.writer(0), await desk.writer(1), await desk.writer(2)];
+    const before = [stays.started, leaves.started, await stays.says("Yes, it is."), await leaves.says("Yes,"), leaves.left];
+    const after = [comes.started, await comes.says("Yes, it is."), await comes.ends(), await stays.ends(), await desk.signedBy([0, 2], "Yes, it is.")];
+    return [reading([...before, ...after])];
+  }]);
+
+  assert.deepEqual((await all(steps)).map((step) => (step.step === "words" ? step.text : step.step)), ["Yes,", " it is.", "answered"]);
+});
+
+test("when both leave, or the two differed, the page starts over with two others", async (t) => {
+  const endings = {
+    left: (one: string, other: string) => [{ tell: "left", machine: one }, { tell: "left", machine: other }],
+    differed: () => [{ tell: "checked-again" }],
+  };
+  for (const [name, ending] of Object.entries(endings)) {
+    const { steps } = await askAt(t, [async (desk) => {
+      const [one, other] = [await desk.writer(2), await desk.writer(3)];
+      const before = [one.started, other.started, await one.says("No. "), await other.says("No. ")];
+      return [reading([...before, ...ending(one.machine, other.machine), ...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")])];
+    }]);
+    const taken = await all(steps);
+
+    assert.deepEqual(taken.slice(0, -1), [words("No. "), STARTS_OVER, words("Yes.")], name);
+    assert.equal(taken.at(-1)?.step, "answered", name);
+  }
+});
+
+test("after starting over, a machine that leaves is replaced as before", async (t) => {
+  const { steps } = await askAt(t, [async (desk) => {
+    const [one, other, stays, leaves, comes] = [await desk.writer(3), await desk.writer(4), await desk.writer(0), await desk.writer(1), await desk.writer(2)];
+    const before = [one.started, other.started, one.left, other.left, stays.started, leaves.started, await stays.says("Yes."), await leaves.says("Yes"), leaves.left];
+    return [reading([...before, comes.started, await comes.says("Yes."), await stays.ends(), await comes.ends(), await desk.signedBy([0, 2], "Yes.")])];
+  }]);
+
+  assert.deepEqual((await all(steps)).map((step) => (step.step === "words" ? step.text : step.step)), ["starts-over", "Yes", ".", "answered"]);
+});
+
+test("when the site forgot the question, the same locked question is left there again", async (t) => {
+  const { steps, posts } = await askAt(t, [async (desk) => {
+    const one = await desk.writer(0);
+    return [reading([one.started, await one.says("Yes.")]), refusal(404, "box")];
+  }, twoAnswer]);
+  const taken = await all(steps);
+  const asks = posts.filter(({ name }) => name === "ask");
+
+  assert.deepEqual([taken[0], taken.at(-1)?.step], [STARTS_OVER, "answered"]);
+  assert.equal(asks.length, 2);
+  assert.deepEqual(asks[0], asks[1]);
+});
+
+test("a site that keeps forgetting is asked three times and no more", async (t) => {
+  const forgets: Play = async () => [refusal(404, "box")];
+  const { steps, posts } = await askAt(t, [forgets, forgets, forgets, twoAnswer]);
+
+  await assert.rejects(all(steps), { code: "box", message: "It said box." });
+  assert.equal(posts.filter(({ name }) => name === "ask").length, 3);
+});
+
+test("a site that refuses for another reason isn't asked again", async (t) => {
+  const { steps, posts } = await askAt(t, [async () => [refusal(429, "rate")], twoAnswer]);
+
+  await assert.rejects(all(steps), { code: "rate", message: "It said rate." });
+  assert.deepEqual(posts.map(({ name }) => name), ["ask", "read", "stop"]);
+});
+
+test("no answer is told with the reason", async (t) => {
+  const { steps } = await askAt(t, [async () => [reading([{ tell: "no-answer", why: "no-machines-left" }])]]);
+
+  assert.deepEqual(await all(steps), [{ step: "no-answer", why: "no-machines-left" }]);
+});
+
+test("an answer the site says is finished isn't taken without the whole of it, or with signatures for other words", async (t) => {
+  const cutShort: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")).slice(0, -1), await desk.signedBy([0, 1], "Yes.")])];
+  const never: Play = async (desk) => [reading([await desk.signedBy([0, 1], "Yes.")])];
+  const otherWords: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "No.")])];
+  const lastOf = async (play: Play) => (await all((await askAt(t, [play])).steps)).at(-1);
+
+  assert.deepEqual(await lastOf(cutShort), { step: "not-proven", why: "not-agreed" });
+  assert.deepEqual(await lastOf(never), { step: "not-proven", why: "not-agreed" });
+  assert.deepEqual(await lastOf(otherWords), { step: "not-proven", why: "wrong-signature" });
+});
+
+test("a changed piece, or a machine nobody asked, ends it with an error and the question is dropped", async (t) => {
+  const changed: Play = async (desk) => {
+    const [first, piece, ...rest] = await twoSay(desk, [0, 1], "Yes.");
+    return [reading([found(first), { ...found(piece), piece: Buffer.alloc(272).toString("base64") }, ...rest])];
+  };
+  const aThird: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), (await desk.writer(2)).started])];
+  for (const [play, why] of [[changed, "damaged"], [aThird, "outside-the-pair"]] as const) {
+    const { steps, posts } = await askAt(t, [play]);
+    await assert.rejects(all(steps), refusedAs(why));
+    assert.equal(posts.at(-1)?.name, "stop");
+  }
+});
+
+test("whoever stops asking, or leaves in the middle, has the question dropped at the site", async (t) => {
+  const says: Play = async (desk) => [reading(await twoSay(desk, [0, 1], "Yes."))];
+  const leaving = new AbortController();
+  const stopped = await askAt(t, [says], leaving.signal);
+  const left = await askAt(t, [says]);
+
+  await assert.rejects(async () => {
+    for await (const _ of stopped.steps) leaving.abort();
+  }, { name: "AbortError" });
+  for await (const _ of left.steps) break;
+  assert.deepEqual([stopped.posts.at(-1)?.name, left.posts.at(-1)?.name], ["stop", "stop"]);
+});

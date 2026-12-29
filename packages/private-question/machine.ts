@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import type { Bytes } from "./bytes.ts";
 import { fromBase64, sameBytes } from "./bytes.ts";
 import { openBytes } from "./cipher.ts";
@@ -10,12 +10,9 @@ import type { PrivateQuestion } from "./question.ts";
 import type { MachineKeys, Opened } from "./suite.ts";
 import { SUITE, suite, unwrapKey } from "./suite.ts";
 
-const bytes = (length: number) =>
-  z
-    .base64()
-    .transform(fromBase64)
-    .refine((value) => value.length === length);
-const count = z.int().nonnegative();
+const bytes = (length: number) => z.pipe(z.base64(), z.transform(fromBase64)).check(z.refine((value) => value.length === length));
+const count = z.int().check(z.nonnegative());
+const text = z.string().check(z.refine((words) => words.isWellFormed()));
 
 const lockedQuestion = z.object({
   suite: z.string(),
@@ -25,25 +22,21 @@ const lockedQuestion = z.object({
 });
 
 const conversation = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["system", "user", "model"]), text: z.string().refine((text) => text.isWellFormed()) })).min(1) }),
-  z.object({ kind: z.literal("tokens"), tokens: z.array(count).min(1) }),
+  z.object({ kind: z.literal("text"), turns: z.array(z.object({ from: z.enum(["system", "user", "model"]), text })).check(z.minLength(1)) }),
+  z.object({ kind: z.literal("tokens"), tokens: z.array(count).check(z.minLength(1)) }),
 ]);
 
 const privateQuestion = z.object({
-  model: z.string().regex(/^[0-9a-f]{64}$/),
+  model: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
   conversation,
-  seed: z
-    .string()
-    .regex(/^\d{1,20}$/)
-    .transform(BigInt)
-    .refine((seed) => seed < 2n ** 64n),
-  sampling: z.object({ temp: z.number().nonnegative(), minP: z.number().min(0).max(1), repeat: z.number().positive(), repeatWindow: count }),
-  longestAnswer: z.int().positive(),
+  seed: z.pipe(z.string().check(z.regex(/^\d{1,20}$/)), z.transform((digits: string) => BigInt(digits))).check(z.refine((seed) => seed < 2n ** 64n)),
+  sampling: z.object({ temp: z.number().check(z.nonnegative()), minP: z.number().check(z.gte(0), z.lte(1)), repeat: z.number().check(z.positive()), repeatWindow: count }),
+  longestAnswer: z.int().check(z.positive()),
   salt: bytes(32),
   requestId: bytes(32),
 });
 
-function parsed<Shape>(schema: z.ZodType<Shape>, value: unknown): Shape {
+function parsed<Shape>(schema: z.ZodMiniType<Shape>, value: unknown): Shape {
   const result = schema.safeParse(value);
   if (!result.success) throw new PrivateQuestionError("damaged");
   return result.data;

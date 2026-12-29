@@ -1,29 +1,29 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 import { fromBase64, toBase64 } from "../bytes.ts";
 import { PrivateQuestionError } from "../errors.ts";
 import type { KeptReceipt, Shown } from "./check.ts";
 
 const VERSION = 1;
 
-const bytes = z.base64().transform(fromBase64);
-const exactly = (length: number) => bytes.refine((value) => value.length === length);
-const address = z.string().regex(/^[0-9a-f]{64}$/);
-const count = z.int().nonnegative();
+const bytes = z.pipe(z.base64(), z.transform(fromBase64));
+const exactly = (length: number) => bytes.check(z.refine((value) => value.length === length));
+const address = z.string().check(z.regex(/^[0-9a-f]{64}$/));
+const count = z.int().check(z.nonnegative());
 const digest = exactly(32);
 
 const keptReceipt = z.object({
   version: z.literal(VERSION),
-  receipt: z.object({ question: digest, request: digest, answer: digest, model: address, machines: z.tuple([address, address]).readonly(), at: count }),
-  signatures: z.tuple([exactly(64), exactly(64)]).readonly(),
+  receipt: z.object({ question: digest, request: digest, answer: digest, model: address, machines: z.readonly(z.tuple([address, address])), at: count }),
+  signatures: z.readonly(z.tuple([exactly(64), exactly(64)])),
   place: z.object({ index: count, path: z.array(digest) }),
   slot: count,
 });
-const shown = keptReceipt.extend({
+const shown = z.extend(keptReceipt, {
   sent: bytes,
   answer: z.object({ words: bytes, ending: z.enum(["stopped", "finished", "longest"]), work: digest }),
 });
 
-function read<Kept>(schema: z.ZodType<Kept>, file: string): Kept {
+function read<Kept>(schema: z.ZodMiniType<Kept>, file: string): Kept {
   try {
     return schema.parse(JSON.parse(file));
   } catch (cause) {

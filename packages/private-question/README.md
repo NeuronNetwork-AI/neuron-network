@@ -9,7 +9,7 @@ const stream = await AnswerStream.open(answerKey); // write(bytes), finish({ end
 const answer = new AgreedAnswer(answerKeys, [{ machine, nonce }, { machine, nonce }]); // on the device
 ```
 
-How a device knows which machines are approved is in [registry/](registry/README.md), how two of them answer each question is in [pair/](pair/README.md), and the receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
+The device's whole side, from locking to checking, is one call in [ask/](ask/README.md). How it knows which machines are approved is in [registry/](registry/README.md), how two of them answer each question is in [pair/](pair/README.md), and the receipt that proves an answer afterwards is in [receipt/](receipt/README.md).
 
 ## What each side can count on
 
@@ -40,7 +40,7 @@ A new nonce for each answer matters: a machine asked twice would otherwise lock 
 
 - **The hybrid key exchange.** MLKEM768-X25519, also called X-Wing, is the one to name. It has a fixed number in the HPKE working group's draft ([draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/)). Neither that draft nor [X-Wing's](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/) is a finished standard, so the name in `suite` may have to change. The number and the exchange agree with version 05 of the first: a test opens the worked example in its appendix A.5.
 - **Libraries.** [`hpke`](https://github.com/panva/hpke) in TypeScript, with `@noble/post-quantum`, and the [`hpke`](https://crates.io/crates/hpke) crate in Rust. `@noble/post-quantum` says it was not independently audited, and so does the `x-wing` crate behind the Rust one. We found no audited library for this exchange in a browser, which the ticket asked for.
-- **They agree.** The [machine's own program](../model/private-machine/README.md) uses the Rust crate. A test there opens a question locked here, and `tests/real-machines.test.ts` starts two of those programs and reads their answer.
+- **They agree.** The [machine's own program](../model/private-machine/README.md) uses the Rust crate. A test there opens a question locked here, and [the server's](../../apps/api/private-questions/README.md) `tests/real-machines.test.ts` asks two of those programs through the real server.
 - **In a browser.** In Chrome on an Apple laptop, locking a question for 20 machines took 11 ms. It was 54 KB to send, and the device's side adds 26 KB to a page, compressed.
 
 ## What was decided, 2026-12-29

@@ -1,6 +1,6 @@
+import { Refused } from "../post.ts";
 import { rest } from "../rest.ts";
 import type { MachineProgram, News, Work } from "./program.ts";
-import { Refused } from "./server.ts";
 import type { Server } from "./server.ts";
 
 const TURN_EVERY_MS = 1000;

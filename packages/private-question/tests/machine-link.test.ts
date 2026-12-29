@@ -4,13 +4,13 @@ import type { TestContext } from "node:test";
 import { found } from "../../../tests/shared/found.ts";
 import { MachineLink } from "../machine-link/link.ts";
 import type { News, Work } from "../machine-link/program.ts";
-import { Refused } from "../machine-link/server.ts";
+import { Refused } from "../post.ts";
 import type { Orders, Turn } from "../machine-link/server.ts";
 
 const SITE = "https://site.test";
 const answer = { do: "answer", question: "q", locked: "{}" } as const;
 const started = { tell: "started", question: "q", nonce: "AAAA" } as const;
-const refusal = (error: string) => new Refused({ error, message: error });
+const refusal = (error: string) => new Refused(error, error);
 
 function linked(t: TestContext, replies: (Orders | Error)[]) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });

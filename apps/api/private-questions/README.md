@@ -2,7 +2,7 @@
 
 Passes locked questions to sealed machines and their locked answers back, and can read neither ([#107](https://github.com/NeuronNetwork-AI/neuron-network/issues/107)). **It is off, and no page uses it.** It opens only when `PRIVATE_MACHINES` lists the machines, and no real person's question may go through it before the conditions in [the lock's README](../../../packages/private-question/README.md#what-was-decided-2026-12-29) are met.
 
-Which machine answers what, and what happens when two answers differ, is decided by the [relay](../../../packages/private-question/pair/README.md). This folder carries its orders out.
+Which machine answers what, and what happens when two answers differ, is decided by the [relay](../../../packages/private-question/pair/README.md). This folder carries its orders out. The asker's side is in [ask/](../../../packages/private-question/ask/README.md).
 
 | Address | For |
 |---|---|

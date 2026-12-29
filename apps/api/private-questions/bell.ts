@@ -12,7 +12,7 @@ export class Bell {
         this.#waiting.delete(wake);
         resolve();
       };
-      const timer = setTimeout(wake, longestMs);
+      const timer = setTimeout(wake, longestMs).unref();
       this.#waiting.add(wake);
     });
   }

@@ -1,12 +1,9 @@
 import assert from "node:assert/strict";
-import http from "node:http";
-import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { createApi } from "../../contract/index.ts";
 import { PrivateRoom } from "../private-room.ts";
-import { privateQuestionRoutes } from "../routes.ts";
 import { aLockedQuestion, askersKey, joinFor, LISTED, NONCE, PIECE, SITE } from "./a-room.ts";
+import { aSite } from "./a-site.ts";
 
 const KEY = askersKey("k");
 const EXCHANGE = "A".repeat(1496);
@@ -19,18 +16,10 @@ type Given = { room?: PrivateRoom | null; allowed?: (client: string, calls: numb
 
 async function served(t: TestContext, { room = new PrivateRoom({ listed: LISTED, site: SITE, mostBytes: 1e7, onWrong: () => {} }), allowed }: Given = {}) {
   const costs: number[] = [];
-  const logged: string[] = [];
   const spend = allowed ?? ((_client: string, calls: number) => costs.push(calls) > 0);
-  const api = createApi({ features: [privateQuestionRoutes({ allowed: spend, room })], log: (line) => logged.push(line) });
-  await api.ready();
-  const server = http.createServer((req, res) => api.answer(req, res));
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => {
-    server.close();
-    server.closeAllConnections();
-  });
+  const { url, logged } = await aSite(t, { allowed: spend, room });
   const post = async (path: string, body: unknown) => {
-    const answer = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/feed/private/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
+    const answer = await fetch(`${url}/feed/private/${path}`, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body) });
     return { status: answer.status, body: (await answer.json()) as Record<string, any> };
   };
   return { post, costs, logged };
