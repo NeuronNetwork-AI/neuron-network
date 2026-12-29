@@ -1,4 +1,4 @@
-import type { Desk } from "../desk/Desk.ts";
+import type { Desk, PassWait } from "../desk/Desk.ts";
 import { announce } from "../desk/speak.ts";
 import { PASS_KEY } from "../memory/keys.ts";
 import { shortAddress } from "../../wallet/address.ts";
@@ -6,6 +6,14 @@ import type { Model } from "../models/model.ts";
 import { openWallet } from "./openWallet.ts";
 import type { Pass } from "../../wallet/pass.ts";
 import { readPass, renderWallet } from "./passes.ts";
+
+function startWaiting(): PassWait {
+  let resolve: PassWait["resolve"] = () => undefined;
+  const promise = new Promise<Pass | null>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
 
 export function holderPass(desk: Desk, model: Model): Promise<Pass | null> {
   const wallet = desk.wallet.current();
@@ -15,10 +23,9 @@ export function holderPass(desk: Desk, model: Model): Promise<Pass | null> {
     if (!desk.state().walletWindow.isOpen) openWallet(desk, model);
     return desk.passWait.promise;
   }
-  const { promise, resolve } = Promise.withResolvers<Pass | null>();
-  desk.passWait = { promise, resolve };
+  desk.passWait = startWaiting();
   openWallet(desk, model);
-  return promise;
+  return desk.passWait.promise;
 }
 
 export function disconnect(desk: Desk): void {

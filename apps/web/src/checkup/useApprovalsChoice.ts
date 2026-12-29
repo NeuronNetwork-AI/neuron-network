@@ -26,7 +26,6 @@ export function useApprovalsChoice({ report, removed, firstTold, onRemoved }: Ap
   const tick = (at: number, isOn: boolean) => {
     const others = [...unticked].filter((other) => other !== at);
     setUnticked(new Set(isOn ? others : [...others, at]));
-    setSending(false);
   };
 
   const remove = async () => {

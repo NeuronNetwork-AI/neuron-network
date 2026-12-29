@@ -19,7 +19,7 @@ type CardProps = { chain: LiveChain; member: CastMember; isWriting: boolean };
 function Card({ chain, member, isWriting }: CardProps) {
   const said = chain.turns.find((turn) => turn.who === member.id);
   return (
-    <a className="ex-card" href={addressHref(member.session)}>
+    <a className="ex-card" href={member.session && addressHref(member.session)}>
       <span className="ex-card__k">
         {member.name}
         {isWriting && (
@@ -31,7 +31,7 @@ function Card({ chain, member, isWriting }: CardProps) {
       </span>
       <strong>{linesOf(chain, member)}</strong>
       {said && <span className="ex-card__said">{said.line}</span>}
-      {!isTogether(chain) && (
+      {member.session && !isTogether(chain) && (
         <span className="mono">{`session ${shortened(member.session, 4)}`}</span>
       )}
     </a>
