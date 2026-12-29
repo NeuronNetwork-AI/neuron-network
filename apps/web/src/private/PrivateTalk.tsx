@@ -1,5 +1,7 @@
 import type { Exchange } from "./exchange.ts";
-import { progressText } from "./exchange.ts";
+import { answeredIn, progressText } from "./exchange.ts";
+import { KeepTalk } from "./KeepTalk.tsx";
+import { OpenKept } from "./OpenKept.tsx";
 import { QuestionBox } from "./QuestionBox.tsx";
 import { SaveAnswer } from "./SaveAnswer.tsx";
 import type { OpenTalk } from "./talk.ts";
@@ -13,7 +15,7 @@ function ExchangeLines({ exchange }: { readonly exchange: Exchange }) {
       <p className="talk__you">{question}</p>
       {answer && <p className="talk__model">{answer}</p>}
       <p className={`talk__state is-${progress.kind}`}>{progressText(exchange)}</p>
-      {progress.kind === "checked" && <SaveAnswer answered={progress.answered} />}
+      {"answered" in progress && <SaveAnswer answered={progress.answered} />}
     </li>
   );
 }
@@ -24,7 +26,8 @@ type PrivateTalkProps = {
 };
 
 export function PrivateTalk({ trial, openTalk }: PrivateTalkProps) {
-  const { exchanges, isAsking, ask, stop, startAgain } = useTalk(trial, openTalk);
+  const { exchanges, isAsking, ask, stop, startAgain, goOnFrom } = useTalk(trial, openTalk);
+  const answers = answeredIn(exchanges);
   return (
     <>
       <p className="talk__warning">
@@ -37,8 +40,10 @@ export function PrivateTalk({ trial, openTalk }: PrivateTalkProps) {
         ))}
       </ol>
       <QuestionBox isAsking={isAsking} onAsk={(text) => void ask(text)} onStop={stop} />
+      {answers.length > 0 && !isAsking && <KeepTalk answers={answers} />}
+      {exchanges.length === 0 && <OpenKept onOpen={goOnFrom} />}
       <p className="talk__fine">
-        {"The conversation is only in this tab. Closing it forgets everything. "}
+        {"The conversation is only in this tab. Closing it forgets everything you didn't save. "}
         {exchanges.length > 0 && (
           <button type="button" className="again" onClick={startAgain}>
             Forget it now

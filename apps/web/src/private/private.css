@@ -40,7 +40,8 @@
   font-size: var(--text-sm);
   color: var(--color-text-faint);
 }
-.talk__state.is-checked {
+.talk__state.is-checked,
+.talk__state.is-kept {
   color: var(--color-accent);
 }
 .talk__state.is-failed,
@@ -76,4 +77,39 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+.receipt__file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+}
+.receipt__file input {
+  max-width: 100%;
+  font: var(--text-md) / 1.5 var(--font-sans);
+  color: var(--color-text-primary);
+}
+.receipt__file input::file-selector-button {
+  min-height: 44px;
+  margin-right: var(--space-3);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-glass-active);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.keep__form,
+.keep__field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  justify-items: start;
+}
+.keep__field {
+  width: 100%;
+}
+.keep__form {
+  margin-top: var(--space-3);
 }

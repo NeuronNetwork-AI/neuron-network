@@ -18,6 +18,7 @@ export type About = {
   readonly sampling: Sampling;
   readonly longestAnswer: number;
   readonly system?: string;
+  readonly said?: readonly Turn[];
 };
 
 const sizeOf = (turn: Turn): number => textBytes(JSON.stringify(turn)).length + 1;
@@ -40,11 +41,12 @@ function aSeed(): bigint {
 
 export class PrivateConversation {
   readonly #about: About;
-  #said: readonly Turn[] = [];
+  #said: readonly Turn[];
   #isAsking = false;
 
   constructor(about: About) {
     this.#about = about;
+    this.#said = about.said ?? [];
   }
 
   get said(): readonly Turn[] {

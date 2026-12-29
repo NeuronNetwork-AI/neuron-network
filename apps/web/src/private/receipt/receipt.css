@@ -1,27 +1,5 @@
 @import "../../styles/tokens/media.css";
 
-.receipt__file {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-  justify-items: start;
-}
-.receipt__file input {
-  max-width: 100%;
-  font: var(--text-md) / 1.5 var(--font-sans);
-  color: var(--color-text-primary);
-}
-.receipt__file input::file-selector-button {
-  min-height: 44px;
-  margin-right: var(--space-3);
-  padding: 0 var(--space-4);
-  border: 0;
-  border-radius: var(--radius-md);
-  background: var(--color-glass-active);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
 .receipt__finding {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
