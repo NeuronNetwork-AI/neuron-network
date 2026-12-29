@@ -7280,6 +7280,203 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feed/private/lock-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Puts the same question in line again under other locks, in the place it had. Only while no machine has begun */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        /** @description 32 random bytes the asker's device made. Whoever has them can fetch the answer, which only the device can open */
+                        key: string;
+                        locked: {
+                            suite: string;
+                            openings: {
+                                /** @description A machine's key, in hex */
+                                machine: string;
+                                /** Format: byte */
+                                exchange: string;
+                                /** Format: byte */
+                                wrappedKey: string;
+                            }[];
+                            /**
+                             * Format: byte
+                             * @description Of the locked words and their key, together
+                             */
+                            fingerprint: string;
+                            /** Format: byte */
+                            body: string;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Default Response */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /** @enum {boolean} */
+                            kept: true;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "body" | "group";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "closed" | "box";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "asked";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "size";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "rate";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "server";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+                /** @description Default Response */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            /**
+                             * @description What went wrong, for the page
+                             * @enum {string}
+                             */
+                            error: "full";
+                            /** @description What to tell the reader */
+                            message: string;
+                            /** @description Seconds until it is worth trying again */
+                            retryIn?: number;
+                        };
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feed/private/read": {
         parameters: {
             query?: never;
@@ -7751,7 +7948,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A locked request from a forwarder (Oblivious HTTP, RFC 9458). Inside is an ask, a read or a stop, and the answer goes back locked */
+        /** A locked request from a forwarder (Oblivious HTTP, RFC 9458). Inside is an ask, new locks, a read or a stop, and the answer goes back locked */
         post: {
             parameters: {
                 query?: never;

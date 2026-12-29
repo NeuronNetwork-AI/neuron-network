@@ -8,7 +8,7 @@ import type { Door } from "./door.ts";
 import { ForwardedAnswers, Nothing, WayInAnswers } from "./schemas.ts";
 
 const LONGEST_FORWARDED = 2 * 1024 * 1024 + 4096;
-const MAY_BE_FORWARDED: ReadonlySet<string> = new Set(["ask", "read", "stop"].map((name) => `/feed/private/${name}`));
+const MAY_BE_FORWARDED: ReadonlySet<string> = new Set(["ask", "lock-again", "read", "stop"].map((name) => `/feed/private/${name}`));
 const NOWHERE: Answer = { status: 404, text: "" };
 
 async function answerHere(app: FastifyInstance, { path, authorization, body }: Request, forwarder: string): Promise<Answer> {
@@ -26,7 +26,7 @@ export function forwardedRoutes(door: Door): Feature {
     }, async () => ({ wayIn: toBase64(door.gateway.wayIn) }));
 
     app.post<{ Body: Buffer<ArrayBuffer> }>("/feed/private/forwarded", {
-      schema: { summary: "A locked request from a forwarder (Oblivious HTTP, RFC 9458). Inside is an ask, a read or a stop, and the answer goes back locked", response: ForwardedAnswers },
+      schema: { summary: "A locked request from a forwarder (Oblivious HTTP, RFC 9458). Inside is an ask, new locks, a read or a stop, and the answer goes back locked", response: ForwardedAnswers },
       config: { bytes: "message/ohttp-res" },
       bodyLimit: LONGEST_FORWARDED,
       onRequest: door.opensLock,

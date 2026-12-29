@@ -6,14 +6,14 @@ import { comeBackTo, forgetQuestion, PrivateConversation, readSlip, talkIn, writ
 import type { Slip, Step } from "../ask/index.ts";
 import { aQuestion, refusedAs } from "./a-question.ts";
 import { all, askAt, reading, refusal, twoSay } from "./a-scripted-site.ts";
-import type { Play } from "./a-scripted-site.ts";
+import type { Play, Reply } from "./a-scripted-site.ts";
 
 const { signal } = new AbortController();
 const inLine = reading([], 2);
 const answers: Play = async (desk) => [reading([...(await twoSay(desk, [0, 1], "Yes.")), await desk.signedBy([0, 1], "Yes.")])];
 
-async function closedWhileWaiting(t: TestContext, plays: readonly Play[]) {
-  const site = await askAt(t, plays);
+async function closedWhileWaiting(t: TestContext, plays: readonly Play[], refusedLocks: Reply[] = []) {
+  const site = await askAt(t, plays, { refusedLocks });
   const left = found((await site.steps.next()).value as Step | undefined);
   assert.deepEqual((await site.steps.next()).value, { step: "waiting", ahead: 2 });
   assert.equal(left.step, "left");
@@ -57,6 +57,39 @@ test("the slip is handed over before anything is sent", async (t) => {
 
   assert.equal(value?.step, "left");
   assert.deepEqual(posts, []);
+});
+
+const lockedForOneThatLeft = (slip: Slip): Slip => ({ ...slip, locked: { ...slip.locked, openings: slip.locked.openings.map((opening, at) => (at === 0 ? { ...opening, machine: "ff".repeat(32) } : opening)) } });
+
+test("a question locked for a machine that left the list is locked again under the same key, and costs no token", async (t) => {
+  const { kept, back, posts, approved } = await closedWhileWaiting(t, [async () => [inLine], async (desk) => [inLine, ...(await answers(desk))]]);
+  const steps: Step[] = [];
+  for await (const step of back(lockedForOneThatLeft(readSlip(kept)))) steps.push(step);
+  const [asked, again] = posts.filter(({ name }) => name === "ask" || name === "lock-again");
+  const openings = Object(again?.body["locked"]).openings as { machine: string }[];
+
+  assert.deepEqual(steps.map(({ step }) => step), ["left", "starts-over", "waiting", "words", "answered"]);
+  assert.deepEqual([again?.name, again?.token, again?.body["key"]], ["lock-again", undefined, asked?.body["key"]]);
+  assert.deepEqual(openings.map(({ machine }) => machine).sort(), approved.map(({ machine }) => machine).sort());
+  assert.deepEqual(namesOf(posts), ["ask", "read", "lock-again", "read", "read", "stop"]);
+});
+
+test("when machines had begun after all, the answer is read with the keys it was locked with", async (t) => {
+  const { kept, back, posts } = await closedWhileWaiting(t, [async (desk) => [inLine, ...(await answers(desk))]], [refusal(409, "asked")]);
+  const taken = await all(back(lockedForOneThatLeft(readSlip(kept))));
+
+  assert.equal(taken.at(-1)?.step, "answered");
+  assert.deepEqual(namesOf(posts), ["ask", "read", "lock-again", "read", "stop"]);
+});
+
+test("a site that forgot it is asked again with the new locks", async (t) => {
+  const { kept, back, posts } = await closedWhileWaiting(t, [async () => [inLine], answers], [refusal(404, "box")]);
+  const taken = await all(back(lockedForOneThatLeft(readSlip(kept))));
+  const again = posts.filter(({ name }) => name === "lock-again" || name === "ask").slice(1);
+
+  assert.equal(taken.at(-1)?.step, "answered");
+  assert.deepEqual(again.map(({ name }) => name), ["lock-again", "ask"]);
+  assert.deepEqual(again[0]?.body["locked"], again[1]?.body["locked"]);
 });
 
 test("a slip somebody wants to forget is dropped at the site too", async (t) => {

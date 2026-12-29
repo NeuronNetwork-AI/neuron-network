@@ -9,21 +9,25 @@ type Run = { ended: Ending | null; signed: SignedBy | null };
 
 export class Case {
   readonly question: Question;
+  readonly arrival: number;
   readonly disagreements: TwoSigned[] = [];
   readonly runs = new Map<string, Run>();
   waiting: Waiting | null = null;
   askedToSignAt = 0;
   #refusals = 0;
-  readonly #arrival: number;
   readonly #leftOut = new Set<string>();
 
   constructor(question: Question, arrival: number) {
     this.question = question;
-    this.#arrival = arrival;
+    this.arrival = arrival;
   }
 
   get attempt(): number {
     return this.#leftOut.size;
+  }
+
+  get isInLine(): boolean {
+    return this.runs.size === 0;
   }
 
   get isWritten(): boolean {
@@ -67,7 +71,7 @@ export class Case {
     const isStillToTry = (machine: string) => !this.#leftOut.has(machine) && !this.runs.has(machine);
     const machines = new Set(this.question.group.filter(isStillToTry));
     const needs = PAIR - this.runs.size;
-    return machines.size < needs ? null : { question: this.question.id, arrival: this.#arrival, needs, machines };
+    return machines.size < needs ? null : { question: this.question.id, arrival: this.arrival, needs, machines };
   }
 
   #endedAs(how: Ending): string[] {

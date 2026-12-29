@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { Forwarders, Purse, straightTo } from "../../../../packages/private-question/ask/index.ts";
+import { Refused } from "../../../../packages/private-question/post.ts";
 import { found } from "../../../../tests/shared/found.ts";
 import type { PrivateDesk } from "../open.ts";
 import { aForwarder } from "./a-forwarder.ts";
@@ -11,6 +12,7 @@ import { askersKey } from "./a-listed-machine.ts";
 import { aDesk } from "./a-room.ts";
 import { aSite } from "./a-site.ts";
 
+const isRefusedByTheAddress = (error: unknown): boolean => error instanceof Refused && error.code !== "";
 const DAY_MS = 86_400_000;
 const { signal } = new AbortController();
 const read = { name: "read", body: { key: askersKey("k"), from: 0 }, signal };
@@ -45,11 +47,12 @@ test("what the site answers comes back through the forwarder, refusals too, and 
   assert.deepEqual(logged, []);
 });
 
-test("only asking, reading and stopping can be forwarded, because tokens are counted by address", async (t) => {
+test("only what is about one question can be forwarded, because tokens are counted by address", async (t) => {
   const { forwarders, url } = await forwarded(t);
   const way = forwarders.forOneQuestion();
 
   for (const name of ["till", "tokens", "way-in", "machine/join", "forwarded", "../profile"]) await assert.rejects(way({ name, body: {}, signal }), { message: "The server answered 404." }, name);
+  for (const name of ["ask", "lock-again", "read", "stop"]) await assert.rejects(way({ name, body: {}, signal }), isRefusedByTheAddress, name);
   assert.equal(typeof (await straightTo(url)({ name: "till", body: {}, signal })), "object");
 });
 

@@ -9,7 +9,7 @@ import type { Asked, SignedReceipt, WholeAnswer } from "../receipt/index.ts";
 import { asMachine, asRegistryEntry } from "../registry/index.ts";
 import type { Entry } from "../registry/index.ts";
 import type { Way } from "../ways/straight.ts";
-import { Box, forgetQuestion, newKey } from "./box.ts";
+import { Box, forgetQuestion, lockAgain, newKey } from "./box.ts";
 import type { FromBox } from "./box.ts";
 import type { Purse } from "./purse.ts";
 import type { Slip } from "./slip.ts";
@@ -18,6 +18,7 @@ import { Unfolding } from "./unfolding.ts";
 
 const MOST_TRIES = 3;
 const GONE = "box";
+const BEGUN = "asked";
 
 type Asking = { readonly way: Way; readonly purse: Purse; readonly approved: readonly Entry[]; readonly signal: AbortSignal };
 export type PrivateAsk = Asking & { readonly question: PrivateQuestion };
@@ -91,6 +92,18 @@ async function* askOnce(asking: PrivateReturn): AsyncGenerator<Step> {
   }
 }
 
+async function* lockAgainOnce(before: PrivateReturn, slip: Slip): AsyncGenerator<Step> {
+  try {
+    await lockAgain(before.way, slip, before.signal);
+  } catch (error) {
+    if (!isRefusedAs(error, BEGUN)) throw error;
+    return yield* readOnce(before);
+  }
+  yield { step: "left", slip };
+  yield { step: "starts-over" };
+  yield* readOnce({ ...before, slip });
+}
+
 async function* untilAnswered(asking: PrivateReturn, firstTry: AsyncGenerator<Step>): AsyncGenerator<Step> {
   let trying = firstTry;
   for (let tries = 1; ; tries += 1) {
@@ -110,6 +123,14 @@ export async function* askPrivately({ question, ...asking }: PrivateAsk): AsyncG
   yield* untilAnswered(first, askOnce(first));
 }
 
+async function* readUnderNewLocks(before: PrivateReturn): AsyncGenerator<Step> {
+  const { approved, slip: { key, sent } } = before;
+  const slip = { key, ...(await lockQuestion(readQuestion(sent), approved.map(asMachine))) };
+  yield* untilAnswered({ ...before, slip }, lockAgainOnce(before, slip));
+}
+
 export async function* comeBackTo(asking: PrivateReturn): AsyncGenerator<Step> {
-  yield* untilAnswered(asking, readOnce(asking));
+  const approved = new Set(asking.approved.map(({ machine }) => machine));
+  const hasLostMachines = asking.slip.locked.openings.some(({ machine }) => !approved.has(machine));
+  yield* hasLostMachines ? readUnderNewLocks(asking) : untilAnswered(asking, readOnce(asking));
 }

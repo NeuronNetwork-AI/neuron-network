@@ -36,15 +36,13 @@ export class PrivateRelay {
   }
 
   ask(question: Question): Order[] {
-    if (this.#cases.has(question.id)) return [];
-    if (!isAGroup(question.group)) return [noAnswer(question.id, "bad-group")];
-    if (!this.hasRoomFor(question.bytes)) return [noAnswer(question.id, "line-full")];
-    const asked = new Case(question, this.#arrivals++);
-    this.#cases.set(question.id, asked);
-    this.#bytes += question.bytes;
-    return this.#findMachines(asked);
+    return this.#cases.has(question.id) ? [] : this.#open(question, this.#arrivals++);
   }
 
+  lockedAgain(before: string, question: Question): Order[] | null {
+    const asked = this.#cases.get(before);
+    return asked?.isInLine ? [...this.#close(asked), ...this.#open(question, asked.arrival)] : null;
+  }
   ready(machine: string): Order[] {
     return [...this.#dropWritingOf(machine), ...this.#begin(this.#desk.ready(machine))];
   }
@@ -90,6 +88,15 @@ export class PrivateRelay {
   aheadOf(question: string): number | null {
     const waiting = this.#cases.get(question)?.waiting;
     return waiting ? this.#desk.aheadOf(waiting) : null;
+  }
+
+  #open(question: Question, arrival: number): Order[] {
+    if (!isAGroup(question.group)) return [noAnswer(question.id, "bad-group")];
+    if (!this.hasRoomFor(question.bytes)) return [noAnswer(question.id, "line-full")];
+    const asked = new Case(question, arrival);
+    this.#cases.set(question.id, asked);
+    this.#bytes += question.bytes;
+    return this.#findMachines(asked);
   }
 
   #ended(question: string, machine: string, how: Ending, now: number): Order[] {
