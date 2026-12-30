@@ -86,7 +86,7 @@ These steps use Rust's GNU setup, the one that has been built on Windows.
 
 **Windows with an NVIDIA card.** On a PC with an RTX 3060, the small test model started and asked for work. With Qwen3-4B the card stopped mid-answer ("Parent device is lost"). Windows resets a card that stays busy for more than 2 seconds, which fits. A card that stops like that during the check at the start is left out.
 
-On another PC, with an RTX 3060 Ti (driver 621.40, Windows 10), the card gave the processor's answer byte for byte with the small test model, SmolLM2-360M and Qwen3-4B. It then passed the full SmolLM2-360M check 37 times in ten minutes without stopping. **That PC gives a card 8 seconds instead of 2,** so it doesn't show that Qwen3-4B holds on a PC with Windows' usual setting ([#49](https://github.com/NeuronNetwork-AI/neuron-network/issues/49)).
+On another PC, with an RTX 3060 Ti (driver 621.40, Windows 10), the same thing was found and fixed: now and then the card took 3.6 seconds over work that normally takes 0.2. After the fix, both models ran for 20 minutes without a pause, every answer matched the processor's byte for byte, and no piece of work took longer than 0.4 seconds. The fix comes with the release after 0.1.0. **It hasn't been tried yet on a PC that resets a card after 2 seconds,** because this one waits 8 ([#49](https://github.com/NeuronNetwork-AI/neuron-network/issues/49)).
 
 ## Making a release
 
