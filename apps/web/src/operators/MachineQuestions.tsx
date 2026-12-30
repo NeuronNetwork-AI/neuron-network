@@ -63,6 +63,25 @@ function KeptOrRemoved() {
   );
 }
 
+function NewerVersion() {
+  return (
+    <details>
+      <summary>How do I know when to update a machine?</summary>
+      <div className="faq__a">
+        <p>
+          Its log says so once a day while the network runs a newer version, and the list above
+          marks it as older. Nothing is downloaded or installed without you.
+        </p>
+        <p>
+          To update, stop the machine, get the newest release and start it again with the same
+          folder. It keeps its key and its models. When a version is about to get no more work, the
+          log also names the day.
+        </p>
+      </div>
+    </details>
+  );
+}
+
 function PayAndKey() {
   return (
     <details>
@@ -88,6 +107,7 @@ export function MachineQuestions() {
       <ModelAndCard />
       <CheckedCards />
       <KeptOrRemoved />
+      <NewerVersion />
       <PayAndKey />
     </>
   );

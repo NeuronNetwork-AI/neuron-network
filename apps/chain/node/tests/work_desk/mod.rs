@@ -6,6 +6,7 @@ use {
         config::{GenesisLane, LaneConfig, OutsideConfig},
         outside::{Signed, Take, KEY_HEADER, SIGNATURE_HEADER, TAKE},
         util::b64,
+        version::Oldest,
         Node, NodeOptions,
     },
     serde_json::Value,
@@ -21,6 +22,10 @@ pub struct Served {
 }
 
 pub async fn served(listed: &Keypair) -> Option<Served> {
+    served_from(listed, None).await
+}
+
+pub async fn served_from(listed: &Keypair, oldest: Option<Oldest>) -> Option<Served> {
     let blob = stories260k()?;
     let scratch = Scratch::new();
     let dir = scratch.path().to_path_buf();
@@ -36,6 +41,7 @@ pub async fn served(listed: &Keypair) -> Option<Served> {
         upgrades: LANE,
         lane: LaneConfig {
             outside: Some(outside),
+            oldest,
             ..LaneConfig::default()
         },
         ..options(&dir)

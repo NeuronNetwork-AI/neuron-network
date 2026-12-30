@@ -45,6 +45,9 @@ const FaultHere = z.strictObject({ reason: z.enum(FAULT_REASONS), model: z.strin
 
 const Reconnecting = z.boolean().meta({ description: "It was working just before this server restarted" });
 
+const Old = z.boolean().meta({ description: "The network runs a newer version" });
+const SaidSoftware = z.string().nullable().meta({ description: "The version of neuron-node it says it runs, or null when it hasn't said" });
+
 const Checker = z.strictObject({
   key: Key,
   first: Day,
@@ -63,6 +66,7 @@ const Checker = z.strictObject({
   solana: z.number().nullable().meta({ description: "The newest block it has read from Solana" }),
   answers: z.union([AnswersChecked, AnswersCounted]).nullable(),
   software: z.string(),
+  old: Old,
 });
 
 const Writer = z.strictObject({
@@ -75,6 +79,8 @@ const Writer = z.strictObject({
   cardBytes: z.number().optional(),
   shared: z.boolean().optional(),
   reconnecting: Reconnecting,
+  software: SaidSoftware,
+  old: Old,
 });
 
 const Pending = z.union([
@@ -106,7 +112,7 @@ export const CheckedCards = z.strictObject({ cards: z.array(CheckedKind) });
 export const Status = z.strictObject({ state: z.enum(["invited", "waiting", "unknown"]) });
 
 export const WalletMachines = z.strictObject({
-  machines: z.array(z.strictObject({ key: Key, status: z.enum(STATUSES), written: z.number(), wrong: z.number() })),
+  machines: z.array(z.strictObject({ key: Key, status: z.enum(STATUSES), written: z.number(), wrong: z.number(), software: SaidSoftware, old: Old })),
 });
 
 export const LinkPosted = z.object({ wallet: z.string().meta({ description: "The wallet that will sign" }), machine: Key }).meta({ title: "The machine to link" });

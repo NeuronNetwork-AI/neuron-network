@@ -1,6 +1,7 @@
 import { isRecord } from "../server/records.ts";
 import type { ConnectedWallet } from "../wallet/wallet.ts";
 import { numberOr, readable, textOr } from "./fields.ts";
+import { versionOf } from "./version.ts";
 import { dropMachinesPass, readMachinesPass } from "./machinesPass.ts";
 import type { PassKeeper } from "./machinesPass.ts";
 
@@ -14,6 +15,8 @@ export type Machine = {
   readonly status: string;
   readonly written: number;
   readonly wrong: number;
+  readonly software: string | null;
+  readonly old: boolean;
 };
 
 export type Look =
@@ -51,6 +54,8 @@ function parseMachine(machine: unknown): Machine | null {
     status: textOr(status, ""),
     written: numberOr(written, 0),
     wrong: numberOr(wrong, 0),
+    software: versionOf(machine["software"]),
+    old: machine["old"] === true,
   };
 }
 

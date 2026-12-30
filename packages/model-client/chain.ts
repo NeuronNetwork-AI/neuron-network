@@ -48,7 +48,7 @@ export type LlmModel = Partial<Pick<ConvertedModel, "parts" | "sha256" | "finger
 export type NodeStorage = { snapshot_every_slots: number; snapshots_keep: number; archive_max_bytes: number };
 export type NodeSettlement = { solana_rpc_url: string; chain_id: number; sequencer_keypair: string; every_blocks: number };
 export type NodeOperators = { keys: string[]; writeHere?: boolean; inviteKey?: string | null; gateKey?: string | null; site?: string | null; keepPayer?: boolean };
-export type NodeLane = { gpu?: boolean; authority?: string | null; from?: number | null; maxPositions?: number | null; operators?: NodeOperators | null };
+export type NodeLane = { gpu?: boolean; authority?: string | null; from?: number | null; maxPositions?: number | null; oldest?: string | null; operators?: NodeOperators | null };
 export type NodeOptions = {
   work: string;
   programSo: string;
@@ -316,7 +316,7 @@ export async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPo
     ...(settlement ? { settlement } : {}),
     // Only when asked for: a neuron-node from before upgrades doesn't know the section.
     ...(postQuantumKeys || bigModels || lane ? { upgrades: { ...(postQuantumKeys ? { post_quantum_keys: true } : {}), ...(bigModels ? { big_models: true } : {}), ...(wideModels ? { wide_models: true } : {}), ...laneUpgrade(lane) } } : {}),
-    ...(lane && (lane.gpu || lane.operators) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}), ...(lane.operators.gateKey ? { gate_key: lane.operators.gateKey } : {}), ...(lane.operators.site ? { site: lane.operators.site } : {}), ...(lane.operators.keepPayer ? { keep_owners: [payer.publicKey.toBase58()] } : {}) } } : {}) } } : {}),
+    ...(lane && (lane.gpu || lane.operators || lane.oldest) ? { lane: { ...(lane.gpu ? { gpu: true } : {}), ...(lane.oldest ? { oldest: lane.oldest } : {}), ...(lane.operators ? { outside: { keys: lane.operators.keys, write_here: lane.operators.writeHere !== false, ...(lane.operators.inviteKey ? { invite_key: lane.operators.inviteKey } : {}), ...(lane.operators.gateKey ? { gate_key: lane.operators.gateKey } : {}), ...(lane.operators.site ? { site: lane.operators.site } : {}), ...(lane.operators.keepPayer ? { keep_owners: [payer.publicKey.toBase58()] } : {}) } } : {}) } } : {}),
     genesis: {
       ...(lane && (lane.authority || lane.maxPositions) ? { lane: { ...(lane.authority ? { authority: new PublicKey(lane.authority).toBase58() } : {}), ...(lane.maxPositions ? { max_positions: lane.maxPositions } : {}) } } : {}),
       accounts: [

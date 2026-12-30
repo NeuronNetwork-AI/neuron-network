@@ -1,6 +1,7 @@
 import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
 import { numberOr } from "./fields.ts";
+import { versionOf } from "./version.ts";
 
 export type Writer = {
   readonly key: string;
@@ -12,6 +13,8 @@ export type Writer = {
   readonly cardBytes: number;
   readonly shared: boolean;
   readonly reconnecting: boolean;
+  readonly software: string | null;
+  readonly old: boolean;
 };
 
 function countsOf({ written, late, wrong }: JsonRecord) {
@@ -32,5 +35,7 @@ export function parseWriter(writer: unknown): Writer | null {
     cardBytes: numberOr(cardBytes, 0),
     shared: shared === true,
     reconnecting: reconnecting === true,
+    software: versionOf(writer["software"]),
+    old: writer["old"] === true,
   };
 }

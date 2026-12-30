@@ -1644,6 +1644,8 @@ export interface paths {
                                     recorded: string[];
                                 }) | null;
                                 software: string;
+                                /** @description The network runs a newer version */
+                                old: boolean;
                             }[];
                             /** @description Machines that write answers, or null where nobody can lend one */
                             writers: {
@@ -1659,6 +1661,10 @@ export interface paths {
                                 shared?: boolean;
                                 /** @description It was working just before this server restarted */
                                 reconnecting: boolean;
+                                /** @description The version of neuron-node it says it runs, or null when it hasn't said */
+                                software: string | null;
+                                /** @description The network runs a newer version */
+                                old: boolean;
                             }[] | null;
                             pending: ({
                                 /** @description The machine's address */
@@ -2183,6 +2189,10 @@ export interface paths {
                                 status: "waiting for its card check" | "waiting for the gate" | "not checked yet" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
                                 written: number;
                                 wrong: number;
+                                /** @description The version of neuron-node it says it runs, or null when it hasn't said */
+                                software: string | null;
+                                /** @description The network runs a newer version */
+                                old: boolean;
                             }[];
                         };
                     };

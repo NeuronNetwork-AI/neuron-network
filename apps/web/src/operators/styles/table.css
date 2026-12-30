@@ -73,6 +73,11 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+.older {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-text-faint);
+}
 .res.is-same {
   color: var(--color-text-primary);
 }

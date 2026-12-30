@@ -1,5 +1,6 @@
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { pass, refuse } from "../../http/index.ts";
+import { versionIn } from "../versions/version.ts";
 
 const KB = 1024;
 const CALL_MAX = {
@@ -28,5 +29,7 @@ export function passWork(req: IncomingMessage, res: ServerResponse, nodeUrl: str
   if (!(length >= 1 && length <= max)) return refuse(req, res, 413, "size", `A call is 1 to ${max} bytes, and says how long it is.`);
   const headers: OutgoingHttpHeaders = { "Content-Length": length };
   for (const name of ["x-neuron-key", "x-neuron-signature"]) if (req.headers[name]) headers[name] = req.headers[name];
+  const software = req.headers["user-agent"];
+  if (software !== undefined && versionIn(software)) headers["user-agent"] = software;
   return pass(req, res, new URL(url, nodeUrl), headers, answered);
 }

@@ -30,8 +30,11 @@ pub mod settlement;
 pub mod snapshot;
 pub mod store;
 pub mod sync;
+mod turned_away;
 pub mod upload;
 pub mod util;
+pub mod version;
+pub mod version_news;
 pub mod wallet_words;
 pub mod write;
 

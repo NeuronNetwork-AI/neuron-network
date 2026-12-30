@@ -6,6 +6,7 @@ import { answersText, modelsText } from "./modelAnswers.ts";
 import type { Pending } from "./operatorList.ts";
 import { oddText, resultOf } from "./reportResult.ts";
 import { grouped } from "./wording.ts";
+import { versionFact } from "./version.ts";
 import type { Writer } from "./writer.ts";
 
 const RECONNECTING = "Reconnecting after an update";
@@ -40,6 +41,7 @@ function writerFacts(writer: Writer): readonly Fact[] {
     ["Answers written", grouped(writer.written)],
     ["Late", grouped(writer.late)],
     ["Wrong", grouped(writer.wrong)],
+    ["Version", versionFact(writer)],
     ["Status", writerStatus(writer)],
   ];
 }
@@ -58,6 +60,7 @@ function checkerFacts(checker: Checker, { models }: FactSources): readonly Fact[
     ["Blocks run again", grouped(checked)],
     ...factIfKnown("Answers", answersText(answers)),
     ...factIfKnown("Models", modelsText(answers, models)),
+    ["Version", versionFact(checker)],
     resultFact(checker),
     ...factIfKnown("Odd one out", oddText(checker)),
     ["Solana", solana === null ? "Not compared" : `Matches at block ${grouped(solana)}`],

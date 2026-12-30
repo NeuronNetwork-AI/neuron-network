@@ -72,5 +72,5 @@ test("the machines of a wallet are listed with their status, and only that walle
   const l = lending({ [m1.publicKey.toBase58()]: { wallet: wallet.publicKey.toBase58(), at: 1, letIn: false }, [m2.publicKey.toBase58()]: { wallet: other.publicKey.toBase58(), at: 1, letIn: false } });
   const said = await ask(t, l, "/feed/operators/mine", { pass: passOf(l, wallet) });
   assert.equal(said.status, 200);
-  assert.deepEqual(said.body.machines, [{ key: m1.publicKey.toBase58(), status: "waiting for its card check", written: 0, wrong: 0 }]);
+  assert.deepEqual(said.body.machines, [{ key: m1.publicKey.toBase58(), status: "waiting for its card check", written: 0, wrong: 0, software: null, old: false }]);
 });

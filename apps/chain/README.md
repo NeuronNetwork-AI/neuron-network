@@ -275,6 +275,7 @@ trust_answers = false        # true: none
 second_look_idle = "all"     # level 0 answers read again before their block, while a card is idle
 second_look_busy = "1/10"    # the same, while every card is busy
 check_wait_ms = 10000        # how long a level 1 answer waits for another machine to read it
+# oldest = "0.2.0 from 2027-01-15"  # machines on an older neuron-node get no work from that day (UTC)
 ```
 
 These are the defaults, except for the two switches and the authority, which are off unless set.

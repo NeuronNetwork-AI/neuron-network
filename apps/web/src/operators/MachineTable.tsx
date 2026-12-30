@@ -1,4 +1,5 @@
 import { STATUS_MEANINGS } from "./machineStatuses.ts";
+import { OlderVersion } from "./OlderVersion.tsx";
 import { shortKey } from "./wording.ts";
 import type { Machine } from "./yourMachines.ts";
 
@@ -7,6 +8,7 @@ function MachineRow({ machine }: { readonly machine: Machine }) {
     <tr>
       <td data-label="Machine" title={machine.key}>
         {shortKey(machine.key)}
+        <OlderVersion machine={machine} />
       </td>
       <td data-label="Status" title={STATUS_MEANINGS[machine.status]}>
         {machine.status}

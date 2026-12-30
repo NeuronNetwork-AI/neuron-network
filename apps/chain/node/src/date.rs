@@ -26,6 +26,14 @@ pub fn day(at: i64) -> String {
     date
 }
 
+pub fn is_day(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    let has_shape = parts.iter().map(|part| part.len()).eq([4, 2, 2]);
+    let numbers: Vec<u32> = parts.iter().flat_map(|part| part.parse()).collect();
+    has_shape
+        && matches!(numbers[..], [_, month, day] if (1..=12).contains(&month) && (1..=31).contains(&day))
+}
+
 pub fn is_same_day(one: i64, other: i64) -> bool {
     one.div_euclid(DAY_SECS) == other.div_euclid(DAY_SECS)
 }

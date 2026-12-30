@@ -14,6 +14,11 @@ export function keyOf(row: Row): string {
   return row.kind === "checker" ? row.checker.key : row.pending.key;
 }
 
+export function machineOf(row: Row): Writer | Checker | null {
+  if (row.kind === "pending") return null;
+  return row.kind === "writer" ? row.writer : row.checker;
+}
+
 export function jobOf(row: Row): Job {
   if (row.kind === "pending") return row.pending.job;
   return row.kind === "writer" ? "writes" : "checks";

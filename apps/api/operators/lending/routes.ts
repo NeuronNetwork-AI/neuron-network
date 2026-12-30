@@ -5,6 +5,7 @@ import type { Allowed } from "../../http/index.ts";
 import { refuseSignIn, type WalletSignIn } from "../../wallet-gate/index.ts";
 import { LinkAnswers, LinkPosted, MineAnswers, PassPosted, StatusAnswers, StatusAsked } from "../schemas.ts";
 import { READ_CALLS } from "../too-many.ts";
+import type { Versions } from "../versions/machine-versions.ts";
 import { isAddress } from "./address.ts";
 import type { Lending } from "./lending.ts";
 import { joinStatus } from "./machines.ts";
@@ -21,8 +22,9 @@ const LENDING_PATHS = ["link", "mine", "sign-in", "sign-out"].map((name) => `/fe
 
 export type LendingLists = { dataDir: string; first: string[]; chances: number };
 export type OpenLending = Pick<Lending, "prepareLink" | "mine"> & { signIns: Pick<WalletSignIn, "prepare" | "signIn" | "walletOf" | "signOut"> };
-type LendingParts = { allowed: Allowed; lists: LendingLists | null; lending: OpenLending | null; log: (line: string) => void };
+type LendingParts = { allowed: Allowed; lists: LendingLists | null; lending: OpenLending | null; versions: () => Promise<Versions>; log: (line: string) => void };
 export type OpenLendingParts = Pick<LendingParts, "allowed" | "log"> & { lending: OpenLending };
+type MachineParts = OpenLendingParts & Pick<LendingParts, "versions">;
 
 const queryOf = ({ raw }: FastifyRequest): URLSearchParams => new URL(raw.url ?? "", "http://x").searchParams;
 const textIn = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -41,7 +43,7 @@ function joiningRoute({ allowed, lists, log }: LendingParts): Feature {
   };
 }
 
-function machineRoutes({ allowed, lending, log }: OpenLendingParts): Feature {
+function machineRoutes({ allowed, lending, versions, log }: MachineParts): Feature {
   return async (app) => {
     typed(app).post("/feed/operators/link", {
       schema: { summary: "The words a wallet signs to link a machine to it", body: documented(LinkPosted), response: LinkAnswers },
@@ -62,8 +64,9 @@ function machineRoutes({ allowed, lending, log }: OpenLendingParts): Feature {
     }, async ({ body }, reply) => {
       const wallet = lending.signIns.walletOf(body["pass"]);
       if (!wallet) return reply.code(401).send(SIGN_IN_FIRST);
+      const { ofMachine } = await versions();
       try {
-        return { machines: lending.mine(wallet) };
+        return { machines: lending.mine(wallet).map((machine) => ({ ...machine, ...ofMachine(machine.key) })) };
       } catch (e) {
         log(`lending: a wallet's machines can't be read (${wordsOf(e)})`);
         return reply.code(500).send(CANT_LIST);
@@ -77,10 +80,10 @@ const closedRoutes: Feature = async (app) => {
 };
 
 export function lendingRoutes(parts: LendingParts): Feature {
-  const { allowed, lending, log } = parts;
+  const { allowed, lending, versions, log } = parts;
   return async (app) => {
     app.register(joiningRoute(parts));
-    app.register(lending ? machineRoutes({ allowed, lending, log }) : closedRoutes);
+    app.register(lending ? machineRoutes({ allowed, lending, versions, log }) : closedRoutes);
     if (lending) app.register(signInRoutes({ allowed, lending, log }));
   };
 }
