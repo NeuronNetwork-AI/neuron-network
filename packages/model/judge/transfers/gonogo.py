@@ -1,4 +1,4 @@
-"""Step 1 go/no-go: do real examples teach a model more than rules? Holds out one drain family at a time (and a fifth of the ordinary wallets), and compares two rules with three small learned models on the facts from facts.cjs. Usage: python3 packages/model/judge/transfers/gonogo.py packages/model/judge/transfers/data/facts.jsonl"""
+"""Step 1 go/no-go: do real examples teach a model more than rules? Holds out one drain family at a time (and a fifth of the ordinary wallets), and compares two rules with three small learned models on the facts from facts.ts. Usage: python3 packages/model/judge/transfers/gonogo.py packages/model/judge/transfers/data/facts.jsonl"""
 import warnings; warnings.filterwarnings("ignore")
 import json, sys, random
 import numpy as np

@@ -1,0 +1,27 @@
+.wallet {
+  max-width: 420px;
+  padding: var(--space-6);
+}
+.wallet[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.wallet__head {
+  display: flex;
+  align-items: center;
+}
+.wallet h2 {
+  font-size: var(--text-xl);
+  font-weight: 500;
+  letter-spacing: var(--tracking-heading);
+}
+.wallet__lede {
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+.wallet__fine {
+  font-size: var(--text-sm);
+  color: var(--color-text-faint);
+  text-wrap: pretty;
+}

@@ -10,7 +10,7 @@ pub use {
     cards::{SentAnswer, Unchecked},
     entry::{By, CheckJob, Checked, Lapsed, Look, Next, QueueEntry, Verdict, Wrote},
     numbers::are_numbers_due,
-    operators::{Call, Check, Heard, Job, NotTaken, Sharing},
+    operators::{Call, Check, Heard, Job, NotTaken, Reader, Sharing},
 };
 
 use {

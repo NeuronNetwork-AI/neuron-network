@@ -1,5 +1,5 @@
-# Neuron Terminal, always on: a Neuron rollup node with the LLM program at genesis, and the
-# driver (apps/terminal/server.cjs) that keeps the characters talking on it, turn after turn.
+# The API server, always on: a Neuron rollup node with the LLM program at genesis, and the
+# driver (apps/api/server.ts) that keeps the characters talking on it, turn after turn.
 # Built by Railway from the repo root (service variable
 # RAILWAY_DOCKERFILE_PATH=deploy/terminal/Dockerfile). The site proxies its feed at /feed.
 
@@ -12,6 +12,7 @@ COPY packages/model/Cargo.toml packages/model/Cargo.lock packages/model/
 COPY packages/model/core packages/model/core
 COPY packages/model/cli packages/model/cli
 COPY packages/model/engine packages/model/engine
+COPY packages/model/private-machine packages/model/private-machine
 COPY apps/chain/Cargo.toml apps/chain/Cargo.lock apps/chain/
 COPY apps/chain/sequencer apps/chain/sequencer
 COPY apps/chain/node apps/chain/node
@@ -59,20 +60,30 @@ COPY LICENSES /src/packages/model/weights/LICENSES
 COPY NOTICE NOTICE
 COPY LICENSES LICENSES
 # The LLM program's rollup build (sol_infer). Built with `npm run model:build-programs`;
-# see apps/terminal/deploy/README.md for its sha256 and how to refresh it.
-COPY apps/terminal/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
-COPY apps/terminal apps/terminal
+# see apps/api/deploy/README.md for its sha256 and how to refresh it.
+COPY apps/api/deploy/neuron_llm_rollup.so apps/chain/target/deploy/neuron_llm_rollup.so
+COPY apps/api apps/api
 COPY packages/model-client packages/model-client
+COPY packages/private-question packages/private-question
 COPY packages/model/scripts packages/model/scripts
 RUN mkdir deploy llm \
- && ln -s ../apps/terminal/deploy deploy/terminal \
+ && ln -s api apps/terminal \
+ && ln -s ../apps/api/deploy deploy/terminal \
  && ln -s apps/chain rollup \
  && ln -s ../packages/model/target llm/target \
- && ln -s ../apps/terminal/server.cjs llm/terminal.cjs \
- && ln -s ../apps/terminal/scripts/asks-backup.cjs ../apps/terminal/scripts/picks-backup.cjs ../apps/terminal/scripts/profiles-backup.cjs ../apps/terminal/scripts/story-backup.cjs ../apps/terminal/scripts/pages-check.cjs llm/ \
- && ln -s ../packages/model/scripts/close.cjs ../packages/model/scripts/live.cjs ../packages/model/scripts/replay.cjs ../packages/model/scripts/run-chain.cjs ../packages/model/scripts/story-check.cjs llm/
-COPY packages/lane-client/index.cjs packages/lane-client/client.cjs packages/lane-client/lane.cjs packages/lane-client/sender.cjs packages/lane-client/tokenizer.cjs packages/lane-client/errors.cjs packages/lane-client/package.json packages/lane-client/
-# What a picture of a reader's character is drawn from (apps/terminal/profile/card.cjs): the mark, the smoke
+ && ln -s server.ts apps/api/server.cjs \
+ && ln -s ../apps/api/server.ts llm/terminal.cjs \
+ && for script in asks-backup picks-backup profiles-backup story-backup pages-check; do \
+      ln -s "$script.ts" "apps/api/scripts/$script.cjs" && ln -s "../apps/api/scripts/$script.ts" "llm/$script.cjs" || exit 1; \
+    done \
+ && ln -s ../packages/model/scripts/close.ts llm/close.cjs \
+ && ln -s ../packages/model/scripts/live.ts llm/live.cjs \
+ && ln -s ../packages/model/scripts/replay.ts llm/replay.cjs \
+ && ln -s ../packages/model/scripts/run-chain.ts llm/run-chain.cjs \
+ && ln -s ../packages/model/scripts/story-check.ts llm/story-check.cjs \
+ && for script in close live replay run-chain story-check; do ln -sf "$script.ts" "packages/model/scripts/$script.cjs" || exit 1; done
+COPY packages/lane-client/index.ts packages/lane-client/client.ts packages/lane-client/lane.ts packages/lane-client/sender.ts packages/lane-client/tokenizer.ts packages/lane-client/errors.ts packages/lane-client/package.json packages/lane-client/
+# What a picture of a reader's character is drawn from (apps/api/profile/picture-files.ts): the mark, the smoke
 # behind it and JetBrains Mono, each where the repo has it. Satoshi came with the weights.
 COPY apps/site/brand/neuron-mark.png apps/site/brand/neuron-mark.png
 COPY apps/site/fonts/jetbrains-mono.woff2 apps/site/fonts/jetbrains-mono.woff2
@@ -84,4 +95,4 @@ ENV NODE_ENV=production PORT=8080 NEURON_MODEL=smollm2-360m-instruct TERMINAL_ST
 EXPOSE 8080
 # Listen on the private network (IPv6 and IPv4), pace turns for reading, and keep one chain
 # going: the node snapshots it and archives old blocks, so memory and disk stay bounded.
-CMD ["sh", "apps/terminal/deploy/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]
+CMD ["sh", "apps/api/deploy/start.sh", "--host", "::", "--pause-ms", "2500", "--keep-chain"]

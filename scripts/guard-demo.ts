@@ -63,9 +63,7 @@ import {
   requestPda,
   vaultAddress,
 } from "../packages/sdk/src";
-
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Llm, loadInfo, CLI, readKeypair } = require("../packages/model-client/index.cjs");
+import { loadModelClient } from "./model-client";
 
 const REPO = path.resolve(__dirname, "..");
 const KEYS = path.join(os.homedir(), ".config/neuron");
@@ -108,6 +106,7 @@ const PAYEE_KNOWN = 267;
 const FIRST_CATEGORY = 269;
 
 async function main() {
+  const { Llm, loadInfo, CLI, readKeypair } = await loadModelClient();
   const cluster = arg("cluster") || "localnet";
   if (!URLS[cluster])
     throw new Error(`--cluster is localnet or devnet, not ${cluster}`);

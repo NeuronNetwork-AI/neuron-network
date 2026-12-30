@@ -1,17 +1,11 @@
-// What a machine hosts and what lets it in. The manual set-up's write commands follow the
-// models picked (/feed/models, apps/terminal/models/modellist.cjs): with every one picked they need no --models.
-// "Your machines" says how much NEURON a wallet needs to let its machines in, from the same rule
-// the holders' model has (/feed/chat, apps/terminal/chat/chats.cjs offered()), since both go through one gate.
 (() => {
   const dollars = (v) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
   const when = (iso) => `${new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" })} UTC`;
 
-  /** The write command for the models picked, out of `all` addresses. */
-  function command(base, picked, all) {
-    return picked.length === all.length ? base : `${base} --models ${picked.join(",")}`;
+  function command(base, picked) {
+    return picked.length === 0 ? base : `${base} --models ${picked.join(",")}`;
   }
 
-  /** How much NEURON is enough, in a sentence or two, from the holders' rule { minUsd, minFrom } at time `now`. */
   function minimum(rule, now) {
     if (!rule.minUsd) return "Any amount counts.";
     const keep = `${dollars(rule.minUsd)} of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.`;
@@ -19,7 +13,6 @@
     return `From ${when(rule.minFrom)}, hold ${keep} Until then any amount counts.`;
   }
 
-  /** A download's size, for the page. */
   function size(bytes) {
     return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
   }
@@ -45,9 +38,8 @@
   const boxes = () => [...ui.list.querySelectorAll("input")];
 
   function write() {
-    const all = boxes().map((b) => b.value);
     const picked = boxes().filter((b) => b.checked).map((b) => b.value);
-    for (const w of writes) w.textContent = command(w.dataset.base, picked, all);
+    for (const w of writes) w.textContent = command(w.dataset.base, picked);
   }
 
   function changed(e) {
@@ -74,12 +66,11 @@
     try {
       data = await get("/feed/models");
     } catch {
-      return; // the commands stay as they are: every model the chain has
+      return;
     }
     const hosted = (data.models || []).filter((m) => m.address);
-    if (hosted.length < 2) return;
     ui.list.replaceChildren(...hosted.map(option));
-    ui.pick.hidden = false;
+    ui.pick.hidden = hosted.length < 2;
     write();
   }
 
@@ -88,7 +79,7 @@
       const held = ((await get("/feed/chat")).models || []).find((m) => m.holders);
       if (held) ui.min.textContent = minimum(held, Date.now());
     } catch {
-      // "enough NEURON" stands alone
+      return;
     }
   }
 

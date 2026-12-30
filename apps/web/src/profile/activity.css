@@ -1,0 +1,66 @@
+@import "../styles/tokens/media.css";
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+@media (--below-tablet) {
+  .stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.stat {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-5);
+}
+.stat__n {
+  font: 500 var(--text-2xl)/1.1 var(--font-mono);
+  letter-spacing: var(--tracking-display);
+  color: var(--color-text-primary);
+}
+.stat__l {
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+.qs {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.q {
+  display: grid;
+  gap: var(--space-1);
+}
+.q__asked {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+.q__asked span {
+  color: var(--color-text-faint);
+}
+.q__answer {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+}
+.fine {
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: var(--color-text-faint);
+}
+@media (--phone) {
+  .next .btn,
+  .panel__row > .btn {
+    flex: 1 1 100%;
+  }
+}

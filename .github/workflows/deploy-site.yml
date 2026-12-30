@@ -8,6 +8,9 @@ on:
     branches: [main]
     paths:
       - "apps/site/**"
+      - "apps/web/**"
+      - "packages/sdk/idl/**"
+      - "packages/private-question/**"
       - "deploy/site/**"
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:

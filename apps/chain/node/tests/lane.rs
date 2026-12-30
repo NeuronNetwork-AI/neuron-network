@@ -1226,7 +1226,7 @@ fn a_held_answer_the_model_does_not_write_stops_the_node_at_the_block_that_held_
             .expect("a mismatch"),
         Ok(mut replayed) => replayed.chain.check_pending().expect_err("a wrong model"),
     };
-    let text = mismatch.details.join("\n");
+    let text = mismatch.to_string();
     assert!(text.contains("held in block"), "{text}");
     assert!(text.contains("; word "), "{text}");
     let held_in: u64 = text

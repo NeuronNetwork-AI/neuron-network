@@ -1,4 +1,5 @@
 use {
+    super::operators::Reader,
     crate::lane::core::request::RequestKey,
     neuron_sequencer::lane::{Answer, Conversation},
     solana_clock::Slot,
@@ -121,11 +122,22 @@ impl Entry {
         }
     }
 
-    pub fn offered_to(&self, key: &Pubkey) -> bool {
-        match &self.status {
-            Status::Offered { by, .. } => *by != By::Machine(*key) && !self.skipped.contains(key),
-            _ => false,
+    pub fn offered_to(&self, reader: &Reader, now: Instant) -> bool {
+        let Status::Offered {
+            by, until, state, ..
+        } = &self.status
+        else {
+            return false;
+        };
+        if self.skipped.contains(reader.key) {
+            return false;
         }
+        let By::Machine(writer) = by else {
+            return true;
+        };
+        let has_time_for_another = until.saturating_duration_since(now) > reader.last_call;
+        let is_left = has_time_for_another && (reader.leaves_to_another)(writer, &state.model);
+        !(reader.shares_owner)(writer) && !is_left
     }
 
     pub fn offered_state(&self) -> Option<Conversation> {
@@ -143,9 +155,6 @@ impl Entry {
     }
 
     pub fn lend(&mut self, checker: Pubkey, now: Instant, within: Duration) -> Option<CheckJob> {
-        if !self.offered_to(&checker) {
-            return None;
-        }
         self.change(|status| match status {
             Status::Offered {
                 state, answer, by, ..
@@ -409,10 +418,8 @@ impl Entry {
         was_reading
     }
 
-    /// A request a machine took isn't held again when it comes back, late or wrong, so the
-    /// next writer can take it at once.
     pub fn give_to(&mut self, key: Pubkey, now: Instant, until: Instant) {
-        self.held_until.get_or_insert(now);
+        self.held_until = Some(now);
         self.change(|status| match status {
             Status::Queued(state) => (Status::Out { state, key, until }, ()),
             _ => unreachable!("only a queued request is given out"),

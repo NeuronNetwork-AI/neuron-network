@@ -14,8 +14,12 @@
 use {
     crate::{
         config::GenesisConfig,
+        difference::{in_words, root_in, Difference, Told},
+        fault::Fault,
         genesis::Genesis,
-        lane::{check_answers, claimed, runs, summary, Answers, Held, Pending, Runner, Share},
+        lane::{
+            check_answers, claimed, named, runs, summary, Answers, Held, Pending, Runner, Share,
+        },
         models::{self, ModelFile, ModelNeeded},
         proof::{AnswerProof, Asked, AskedBefore},
         snapshot::Snapshot,
@@ -170,6 +174,7 @@ pub struct Chain {
     answers_run: AnswersRun,
     lag: u64,
     pending: Pending,
+    fault: Option<Fault>,
     credit_after: Slot,
     credit_cap: u64,
 }
@@ -196,7 +201,24 @@ pub struct NoModelFile(pub String);
 #[derive(Debug, Clone)]
 pub struct Mismatch {
     pub slot: Slot,
-    pub details: Vec<String>,
+    pub details: Vec<Difference>,
+}
+
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum NotReplayed {
+    #[error(transparent)]
+    Differs(#[from] Mismatch),
+    #[error(transparent)]
+    Fault(#[from] Fault),
+}
+
+impl NotReplayed {
+    fn reason(self) -> anyhow::Error {
+        match self {
+            NotReplayed::Differs(mismatch) => mismatch.into(),
+            NotReplayed::Fault(fault) => fault.into(),
+        }
+    }
 }
 
 impl fmt::Display for Mismatch {
@@ -205,7 +227,7 @@ impl fmt::Display for Mismatch {
             f,
             "mismatch at slot {}: {}",
             self.slot,
-            self.details.join("; ")
+            in_words(&self.details)
         )
     }
 }
@@ -259,6 +281,7 @@ impl Chain {
             answers_run: AnswersRun::default(),
             lag: 0,
             pending: Pending::default(),
+            fault: None,
             credit_after: 0,
             credit_cap: u64::MAX,
         })
@@ -282,6 +305,10 @@ impl Chain {
 
     pub fn pending_answers(&self) -> usize {
         self.pending.len()
+    }
+
+    pub fn fault(&self) -> Option<&Fault> {
+        self.fault.as_ref()
     }
 
     pub fn pending_bytes(&self) -> usize {
@@ -355,26 +382,36 @@ impl Chain {
             .filter(|h| runner.has_room_to_check(&h.request.state.model))
             .collect();
         let (passes, unreadable) = runs(held);
+        let at = self.slot();
+        let not_an_answer = |h: &Held| Told::NotAnAnswer {
+            answer: named(None, &h.answer),
+        };
         let who = |h: &Held| {
             format!(
                 "answer ({} at slot {}, held in block {})",
                 h.answer.conversation, h.answer.request_slot, h.slot
             )
         };
-        let mut wrong: Vec<(Slot, String)> = unreadable
+        let mut wrong: Vec<(Slot, Difference)> = unreadable
             .iter()
             .map(|h| {
                 (
                     h.slot,
-                    format!("{}: it ended in a way no answer does", who(h)),
+                    Difference::new(
+                        not_an_answer(h),
+                        format!("{}: it ended in a way no answer does", who(h)),
+                    ),
                 )
             })
             .collect();
         let mut read = Vec::new();
+        let mut unchecked = Vec::new();
         for (pass, readings) in passes.iter().zip(runner.read_runs(&passes)) {
             for (h, reading) in pass.held.iter().zip(readings) {
                 match reading {
                     Ok(reading) => {
+                        let model = h.request.state.model;
+                        self.fault.take_if(|fault| fault.model == model);
                         read.push((&h.answer.conversation, h.slot));
                         self.answers_run.answers += 1;
                         self.answers_run.positions += u64::from(h.answer.positions_read)
@@ -382,12 +419,29 @@ impl Chain {
                         if let Some(differs) = reading.differs {
                             let said =
                                 format!("{}: recorded {}; {differs}", who(h), summary(&h.answer));
-                            wrong.push((h.slot, said));
+                            let told = Told::Answer {
+                                answer: named(None, &h.answer),
+                                words: differs.words_part(),
+                            };
+                            wrong.push((h.slot, Difference::new(told, said)));
                         }
                     }
-                    Err(e) => wrong.push((h.slot, format!("{}: can't run it: {e}", who(h)))),
+                    Err(e) => match Fault::of(at, h.request.state.model, &e) {
+                        Some(fault) => {
+                            unchecked.push(h.clone());
+                            self.fault = Some(fault);
+                        }
+                        None => {
+                            let said = format!("{}: can't run it: {e}", who(h));
+                            wrong.push((h.slot, Difference::new(not_an_answer(h), said)));
+                        }
+                    },
                 }
             }
+        }
+        let now = self.tip().unix_timestamp;
+        for held in unchecked {
+            self.pending.add(now, held);
         }
         let credited = self.credit(read.into_iter());
         self.answers_run.credited += credited;
@@ -434,6 +488,13 @@ impl Chain {
     pub fn fake_free_memory(&self, bytes: u64) {
         if let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers {
             runner.fake_free_memory(bytes);
+        }
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_engine_error(&self, why: Option<String>) {
+        if let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers {
+            runner.fake_engine_error(why);
         }
     }
 
@@ -1113,7 +1174,7 @@ impl Chain {
     }
 
     /// Re-execute a recorded block and compare it with the record.
-    pub fn replay(&mut self, record: &BlockRecord) -> Result<Block, Mismatch> {
+    pub fn replay(&mut self, record: &BlockRecord) -> Result<Block, NotReplayed> {
         self.replay_recorded(record).map(|(block, _)| block)
     }
 
@@ -1124,23 +1185,21 @@ impl Chain {
     pub fn replay_recorded(
         &mut self,
         record: &BlockRecord,
-    ) -> Result<(Block, BlockRecord), Mismatch> {
-        let mismatch = |details: Vec<String>| Mismatch {
+    ) -> Result<(Block, BlockRecord), NotReplayed> {
+        let mismatch = |details: Vec<Difference>| Mismatch {
             slot: record.slot,
             details,
         };
+        let one = |told: Told, said: String| mismatch(vec![Difference::new(told, said)]);
         let txs = record
             .decode_transactions()
-            .map_err(|e| mismatch(vec![e.to_string()]))?;
+            .map_err(|e| one(Told::Unreadable, e.to_string()))?;
         let work = record
             .lane_work()
-            .map_err(|e| mismatch(vec![format!("{e:#}")]))?;
+            .map_err(|e| one(Told::Unreadable, format!("{e:#}")))?;
         if record.slot != self.slot() + 1 {
-            return Err(mismatch(vec![format!(
-                "recorded slot {} follows slot {}",
-                record.slot,
-                self.slot()
-            )]));
+            let said = format!("recorded slot {} follows slot {}", record.slot, self.slot());
+            return Err(one(Told::Order, said).into());
         }
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
@@ -1164,7 +1223,7 @@ impl Chain {
                             rollup.get_account(key).as_ref().and_then(Conversation::of)
                         });
                         if !details.is_empty() {
-                            return Err(mismatch(details));
+                            return Err(mismatch(details).into());
                         }
                         let (asked, taken): (Vec<_>, Vec<_>) =
                             asked.into_iter().partition(|(_, request, _)| {
@@ -1191,8 +1250,16 @@ impl Chain {
                     rollup.get_account(key).as_ref().and_then(Conversation::of)
                 });
                 if !checked.details.is_empty() {
-                    return Err(mismatch(checked.details));
+                    return Err(mismatch(checked.details).into());
                 }
+                let fault = checked
+                    .fault
+                    .and_then(|(model, e)| Fault::of(record.slot, model, &e));
+                if let Some(fault) = fault {
+                    self.fault = Some(fault.clone());
+                    return Err(fault.into());
+                }
+                self.fault.take_if(|fault| fault.slot == record.slot);
                 ran.taken = checked.taken;
                 ran.answers = checked.run.len() as u64;
                 ran.credited =
@@ -1211,31 +1278,45 @@ impl Chain {
         }
         let (block, own, refused) = self.produce_with_lane(txs, record.unix_timestamp, work);
 
-        let mut details: Vec<String> = refused
+        let mut details: Vec<Difference> = refused
             .iter()
-            .map(|r| format!("the lane's work for {} doesn't apply: {}", r.what, r.reason))
+            .map(|r| {
+                Difference::new(
+                    Told::Work,
+                    format!("the lane's work for {} doesn't apply: {}", r.what, r.reason),
+                )
+            })
             .collect();
-        let mut check = |field: &str, recorded: String, replayed: String| {
+        let root = Told::StateRoot {
+            recorded: root_in(&record.state_root),
+            ran: hex::encode(block.state_root),
+        };
+        let mut check = |told: Told, field: &str, recorded: String, replayed: String| {
             if recorded != replayed {
-                details.push(format!("{field}: recorded {recorded}, replayed {replayed}"));
+                let said = format!("{field}: recorded {recorded}, replayed {replayed}");
+                details.push(Difference::new(told, said));
             }
         };
         check(
+            Told::Time,
             "unix_timestamp",
             record.unix_timestamp.to_string(),
             block.unix_timestamp.to_string(),
         );
         check(
+            Told::ParentBlockhash,
             "parent_blockhash",
             record.parent_blockhash.clone(),
             block.parent_blockhash.to_string(),
         );
         check(
+            root,
             "state_root",
             record.state_root.clone(),
             hex::encode(block.state_root),
         );
         check(
+            Told::Blockhash,
             "blockhash",
             record.blockhash.clone(),
             block.blockhash.to_string(),
@@ -1248,7 +1329,7 @@ impl Chain {
         {
             let replayed_err = out.status.clone().err();
             if rec.err != replayed_err || rec.fee != out.fee || rec.processed != out.processed {
-                details.push(format!(
+                let said = format!(
                     "tx {i} ({}): recorded err {:?} fee {}, replayed err {:?} fee {}{}",
                     rec.signature,
                     rec.err,
@@ -1260,7 +1341,8 @@ impl Chain {
                     } else {
                         " (rejected before execution)"
                     }
-                ));
+                );
+                details.push(Difference::new(Told::Transaction { index: i }, said));
             }
         }
         if details.is_empty() {
@@ -1272,7 +1354,7 @@ impl Chain {
             self.check_due_and(record.unix_timestamp, early)?;
             Ok((block, own))
         } else {
-            Err(mismatch(details))
+            Err(mismatch(details).into())
         }
     }
 }
@@ -1559,7 +1641,7 @@ fn replay_after(
             );
         }
         chain.hold_models(&record)?;
-        let block = chain.replay(&record)?;
+        let block = chain.replay(&record).map_err(NotReplayed::reason)?;
         blocks += 1;
         on_block(&block);
         Ok(())

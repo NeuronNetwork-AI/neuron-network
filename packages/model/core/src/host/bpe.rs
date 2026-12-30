@@ -12,7 +12,10 @@
 //!   Qwen also asks for Unicode NFC first; text is taken as already NFC (what keyboards and
 //!   browsers send, and both test texts are).
 
-use super::tokenizer::TextTokenizer;
+use super::{
+    bpe_merges::{Merge, Merges},
+    tokenizer::TextTokenizer,
+};
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -23,11 +26,10 @@ use std::{
 };
 
 pub struct Bpe {
-    vocab: HashMap<String, u32>,
-    ranks: HashMap<(String, String), usize>,
+    merges: Merges,
     /// The bytes each token stands for.
     pieces: Vec<Vec<u8>>,
-    byte_char: [char; 256],
+    byte_token: [u32; 256],
     bos: u32,
     split: Split,
     /// Added tokens (`<|im_start|>` and the like) by their text, longest first: in text to
@@ -144,7 +146,8 @@ impl Bpe {
                 vocab.entry(s.into()).or_insert(id as u32);
             }
         }
-        let mut ranks = HashMap::new();
+        let mut merges = Merges::default();
+        let id_of = |text: &str| vocab.get(text).copied();
         for (i, m) in model["merges"]
             .as_array()
             .ok_or("tokenizer.json: no merges")?
@@ -162,7 +165,11 @@ impl Bpe {
                 ),
                 _ => return Err("bad merge".into()),
             };
-            ranks.insert((a, b), i);
+            if let (Some(first), Some(second), Some(made)) =
+                (id_of(&a), id_of(&b), id_of(&format!("{a}{b}")))
+            {
+                merges.0.insert((first, second), Merge { rank: i, made });
+            }
         }
         let mut specials: Vec<(String, u32)> =
             special.iter().map(|(&id, s)| (s.clone(), id)).collect();
@@ -178,11 +185,11 @@ impl Bpe {
                     .collect(),
             };
         }
+        let byte_token = byte_char.map(|c| id_of(&c.to_string()).unwrap_or(0));
         Ok(Bpe {
-            vocab,
-            ranks,
+            merges,
             pieces,
-            byte_char,
+            byte_token,
             bos,
             split,
             specials,
@@ -202,43 +209,22 @@ impl Bpe {
         }
     }
 
+    pub fn encode_plain(&self, text: &str) -> Vec<u32> {
+        let pieces = self.pieces_of(text).into_iter();
+        pieces.flat_map(|piece| self.encode_piece(piece)).collect()
+    }
+
+    pub fn forget(&self) {
+        self.cache.lock().unwrap().clear();
+    }
+
     /// One piece's tokens: its bytes as characters, merged in rank order.
     fn encode_piece(&self, piece: &str) -> Vec<u32> {
         if let Some(hit) = self.cache.lock().unwrap().get(piece) {
             return hit.clone();
         }
-        let mut word: Vec<String> = piece
-            .bytes()
-            .map(|b| self.byte_char[b as usize].to_string())
-            .collect();
-        while word.len() > 1 {
-            let best = (0..word.len() - 1)
-                .filter_map(|i| {
-                    self.ranks
-                        .get(&(word[i].clone(), word[i + 1].clone()))
-                        .map(|&r| (r, i))
-                })
-                .min();
-            let Some((_, i)) = best else { break };
-            let (a, b) = (word[i].clone(), word[i + 1].clone());
-            // Merge every occurrence of this pair, left to right.
-            let mut out = Vec::with_capacity(word.len());
-            let mut j = 0;
-            while j < word.len() {
-                if j + 1 < word.len() && word[j] == a && word[j + 1] == b {
-                    out.push(format!("{a}{b}"));
-                    j += 2;
-                } else {
-                    out.push(word[j].clone());
-                    j += 1;
-                }
-            }
-            word = out;
-        }
-        let ids: Vec<u32> = word
-            .iter()
-            .map(|s| self.vocab.get(s).copied().unwrap_or(0))
-            .collect();
+        let bytes: Vec<u32> = piece.bytes().map(|b| self.byte_token[b as usize]).collect();
+        let ids = self.merges.apply(&bytes);
         self.cache.lock().unwrap().insert(piece.into(), ids.clone());
         ids
     }
@@ -475,18 +461,14 @@ impl TextTokenizer for Bpe {
             let (plain, after) = match next {
                 Some((at, len, id)) => {
                     let (plain, tail) = rest.split_at(at);
-                    for piece in self.pieces_of(plain) {
-                        ids.extend(self.encode_piece(piece));
-                    }
+                    ids.extend(self.encode_plain(plain));
                     ids.push(id);
                     (None, &tail[len..])
                 }
                 None => (Some(rest), ""),
             };
             if let Some(p) = plain {
-                for piece in self.pieces_of(p) {
-                    ids.extend(self.encode_piece(piece));
-                }
+                ids.extend(self.encode_plain(p));
             }
             rest = after;
         }

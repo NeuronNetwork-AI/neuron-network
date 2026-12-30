@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.strict.json",
+  "include": ["scripts/**/*.ts", "judge/**/*.ts", "../../apps/checkup/site-scripts.d.ts"]
+}

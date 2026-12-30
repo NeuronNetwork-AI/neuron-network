@@ -1,0 +1,7 @@
+mod device;
+mod host;
+mod orders;
+mod shown;
+mod words;
+
+const PARTNER: &str = "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394";

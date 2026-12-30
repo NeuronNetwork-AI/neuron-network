@@ -3,6 +3,8 @@
 
 pub mod balance;
 pub mod bpe;
+mod bpe_merges;
+pub mod chat;
 pub mod convert;
 pub mod eval;
 pub mod float_ref;

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.strict.json",
+  "include": ["**/*.mts"],
+  "exclude": ["**/node_modules", "**/target", "apps/api"]
+}

@@ -8,6 +8,7 @@ use {
     crate::{
         lane::Share,
         util::{expand_env, expand_env_path, resolve_path},
+        version::Oldest,
     },
     anyhow::{bail, Context, Result},
     serde::Deserialize,
@@ -126,6 +127,8 @@ pub struct LaneConfig {
     /// (`[lane.outside]`). Without it only the node's own cards write.
     #[serde(default)]
     pub outside: Option<OutsideConfig>,
+    #[serde(default)]
+    pub oldest: Option<Oldest>,
 }
 
 impl Default for LaneConfig {
@@ -142,6 +145,7 @@ impl Default for LaneConfig {
             check_wait_ms: default_check_wait_ms(),
             proof_slots: default_lane_proof_slots(),
             outside: None,
+            oldest: None,
         }
     }
 }
@@ -188,6 +192,8 @@ pub struct OutsideConfig {
     pub invite_key: Option<String>,
     #[serde(default)]
     pub gate_key: Option<String>,
+    #[serde(default)]
+    pub site: Option<String>,
     /// Joining is open: any key may take work, and the list isn't looked at.
     #[serde(default)]
     pub open: bool,

@@ -1,0 +1,123 @@
+@import "../../styles/tokens/media.css";
+
+.opening {
+  position: relative;
+  margin-top: calc(-1 * var(--nav-height) - 1px);
+}
+.opening__sky {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.opening__dust {
+  position: sticky;
+  top: 0;
+  display: block;
+  width: 100%;
+  height: 100svh;
+  mask-image: linear-gradient(to bottom, black 84%, transparent);
+}
+.hero {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 100svh;
+  padding-top: var(--nav-height);
+}
+.hero__in {
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: var(--space-5);
+}
+.hero__in > * {
+  max-width: 34rem;
+}
+.hero h1 {
+  font-size: var(--text-hero);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  text-wrap: balance;
+}
+.hero__in .hero__sub {
+  max-width: 28rem;
+  font-size: var(--text-lg);
+  line-height: var(--leading-body);
+  color: var(--color-text-secondary);
+  text-wrap: pretty;
+}
+.hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+@media (--below-laptop) and (orientation: landscape) {
+  .hero {
+    padding-bottom: var(--space-8);
+  }
+  .hero__in {
+    gap: var(--space-4);
+  }
+  .hero .hero__in > :not(.hero__cta) {
+    max-width: 48vw;
+  }
+  .hero h1 {
+    font-size: var(--text-3xl);
+  }
+}
+@media (--stacked) {
+  .opening__dust {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent,
+      black var(--nav-height),
+      black 84%,
+      transparent
+    );
+  }
+  .hero__in {
+    position: relative;
+    isolation: isolate;
+  }
+  .hero__in::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: calc(-1 * var(--space-8)) calc(50% - 50vw) calc(-1 * var(--space-6));
+    background: linear-gradient(
+      to bottom,
+      var(--color-scrim-none),
+      var(--color-scrim-strong) var(--space-16)
+    );
+    pointer-events: none;
+  }
+  .hero {
+    position: sticky;
+    top: 0;
+    align-items: end;
+    padding-bottom: var(--space-6);
+    transition:
+      opacity var(--slow) var(--ease),
+      visibility 0s;
+  }
+  .hero.is-passed {
+    opacity: 0;
+    visibility: hidden;
+    transition:
+      opacity var(--fast) var(--ease),
+      visibility 0s var(--fast);
+  }
+}
+@media (--phone) {
+  .hero__in .hero__cta {
+    width: 100%;
+    max-width: 24rem;
+  }
+  .hero__cta .btn {
+    flex: 1;
+    padding-inline: var(--space-2);
+    white-space: nowrap;
+  }
+}

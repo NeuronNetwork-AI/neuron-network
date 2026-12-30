@@ -1,0 +1,35 @@
+.sec__head--wide {
+  max-width: none;
+}
+.sec__head--wide > div {
+  display: grid;
+  gap: var(--space-3);
+}
+.sec__head--wide .btn {
+  justify-self: start;
+}
+.stage {
+  margin: 0;
+}
+.stage__note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-5);
+  font-size: var(--text-md);
+  color: var(--color-text-secondary);
+}
+.stage__note a {
+  font-weight: 500;
+}
+@media (--from-tablet) {
+  .sec__head--wide {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
+@media (--touch) {
+  .stage__note a {
+    padding-block: var(--space-3);
+  }
+}

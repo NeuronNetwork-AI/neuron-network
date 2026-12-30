@@ -1,6 +1,6 @@
 use {
     super::{copies::Copies, loaded::Loaded},
-    crate::lane::core::error::RunError,
+    crate::{card_reports::Found, lane::core::error::RunError},
     log::{error, info},
     neuron_llm_core::layout::Model,
     neuron_llm_engine::{
@@ -63,12 +63,21 @@ impl RunsModel for ModelCopy {
 pub struct Offered {
     pub models: Vec<Pubkey>,
     pub failed: Vec<String>,
+    pub verdicts: Vec<Verdict>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Verdict {
+    pub model: Pubkey,
+    pub place: usize,
+    pub found: Found,
 }
 
 #[derive(Default)]
 struct Verdicts {
     passed: BTreeSet<usize>,
     failed: BTreeMap<usize, String>,
+    all: Vec<Verdict>,
 }
 
 impl Copies {
@@ -96,6 +105,7 @@ impl Copies {
         Ok(Offered {
             models: runnable.map(|(model, _)| *model).collect(),
             failed: verdicts.failed.into_values().collect(),
+            verdicts: verdicts.all,
         })
     }
 
@@ -146,6 +156,11 @@ impl Copies {
 
 impl Verdicts {
     fn add(&mut self, place: usize, card: &str, model: &Pubkey, verdict: Result<(), CardFault>) {
+        self.all.push(Verdict {
+            model: *model,
+            place,
+            found: found_of(&verdict),
+        });
         let Err(fault) = verdict else {
             self.passed.insert(place);
             return;
@@ -153,5 +168,17 @@ impl Verdicts {
         let why = format!("{card} failed its check with model {model}: {fault}");
         error!("{why}. It isn't offered");
         self.failed.insert(place, why);
+    }
+}
+
+fn found_of(verdict: &Result<(), CardFault>) -> Found {
+    match verdict {
+        Ok(()) => Found::Passed,
+        Err(CardFault::Differs(at)) => Found::Differs {
+            session: at.session,
+            turn: at.turn,
+        },
+        Err(CardFault::Stopped(_)) => Found::Stopped,
+        Err(CardFault::Silent { .. } | CardFault::TooSlow { .. }) => Found::TooSlow,
     }
 }

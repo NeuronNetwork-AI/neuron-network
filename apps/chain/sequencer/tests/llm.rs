@@ -2867,7 +2867,7 @@ fn llm_genesis_model_in_parts_matches_the_host() {
 // in the transaction without being handed to the program (StepInPlace, instruction 11). The
 // tests use the small model, whose parts would fit anywhere; what they check doesn't depend on
 // a part's size. SmolLM2-1.7B itself, whose layers are 67 MB each, is checked end to end by
-// `node packages/model/scripts/story-check.cjs --model smollm2-1.7b-instruct`.
+// `node packages/model/scripts/story-check.ts --model smollm2-1.7b-instruct`.
 
 const WRONG_PART: u32 = 0x4c0c;
 

@@ -32,6 +32,7 @@ use {
         server::{authorized, unauthorized},
         snapshot,
         store::{for_each_block_after, AnswerRecord, BlockRecord, ExpiredRecord, TxRecord},
+        version::{Version, PROGRAM},
     },
     axum::{
         body::Body,
@@ -84,6 +85,8 @@ pub struct Info {
     pub settlement: Option<SettlementInfo>,
     /// It follows another node itself.
     pub follows: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -117,7 +120,7 @@ pub struct SettlementInfo {
 }
 
 pub fn software() -> String {
-    format!("neuron-node {}", env!("CARGO_PKG_VERSION"))
+    format!("{PROGRAM} {}", Version::running())
 }
 
 pub fn routes() -> Router<Arc<Node>> {
@@ -195,6 +198,7 @@ async fn info(State(node): State<Arc<Node>>, headers: HeaderMap, uri: Uri) -> Re
             every_blocks: s.every_blocks,
         }),
         follows: node.options.follows,
+        oldest: node.options.lane.oldest.clone().map(String::from),
     })
     .into_response()
 }

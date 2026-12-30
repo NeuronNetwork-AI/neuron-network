@@ -192,8 +192,8 @@ async fn a_restarted_follower_counts_each_answer_once() {
     follow_to(&mut follower, producer.slot()).await;
     assert_eq!(counted(&follower), (1, 1));
     assert_eq!(
-        follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked::Counted {
+        follower.answers(),
+        Some(AnswersChecked {
             mode: AnswersMode::All,
             from: Some(0),
             seen: 1,
@@ -219,12 +219,11 @@ async fn a_picked_answer_of_a_model_without_room_is_counted_apart_and_never_held
     assert_eq!(held_and_run(&follower.node), (0, 0));
     assert_eq!(counted(&follower), (0, 0));
     assert_eq!(follower.state.answers_taken, 1);
-    let report = follower.report(None).verify().unwrap();
-    assert_eq!(report.v, 4);
+    let answers = follower.answers();
     assert!(
         matches!(
-            report.answers,
-            Some(AnswersChecked::Counted {
+            answers,
+            Some(AnswersChecked {
                 mode: AnswersMode::Picked,
                 seen: 0,
                 taken: Some(1),
@@ -233,7 +232,7 @@ async fn a_picked_answer_of_a_model_without_room_is_counted_apart_and_never_held
             }) if recorded.len() == 1
         ),
         "{:?}",
-        report.answers
+        answers
     );
 }
 
@@ -333,8 +332,8 @@ async fn a_long_conversation_checked_does_not_move_the_reported_count_on_its_own
     assert_eq!(held_and_run(&follower.node), (1, 12));
     assert_eq!(counted(&follower), (13, 1));
     assert_eq!(
-        follower.report(None).verify().unwrap().answers,
-        Some(AnswersChecked::Counted {
+        follower.answers(),
+        Some(AnswersChecked {
             mode: AnswersMode::Picked,
             from: Some(0),
             seen: 13,

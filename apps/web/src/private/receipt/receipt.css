@@ -1,0 +1,32 @@
+@import "../../styles/tokens/media.css";
+
+.receipt__finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.receipt__finding:empty {
+  display: none;
+}
+.receipt__words,
+.receipt__facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.receipt__words dt,
+.receipt__facts dt {
+  font-size: var(--text-sm);
+  color: var(--color-text-faint);
+}
+.receipt__words dd,
+.receipt__facts dd {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+}
+.receipt__facts dd {
+  font-size: var(--text-sm);
+}

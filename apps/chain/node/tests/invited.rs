@@ -29,6 +29,7 @@ fn config(keys: &[Pubkey]) -> OutsideConfig {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     }
 }
@@ -275,9 +276,9 @@ fn letting_a_machine_in_takes_its_request_off_and_the_requests_survive_a_restart
 
 #[test]
 fn a_request_is_shown_as_a_utc_date() {
-    assert_eq!(neuron_node::invite::utc(0), "1970-01-01 00:00:00Z");
+    assert_eq!(neuron_node::date::utc(0), "1970-01-01 00:00:00Z");
     assert_eq!(
-        neuron_node::invite::utc(1_782_041_445),
+        neuron_node::date::utc(1_782_041_445),
         "2026-06-21 11:30:45Z"
     );
 }

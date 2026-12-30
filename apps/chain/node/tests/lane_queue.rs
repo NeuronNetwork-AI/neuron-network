@@ -5,7 +5,7 @@ use {
         config::{LaneConfig, OutsideConfig},
         genesis::Genesis,
         lane::{
-            check_answers, Call, Heard, Job, Landed, Lane, LaneEvent, Operators, Request,
+            check_answers, Call, Fate, Heard, Job, Landed, Lane, LaneEvent, Operators, Request,
             RequestKey, RunError, Runner, Taken, MAX_HELD,
         },
         models,
@@ -149,6 +149,7 @@ impl Desk {
             late_recover: 2,
             invite_key: None,
             gate_key: None,
+            site: None,
             open: false,
         };
         let outside = Arc::new(Outside::open(&outside, &dir, "").unwrap());
@@ -262,6 +263,11 @@ impl Operators for StandIn {
     fn count_wrong(&self, _: &Pubkey) {
         let _ = self.seen.send("wrong");
     }
+    fn note_answer(&self, _: &Pubkey, _: &RequestKey, answer: Fate) {
+        if answer == Fate::Taken {
+            let _ = self.seen.send("taken");
+        }
+    }
     fn save(&self) {
         let _ = self.seen.send("saved");
         let lane = self.lane.get().and_then(Weak::upgrade).unwrap();
@@ -289,10 +295,18 @@ fn lane_that_on_save(
 }
 
 fn ask_first(lane: &Lane) {
+    ask_at_level(lane, None);
+}
+
+fn ask_at_level(lane: &Lane, level: Option<u8>) {
+    let asked = Conversation {
+        level,
+        ..waiting(1)
+    };
     let change = Change {
         work: LaneWork::default(),
         refused: &[],
-        now: &[(conversation(1), Some(waiting(1)))],
+        now: &[(conversation(1), Some(asked))],
     };
     land(lane, change);
 }
@@ -362,27 +376,27 @@ fn a_file_that_is_not_a_model_is_read_once_until_it_changes() {
 }
 
 #[test]
-fn recorded_answers_that_cannot_be_checked_are_told_apart() {
+fn answers_nobody_asked_for_differ_and_a_missing_model_is_this_machines_fault() {
     let runner = runner_without_models(&new_dir());
     let recorded = [1, 2, 3].map(|n| answer((conversation(n), 5), &[4]));
-    let details = check_answers(&runner, &recorded, |key| {
+    let checked = check_answers(&runner, &recorded, |key| {
         if *key == conversation(1) {
             return None;
         }
         let asked_at = if *key == conversation(2) { 6 } else { 5 };
         Some(waiting(asked_at))
-    })
-    .details;
-    assert_eq!(details.len(), 3);
+    });
+    assert_eq!(checked.details.len(), 2);
     for (i, n) in [(0, 1), (1, 2)] {
         let not_waiting = format!(
             "answer {i} ({} at slot 5): the conversation isn't waiting on that request",
             conversation(n)
         );
-        assert_eq!(details[i], not_waiting);
+        assert_eq!(checked.details[i].said, not_waiting);
     }
-    let no_model = format!("answer 2 ({}): can't run it: reading ", conversation(3));
-    assert!(details[2].starts_with(&no_model), "{}", details[2]);
+    let (at, why) = checked.fault.unwrap();
+    assert_eq!(at, model());
+    assert!(matches!(why, RunError::ModelFile { .. }), "{why}");
 }
 
 #[test]
@@ -417,13 +431,22 @@ fn take_one(lane: &Lane) -> usize {
 }
 
 fn sees_the_count_saved(time: Duration, counted: &'static str, during_the_first_save: fn(&Lane)) {
+    sees_it_saved_at(None, time, counted, during_the_first_save);
+}
+
+fn sees_it_saved_at(
+    level: Option<u8>,
+    time: Duration,
+    counted: &'static str,
+    during_the_first_save: fn(&Lane),
+) {
     let on_the_first = move |lane: &Lane, save: usize| {
         if save == 0 {
             during_the_first_save(lane);
         }
     };
     let (lane, seen) = lane_that_on_save(false, time, Box::new(on_the_first));
-    ask_first(&lane);
+    ask_at_level(&lane, level);
     lane.spawn();
     for expected in ["saved", counted, "saved"] {
         assert_eq!(seen.recv_timeout(LONG_ENOUGH), Ok(expected));
@@ -442,6 +465,16 @@ fn a_late_machine_counted_after_a_save_is_saved_before_the_thread_waits() {
 fn a_late_machine_another_call_counts_during_a_save_is_saved_before_the_thread_waits() {
     sees_the_count_saved(Duration::ZERO, "late", |lane| {
         assert_eq!(take_one(lane) + take_one(lane), 1);
+    });
+}
+
+#[test]
+fn the_cards_beside_an_answer_nobody_reads_again_are_saved_when_it_comes_during_a_save() {
+    let not_read_again = Some(0);
+    sees_it_saved_at(not_read_again, LONG_ENOUGH * 6, "taken", |lane| {
+        assert_eq!(take_one(lane), 1);
+        let taken = lane.take_answer(&operator(1), answer((conversation(1), 1), &[4]));
+        assert_eq!(taken, Taken::Yes);
     });
 }
 
@@ -774,6 +807,7 @@ fn outside_for_shares(late_cut_pct: u64, late_floor_pct: u64, late_recover: u64)
         late_recover,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: false,
     };
     Outside::open(&config, &new_dir(), "").unwrap()
@@ -865,6 +899,7 @@ fn sharing_desk(follow_ms: u64, lending: &[Pubkey]) -> Desk {
         late_recover: 2,
         invite_key: None,
         gate_key: None,
+        site: None,
         open: true,
     };
     let outside = Arc::new(Outside::open(&config, &dir, "").unwrap());

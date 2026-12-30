@@ -6,6 +6,8 @@ use {
     solana_pubkey::Pubkey,
 };
 
+pub use neuron_llm_engine::fingerprint_step;
+
 #[cfg(test)]
 mod tests;
 
@@ -16,16 +18,6 @@ pub fn fingerprint_start(conversation: &Pubkey, request_slot: Slot) -> [u8; 32] 
     hash.update(DOMAIN);
     hash.update(conversation.as_ref());
     hash.update(request_slot.to_le_bytes());
-    hash.finalize().into()
-}
-
-pub fn fingerprint_step(before: &[u8; 32], pick: &Pick) -> [u8; 32] {
-    let residual: Vec<u8> = pick.residual.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let mut hash = Sha256::new();
-    hash.update(before);
-    hash.update((pick.pos as u32).to_le_bytes());
-    hash.update(pick.token.to_le_bytes());
-    hash.update(&residual);
     hash.finalize().into()
 }
 

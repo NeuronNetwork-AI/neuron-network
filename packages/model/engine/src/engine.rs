@@ -143,6 +143,17 @@ pub(crate) fn classifier(model: &Model) -> Mat {
     m
 }
 
+pub fn turned_bytes(model: &Model) -> u64 {
+    let c = model.cfg;
+    let qkv = c.q_dim() + 2 * c.kv_dim();
+    let turned = |inputs: usize, outputs: usize| inputs * outputs + outputs * 4;
+    let layer = turned(c.dim, qkv)
+        + turned(c.q_dim(), c.dim)
+        + turned(c.dim, 2 * c.hidden)
+        + turned(c.hidden, c.dim);
+    (c.n_layers * layer + turned(c.dim, c.vocab)) as u64
+}
+
 /// Whether every layer of the model is in memory.
 pub(crate) fn has_layers(model: &Model) -> bool {
     (0..model.cfg.n_layers).all(|l| model.has(model.lay.layer_base(l), model.lay.layer_stride))
@@ -309,6 +320,18 @@ impl<'a> Engine<'a> {
         }
     }
 
+    #[cfg(feature = "gpu")]
+    pub fn limit_card_pieces(&mut self, secs: f64) {
+        for card in &mut self.gpu {
+            card.limit_pieces(secs);
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    pub fn card_pieces_sent(&self) -> usize {
+        self.gpu.iter().map(crate::gpu::Gpu::pieces_sent).sum()
+    }
+
     pub fn options(&self) -> Options {
         self.opts
     }
@@ -360,7 +383,16 @@ impl<'a> Engine<'a> {
         sessions: &mut [&mut [u8]],
         on_pick: impl FnMut(Pick) + Send,
     ) -> Result<Stats, EngineError> {
-        self.in_pool(|| self.run_in_pool(sessions, on_pick))
+        self.run_while(sessions, on_pick, || true)
+    }
+
+    pub fn run_while(
+        &self,
+        sessions: &mut [&mut [u8]],
+        on_pick: impl FnMut(Pick) + Send,
+        goes_on: impl Fn() -> bool + Sync,
+    ) -> Result<Stats, EngineError> {
+        self.in_pool(|| self.run_in_pool(sessions, on_pick, &goes_on))
     }
 
     /// `f` on one of the engine's threads. A parallel step started from there is shared out by
@@ -378,6 +410,7 @@ impl<'a> Engine<'a> {
         &self,
         sessions: &mut [&mut [u8]],
         mut on_pick: impl FnMut(Pick),
+        goes_on: &(impl Fn() -> bool + Sync),
     ) -> Result<Stats, EngineError> {
         let cfg = self.model.cfg;
         let mut lays = Vec::with_capacity(sessions.len());
@@ -399,7 +432,8 @@ impl<'a> Engine<'a> {
         let mut stats = Stats::default();
         loop {
             let (rows, waiting) = self.plan(sessions);
-            if rows.is_empty() && waiting.is_empty() {
+            let is_done = rows.is_empty() && waiting.is_empty();
+            if is_done || !goes_on() {
                 #[cfg(feature = "gpu")]
                 for g in &self.gpu {
                     g.end(sessions, &lays);

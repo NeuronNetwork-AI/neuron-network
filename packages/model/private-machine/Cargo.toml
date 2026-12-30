@@ -1,0 +1,25 @@
+[package]
+name = "neuron-private-machine"
+version = "0.1.0"
+description = "What runs inside a sealed machine: opens a private question, writes the answer and signs its receipt"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+neuron-llm-core = { path = "../core", features = ["host"] }
+neuron-llm-engine = { path = "../engine" }
+aes-gcm = "0.11"
+base64 = "0.22"
+ed25519-dalek = "3"
+getrandom = "0.4"
+hex = "0.4"
+hkdf = "0.13"
+hmac = "0.13"
+hpke = { version = "=0.15.3", default-features = false, features = ["alloc", "getrandom", "mlkem", "hkdfsha2", "aes", "x25519"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.11"
+
+[features]
+gpu = ["neuron-llm-engine/gpu"]

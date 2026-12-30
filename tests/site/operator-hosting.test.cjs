@@ -27,10 +27,10 @@ async function opened({ models = () => reply(200, { models: [SMALL, LARGE] }), c
   return { ...page, copied, boxes, unpick, writeCommand };
 }
 
-test("with every model picked, the choice shows and the command names none", async () => {
+test("with every model picked, the choice shows and the command names them all", async () => {
   const page = await opened();
 
-  assert.deepEqual([page.$("[data-pick]").hidden, page.boxes().map((b) => b.checked), page.writeCommand().textContent], [false, [true, true], LINUX]);
+  assert.deepEqual([page.$("[data-pick]").hidden, page.boxes().map((b) => b.checked), page.writeCommand().textContent], [false, [true, true], `${LINUX} --models SmallAddress,LargeAddress`]);
   assert.deepEqual(page.$$("[data-pick-list] label").map((l) => l.textContent), ["SmolLM2366 MB download", "Qwen3 4B4.0 GB download"]);
 });
 
@@ -46,14 +46,14 @@ test("unpicking a model leaves only the others in the write command of every sys
   assert.equal(page.$$('[data-os="linux"] [data-cmd]')[1].textContent, checking);
 });
 
-test("picking a model again takes the choice back out of the command", async () => {
+test("picking a model again puts it back in the command", async () => {
   const page = await opened();
   page.unpick(0);
 
   page.boxes()[0].checked = true;
   page.fire(page.boxes()[0], "change");
 
-  assert.equal(page.writeCommand().textContent, LINUX);
+  assert.equal(page.writeCommand().textContent, `${LINUX} --models SmallAddress,LargeAddress`);
 });
 
 test("the last model picked can't be unpicked, and the page says why until another is", async () => {
@@ -89,17 +89,17 @@ test("on your own computer the models are added to the command for your own chai
 });
 
 const noChoice = [
-  ["one model", () => reply(200, { models: [SMALL] })],
-  ["one model that has an address", () => reply(200, { models: [SMALL, { name: "No address" }] })],
-  ["no list of models", () => reply(200, {})],
-  ["a server that is down", () => Promise.reject(new TypeError("down"))],
-  ["an answer that isn't JSON", () => reply(200, "<html>")],
+  ["one model", () => reply(200, { models: [SMALL] }), `${LINUX} --models SmallAddress`],
+  ["one model that has an address", () => reply(200, { models: [SMALL, { name: "No address" }] }), `${LINUX} --models SmallAddress`],
+  ["no list of models", () => reply(200, {}), LINUX],
+  ["a server that is down", () => Promise.reject(new TypeError("down")), LINUX],
+  ["an answer that isn't JSON", () => reply(200, "<html>"), LINUX],
 ];
-for (const [what, models] of noChoice) {
-  test(`with ${what} there is nothing to choose, and the command stays whole`, async () => {
+for (const [what, models, command] of noChoice) {
+  test(`with ${what} there is nothing to choose, and the command is still one to run`, async () => {
     const page = await opened({ models });
 
-    assert.deepEqual([page.$("[data-pick]").hidden, page.writeCommand().textContent], [true, LINUX]);
+    assert.deepEqual([page.$("[data-pick]").hidden, page.writeCommand().textContent], [true, command]);
   });
 }
 

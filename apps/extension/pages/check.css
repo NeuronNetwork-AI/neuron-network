@@ -1,0 +1,74 @@
+@import "../../web/src/styles/tokens/color.css";
+@import "../../web/src/styles/tokens/space.css";
+
+body {
+  --sans: ui-sans-serif, system-ui, sans-serif;
+
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  margin: 0;
+  padding: var(--space-5);
+  box-sizing: border-box;
+  background: var(--color-background);
+  color: var(--color-text-secondary);
+  font: 400 1.125rem/1.6 var(--sans);
+}
+
+main {
+  max-width: 34rem;
+}
+
+img {
+  display: block;
+  margin-bottom: var(--space-5);
+}
+
+h1 {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-primary);
+  font: 500 1.875rem/1.15 var(--sans);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.more {
+  visibility: hidden;
+  margin-top: var(--space-5);
+}
+
+[data-state="stopped"] .more {
+  visibility: visible;
+}
+
+button {
+  min-height: 44px;
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-glass);
+  color: var(--color-text-primary);
+  font: 500 1rem/1 var(--sans);
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--color-glass-hover);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.fingerprint {
+  margin-top: var(--space-4);
+  color: var(--color-text-faint);
+  font: 400 0.875rem/1.5 ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
