@@ -114,6 +114,22 @@ A machine checks its cards at every start. It then tells the node each card's na
 
 The node keeps the last report of each machine for 30 days, in `lane-card-reports.json`.
 
+### Which cards wrote an answer
+
+The node keeps which cards a machine has beside each answer it sends, so a fault that follows one kind of card or driver can be found later. Each line of `lane-answer-cards.jsonl` holds the time, the request, the machine, its software, its system, and the name and driver of every card that passed its check. `answer` is `taken` when the answer came in. A line with `wrong` is added when it is found wrong, which can be at once.
+
+To count wrong answers for each kind of card:
+
+```bash
+jq -r 'select(.answer == "wrong") | .kinds[] | .system + ", " + (.cards | map(.name + " " + .driver) | join(" + "))' \
+  lane-answer-cards.jsonl | sort | uniq -c | sort -rn
+```
+
+- **It never changes what happens to an answer.** It is the machine's own word about its cards.
+- **A machine with several kinds of card** doesn't say which of them wrote an answer, so each is listed.
+- **It takes 32 MB at most.** At 16 MB the file becomes `lane-answer-cards.older.jsonl`, in place of the one before it.
+- **Public answers only.** Private questions never pass through here.
+
 ## The network's own rigs
 
 The engine spreads work over the cards in one machine. The rigs are several machines, so they need this too:

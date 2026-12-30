@@ -1,4 +1,17 @@
-use {neuron_sequencer::lane::Conversation, solana_pubkey::Pubkey, std::time::Duration};
+use {
+    super::core::request::RequestKey,
+    neuron_sequencer::lane::Conversation,
+    serde::{Deserialize, Serialize},
+    solana_pubkey::Pubkey,
+    std::time::Duration,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Fate {
+    Taken,
+    Wrong,
+}
 
 pub trait Operators: Send + Sync {
     fn writes_here(&self) -> bool;
@@ -10,6 +23,7 @@ pub trait Operators: Send + Sync {
     fn count_late(&self, key: &Pubkey);
     fn count_wrong(&self, key: &Pubkey);
     fn save(&self);
+    fn note_answer(&self, _key: &Pubkey, _request: &RequestKey, _answer: Fate) {}
     fn have_one_owner(&self, one: &Pubkey, other: &Pubkey) -> bool {
         one == other
     }
