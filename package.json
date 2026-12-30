@@ -45,6 +45,7 @@
     "model:judge": "cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-llm && packages/model/target/release/neuron-llm judge",
     "site": "python3 -m http.server 4173 --bind 127.0.0.1 --directory apps/site",
     "docs:reference": "node scripts/gen-program-reference.mts",
+    "release:test": "node --test 'scripts/release/*.test.mts'",
     "readme:tests": "node scripts/test-table.mts",
     "readme:check": "node scripts/test-table.mts --check"
   },

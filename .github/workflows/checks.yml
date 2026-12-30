@@ -60,6 +60,8 @@ jobs:
         run: npm run checkup:test
       - name: The browser extension's tests, in Chrome
         run: npm run extension:test
+      - name: Publishing a release, against a made-up GitHub
+        run: npm run release:test
       - name: Post-quantum key formats
         run: node packages/model-client/tests/pq.test.ts
       - name: README tests table matches the code
