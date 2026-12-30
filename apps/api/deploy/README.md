@@ -28,7 +28,7 @@ One container runs a Neuron Network node and `apps/api/server.ts`, which tells t
 
 Read this before you deploy, go back a version or change a setting.
 
-- **Another program or story model makes a new chain, and the server deletes the old one, its keys included.** That happens when the image's `neuron_llm_rollup.so` or the story's model (`NEURON_MODEL`) differs from the one the chain was made with, or when the service's start command has lost `--keep-chain`. Going back a version across such a change does the same. A chain that reports to Solana is safe from it: the server then refuses to start.
+- **Another program or story model makes a new chain, and the server deletes the old one, its keys included.** That happens when the image's `neuron_llm_rollup.so` or the story's model (`NEURON_MODEL`) differs from the one the chain was made with, or when the service's start command has lost `--keep-chain`. Going back a version across such a change does the same. A chain that reports to Solana is safe from it: the server then refuses to start. It also refuses when that chain's files are missing, as on an empty volume.
 - **`MODEL_LANE=1` and `POST_QUANTUM_KEYS=1` change a kept chain for good.** Removing the setting later doesn't take them off. Never set one to try it out: [staging](../../../deploy/README.md#staging) has a chain of its own for that.
 - **After either change, an older version can't open the chain.** The way back is a backup of the volume from before it.
 - **`LANE_AUTHORITY`, `LANE_MAX_POSITIONS` and `LANE_FROM_SLOT` are read once,** when the chain takes the lane on. Without `LANE_AUTHORITY`, no model can ever be added.
@@ -192,9 +192,9 @@ Rehearse both on staging first. Deleting a file while the server runs has no eff
 
 1. [Back up the volume](#back-up). Never wipe the volume instead: that deletes its backups.
 2. Unset `LANE_FROM_SLOT`. The node refuses to make a new chain with it.
-3. If the chain reports to Solana, set `SETTLEMENT_CHAIN_ID` to a number that nobody has registered, and change it on the Operators page too.
+3. If the chain reports to Solana, unset `SETTLEMENT_RPC_URL`. The server never makes or deletes a chain while it is set.
 4. Delete `/data/chain` and `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says.
-5. [Register the new chain](#checkpoints-on-solana) under the new number.
+5. Once the new chain runs, [register it](#checkpoints-on-solana) under a number that nobody has registered. Set `SETTLEMENT_CHAIN_ID` to that number, change it on the Operators page too, and set `SETTLEMENT_RPC_URL` again. From then on the server refuses to replace this chain.
 
 ## Change a setting
 
@@ -462,7 +462,7 @@ The node can post the chain's state to the `neuron_settlement` program about onc
 | `SETTLEMENT_CHAIN_ID` (1) | The number the chain is registered under. **With another number, change `--chain-id` in `apps/site/operators/index.html` too,** or operators' nodes stop |
 | `SETTLEMENT_EVERY_BLOCKS` (150) | How often it posts |
 
-**Register a chain.** This is done once for each chain, from your own computer, with the settlement program's admin key (the one that can upgrade it). **That key never goes on the server.** Until then the node logs `not initialized` and waits.
+**Register a chain.** This is done once for each chain, from your own computer, with the settlement program's admin key (the one that can upgrade it). **That key never goes on the server.** Start the chain without `SETTLEMENT_RPC_URL`, register it, then set `SETTLEMENT_RPC_URL`: with it set and no chain on the volume, the server doesn't start. While a chain isn't registered the node logs `not initialized` and waits.
 
 1. Take `genesis.blockhash` and `genesis.stateRoot` from `https://neuronnetwork.dev/rpc/info`.
 2. Write `settle.toml`:
@@ -504,7 +504,8 @@ Look at Railway's log for the service, then at `/data/chain/node.log`. If a depl
 
 | What you see | What to do |
 |---|---|
-| `the chain in … can't carry on: …` and the server stops | The image has another program or story model, and the chain reports to Solana. Nothing is deleted. [Go back](#go-back-a-version) to the version before. **Never unset `SETTLEMENT_RPC_URL` to get past it:** the server then starts and deletes the chain |
+| `the chain in … can't carry on: …` and the server stops | The chain reports to Solana, and nothing is deleted. If the message says that the program or the model changed, [go back](#go-back-a-version) to the version before. If it says `is missing`, the volume isn't mounted at `/data`, is empty or lost a file: look at the volume and `TERMINAL_WORK` first, then [restore](#restore) a backup. **Never unset `SETTLEMENT_RPC_URL` to get past it:** the server then starts and deletes the chain |
+| `the story saved in … can't be read: …` and the server stops | The file is damaged or from another version, and it stays as it is. If a newer version wrote it, deploy that version again. If not, [restore](#restore) a backup. Deleting the file starts the story over at turn 1 |
 | `SETTLEMENT_RPC_URL needs --keep-chain` | The start command lost `--keep-chain`. Nothing is deleted. Put it back, or empty the start command to use the image's own. **Never unset `SETTLEMENT_RPC_URL`:** the server then starts and deletes the chain |
 | `a new chain: …` | The program or the model changed, the start command lost `--keep-chain`, or there was no chain. The old chain is deleted. **Hold off on a restore:** the version that runs now would delete the restored chain too. Follow [Restore](#restore) from its first step, which puts the right version back before the volume |
 | `… is genesis version …, this neuron-node uses …`, or an older version can't open the chain | The chain took on the lane or post-quantum keys. Deploy the newer version again, or [restore](#restore) a backup from before it |

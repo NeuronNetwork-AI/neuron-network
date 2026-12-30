@@ -234,8 +234,8 @@ async function chainMismatch(work: string, programSo: string, models: { path: st
  * By default it's a throwaway: `work` is wiped and new keys are made every time. With `keep`,
  * the chain in `work` carries on across restarts, with the same keys, program and model
  * addresses (`work/chain.json`). A new one is made only when there's none yet, or when
- * `programSo` or a model differs from what the chain was made with; with `settlement` set
- * that's an error instead, since a new chain needs registering on Solana again.
+ * `programSo` or a model differs from what the chain was made with. With `settlement` set no
+ * chain is ever made or deleted here: that's an error, since a new one needs registering on Solana.
  *
  * `storage` and `settlement` become the node's `[storage]` (snapshots, a bounded block log)
  * and `[settlement]` (checkpoints posted to Solana) sections, as given. Without `settlement`
@@ -282,14 +282,14 @@ export async function startLocalNode({ work, programSo, blockTimeMs = 400, rpcPo
   }
   const metaFile = path.join(work, "chain.json");
   let meta: ChainMeta | null = null;
-  let reason = keep ? "no chain yet" : "a new chain each run";
+  let reason = keep ? "chain.json or data/genesis.json is missing" : "a new chain each run";
   if (keep && fs.existsSync(metaFile) && fs.existsSync(path.join(work, "data", "genesis.json"))) {
     const mismatch = await chainMismatch(work, programSo, models, bigModels, wideModels);
     if (!mismatch) meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
-    else if (settlement) throw new Error(`the chain in ${work} can't carry on: ${mismatch}. It reports to Solana, so a new chain needs registering there (see apps/api/deploy/README.md); not starting one here`);
     else reason = mismatch;
   }
   if (!meta) {
+    if (settlement) throw new Error(`the chain in ${work} can't carry on: ${reason}. It reports to Solana, so a new chain needs registering there (see apps/api/deploy/README.md); not starting one here`);
     fs.rmSync(work, { recursive: true, force: true });
     fs.mkdirSync(work, { recursive: true });
     writeKeypair(path.join(work, "payer.json"), Keypair.generate());

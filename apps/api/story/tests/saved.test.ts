@@ -30,10 +30,21 @@ test("a saved story comes back for the same model, and leaves no half-written fi
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ["state.json"]);
 });
 
-test("a file that is broken or from another version starts the story over", (t) => {
-  assert.equal(openState({ file: place(t, "{nope"), model: MODEL }).load(), null);
-  assert.equal(openState({ file: place(t, JSON.stringify({ version: 2, model: MODEL })), model: MODEL }).load(), null);
-});
+const UNREADABLE = [
+  { what: "is broken", text: "{nope" },
+  { what: "is empty", text: "" },
+  { what: "holds no story", text: "null" },
+  { what: "is from another version", text: JSON.stringify({ version: 2, model: MODEL, n: 310_262 }) },
+];
+for (const { what, text } of UNREADABLE) {
+  test(`a saved story that ${what} stops the start, and stays as it is`, (t) => {
+    const file = place(t, text);
+
+    assert.throws(() => openState({ file, model: MODEL }).load(), /^Error: the story saved in .*state\.json can't be read: .*\. Not starting it over/);
+
+    assert.equal(fs.readFileSync(file, "utf8"), text);
+  });
+}
 
 test("with no file nothing is saved, and a file that can't be written is said and not thrown", (t) => {
   const said: string[] = [];

@@ -29,22 +29,27 @@ export type StoryPlace = FeedPlace & {
 export type SavedStory = StoryPlace & { version: number; model: string };
 export type State = { load: () => SavedStory | null; save: (place: StoryPlace) => void };
 
+function readSaved(file: string): SavedStory {
+  try {
+    const saved: SavedStory | null = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (saved?.version !== STATE_VERSION) throw new Error(`it isn't version ${STATE_VERSION}`);
+    return saved;
+  } catch (error) {
+    throw new Error(`the story saved in ${file} can't be read: ${(error as Error).message}. Not starting it over (see apps/api/deploy/README.md)`);
+  }
+}
+
 export function openState({ file, model, log = (line) => console.error(line) }: { file: string | null; model: string; log?: (line: string) => void }): State {
   return {
     load: () => {
-      if (!file) return null;
-      try {
-        const saved: SavedStory = JSON.parse(fs.readFileSync(file, "utf8"));
-        return saved.version === STATE_VERSION && saved.model === model ? saved : null;
-      } catch {
-        return null;
-      }
+      const saved = file && fs.existsSync(file) ? readSaved(file) : null;
+      return saved?.model === model ? saved : null;
     },
     save: (place) => {
       if (!file) return;
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify({ version: STATE_VERSION, model, ...place }));
+        fs.writeFileSync(`${file}.tmp`, JSON.stringify({ version: STATE_VERSION, model, ...place }), { flush: true });
         fs.renameSync(`${file}.tmp`, file);
       } catch (error) {
         log(`couldn't save the story to ${file}: ${(error as Error).message}`);
