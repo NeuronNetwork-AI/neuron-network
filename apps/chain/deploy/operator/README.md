@@ -88,4 +88,10 @@ On another PC, with an RTX 3060 Ti (driver 621.40, Windows 10), the card gave th
 
 ## Making a release
 
-Pushing a tag such as `v0.1.0` builds the three downloads and publishes them ([release.yml](../../../../.github/workflows/release.yml)). Running that workflow by hand from the Actions tab builds them without publishing.
+Pushing a tag such as `v0.1.0` builds the three downloads ([release.yml](../../../../.github/workflows/release.yml)). Running that workflow by hand from the Actions tab builds them without publishing.
+
+- Each download is added to the release as soon as it is built, with its `.sha256` file. The release page says which ones are still being built.
+- GitHub drops a Mac build when no Mac with an Apple chip is free for 15 minutes. The build then runs on a Mac with an Intel chip, which makes the same Apple chip download, and after that once more on an Apple chip.
+- If a download still isn't built, the release page says so, and a ticket opens with a link to the run. Choose "Re-run failed jobs" there to try again.
+- A file already on the release is never replaced.
+- GitHub marks the whole run as failed when any try failed, even if a later one made the download. Its last job, "Every download is there", passes when the release has all three.

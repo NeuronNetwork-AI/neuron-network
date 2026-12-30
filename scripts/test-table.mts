@@ -106,6 +106,7 @@ const suites: Suite[] = [
   { name: "The model lane's engine", where: "`packages/model/engine/`", ...rust("packages/model/engine"), run: "`npm run model:test`", push: true },
   { name: "The machine that answers private questions", where: "`packages/model/private-machine/`", ...rust("packages/model/private-machine"), run: "`npm run model:test`", push: true },
   { name: "The API server", where: "`apps/api/`, `packages/`", ...apiTests(), run: "`npm run api:test`", push: true },
+  { name: "Publishing a release", where: "`scripts/release/`", tests: count(files("scripts/release", ".test.mts"), NODE_TEST), ignored: 0, run: "`npm run release:test`", push: true },
   {
     name: "The story replay",
     where: "`packages/model/scripts/`",
