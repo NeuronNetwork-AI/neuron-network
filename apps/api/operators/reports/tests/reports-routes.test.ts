@@ -191,6 +191,7 @@ test("the list says of an operator what its last report and its earlier ones say
       solana: 3887,
       answers: { mode: "picked", from: 1100, seen: 81200, run: 4060, taken: 0, recorded: [] },
       software: "neuron-node 0.2.0",
+      old: false,
     },
   ]);
   assert.deepEqual(body.pending, [{ key: joining.key, job: "checks", since: "2026-12-07" }]);

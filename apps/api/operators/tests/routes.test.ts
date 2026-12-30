@@ -76,7 +76,7 @@ const ROUTES = [
 for (const { method, at, cost, closed } of ROUTES) {
   const body = method === "POST" ? "{}" : undefined;
   test(`${method} ${at.split("?")[0]} answers when open, costs ${cost}, and says when it is closed`, async (t) => {
-    const lending = lendingFrom({ prepareLink: () => ({ sign: "text" }), mine: async () => [], signIns: { prepare: () => ({ sign: "text" }), walletOf: () => WALLET, signOut: () => {} } });
+    const lending = lendingFrom({ prepareLink: () => ({ sign: "text" }), mine: () => [], signIns: { prepare: () => ({ sign: "text" }), walletOf: () => WALLET, signOut: () => {} } });
     const open = await served(t, { reports: openReports(null), lending });
     assert.equal((await open.call(method, at, body)).status, 200);
     assert.deepEqual(open.costs, [cost]);
@@ -151,7 +151,7 @@ test("the list holds the checkers, the writers and the machines joining", async 
   assert.equal(status, 200);
   const { at, ...rest } = body;
   assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000);
-  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b" }], writers: [], pending: [{ key: "a" }] });
+  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b", old: false }], writers: [], pending: [{ key: "a" }] });
 });
 
 test("a machine asks where it stands, and only a real address is answered", async (t) => {

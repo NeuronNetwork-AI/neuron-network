@@ -62,7 +62,7 @@ test("a wallet that no longer holds enough can still sign in, and sees that its 
   await lending.passing();
   const { body } = await post("mine", { pass: passOf(lending, lender) });
 
-  assert.deepEqual(body.machines, [{ key: MINE, status: "paused by the gate", written: 0, wrong: 0 }]);
+  assert.deepEqual(body.machines, [{ key: MINE, status: "paused by the gate", written: 0, wrong: 0, software: null, old: false }]);
 });
 
 test("a sign-in lasts a day", async (t) => {

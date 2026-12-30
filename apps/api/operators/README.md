@@ -4,6 +4,12 @@ Answers the machines that other people run for the network, and decides which ar
 
 The page readers see is [apps/site/operators](../../site/operators). How to set it up is in the [deploy guide](../deploy/README.md).
 
+## Versions
+
+The list says which version each machine runs (`software`) and whether the network runs a newer one (`old`). The network's own version is its node's, asked once. A machine that writes answers says its version with its card check, which 0.1.0 doesn't send, so its version is null.
+
+A machine's calls to the node carry its `User-Agent` when that names a `neuron-node` version, and nothing else of it. The node uses it to turn away versions older than `LANE_OLDEST_VERSION`.
+
 ## Older programs
 
 Operators run programs they installed months ago, so what an address takes and answers can't change:

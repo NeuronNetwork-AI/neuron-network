@@ -56,6 +56,16 @@ test("the node gets the key, the signature and the text as they were sent, and n
   assert.deepEqual(Object.keys(headers).sort(), ["connection", "content-length", "host", "x-neuron-key", "x-neuron-signature"]);
 });
 
+test("the node hears which neuron-node calls, and of no other program", async (t) => {
+  const { ask, asked } = await served(t);
+
+  for (const software of ["neuron-node 0.1.0", "neuron-node 0.1.0 on someones-mac", "curl/8.7.1"]) {
+    await ask("POST", "/sync/work/take", { body: "{}", headers: { "Content-Length": 2, "User-Agent": software } });
+  }
+
+  assert.deepEqual(asked.map(({ headers }) => headers["user-agent"]), ["neuron-node 0.1.0", undefined, undefined]);
+});
+
 for (const [status, type, said] of [[200, "application/json", '{"requests":[]}'], [204, undefined, ""], [403, "application/json", '{"error":"key","message":"Not listed."}'], [503, "text/plain", "later"]] as const) {
   test(`a node's ${status} to a call comes back with its type and its words, never cached`, async (t) => {
     const { ask } = await served(t, { answer: (_req, res) => res.writeHead(status, { ...(type ? { "Content-Type": type } : {}), "X-Secret": "s" }).end(said) });

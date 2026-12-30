@@ -1,6 +1,7 @@
 import { isRecord } from "../server/records.ts";
 import type { JsonRecord } from "../server/records.ts";
 import { booleanOr, listIn, numberOr } from "./fields.ts";
+import { versionOf } from "./version.ts";
 
 export type Answers = {
   readonly mode: string;
@@ -35,6 +36,8 @@ export type Checker = {
   readonly answers: Answers | null;
   readonly verdict: Verdict | null;
   readonly odd: OddBlocks;
+  readonly software: string | null;
+  readonly old: boolean;
 };
 
 function parseAnswers(answers: unknown): Answers | null {
@@ -87,5 +90,7 @@ export function parseChecker(checker: unknown): Checker | null {
     answers: parseAnswers(checker["answers"]),
     verdict: parseVerdict(checker["verdict"]),
     odd: parseOdd(checker["odd"]),
+    software: versionOf(checker["software"]),
+    old: checker["old"] === true,
   };
 }

@@ -59,6 +59,15 @@ A linked machine:
 
 Once three machines of a wallet are out for wrong answers, the wallet is blocked until the team lets it lend again.
 
+## Updating
+
+- **How you hear of it.** While the network runs a newer version, the machine's log says so when it starts and once a day after that, with both versions and where to get the newest. The Operators page marks the machine as older. Nothing is downloaded or installed without you.
+- **To update,** stop the machine, get the newest release and start it again with the same data dir. It keeps its key, its models and its place on the list.
+- **When a version is about to get no more work,** the log names the day it starts. From that day an older machine gets no work and can't ask to be let in, and its log says why. Answers it was already writing are still taken.
+- **A machine that only checks the chain** hears of a newer version the same way, and is never turned away for its version.
+
+Version 0.1.0 doesn't look for newer ones. It only learns that it is too old when it is turned away.
+
 ## Building it on Windows
 
 You need Git, Rust with the GNU setup, and MinGW-w64 (the UCRT build from winlibs.com) with its `mingw64\bin` on PATH. In PowerShell:

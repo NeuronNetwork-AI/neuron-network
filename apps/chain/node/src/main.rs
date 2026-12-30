@@ -11,7 +11,7 @@ use {
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
         check_answer::{self, CheckError, CheckOptions, Settled},
         config::{Config, LaneConfig, StorageConfig},
-        follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions},
+        follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions, Source},
         genesis::Genesis,
         lane::{Answers, Runner, Share},
         models,
@@ -21,6 +21,7 @@ use {
         snapshot::{self, Snapshot},
         store, upload,
         util::{read_keypair, Redactor},
+        version_news,
         write::{list_models, NoneChosen, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
@@ -692,6 +693,8 @@ fn follow(args: FollowArgs) -> Result<()> {
         shutdown_signal().await;
         let _ = stop.send(true);
     });
+    let source = Source::new(&options.from, options.token.clone())?;
+    signals.spawn(version_news::tell(source, version_news::newer_version));
     loop {
         // One runtime for each time the chain is opened. When the copy takes on a rule change,
         // everything that held the chain as it was goes with it, down to the connections its RPC
@@ -867,6 +870,11 @@ fn write(args: WriteArgs) -> Result<()> {
         shutdown_signal().await;
         let _ = pace.send(Pace::Stop);
     });
+    let source = Source::new(&options.from, options.token.clone())?;
+    runtime.spawn(version_news::tell(
+        source,
+        version_news::last_day_or_newer_version,
+    ));
     let ended = runtime.block_on(async {
         let mut stopped = paced.clone();
         let writer = tokio::select! {

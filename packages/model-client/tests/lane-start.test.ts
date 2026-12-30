@@ -59,3 +59,10 @@ test("the node is told the site links are signed on only when it is given one", 
   assert.equal((await configFor({ operators: { keys: [], site } })).lane.outside.site, site);
   assert.ok(!("site" in (await configFor({ operators: { keys: [], site: null } })).lane.outside));
 });
+
+test("the node is told the oldest version that gets work only when there is one", async () => {
+  const oldest = "0.2.0 from 2027-01-15";
+
+  assert.equal((await configFor({ oldest })).lane.oldest, oldest);
+  assert.ok(!("oldest" in (await configFor({ gpu: true, oldest: null })).lane));
+});

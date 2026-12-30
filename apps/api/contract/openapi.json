@@ -3453,6 +3453,10 @@
                           },
                           "software": {
                             "type": "string"
+                          },
+                          "old": {
+                            "type": "boolean",
+                            "description": "The network runs a newer version"
                           }
                         },
                         "required": [
@@ -3472,7 +3476,8 @@
                           "odd",
                           "solana",
                           "answers",
-                          "software"
+                          "software",
+                          "old"
                         ],
                         "additionalProperties": false
                       }
@@ -3513,6 +3518,17 @@
                               "reconnecting": {
                                 "type": "boolean",
                                 "description": "It was working just before this server restarted"
+                              },
+                              "software": {
+                                "description": "The version of neuron-node it says it runs, or null when it hasn't said",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "old": {
+                                "type": "boolean",
+                                "description": "The network runs a newer version"
                               }
                             },
                             "required": [
@@ -3522,7 +3538,9 @@
                               "wrong",
                               "out",
                               "cards",
-                              "reconnecting"
+                              "reconnecting",
+                              "software",
+                              "old"
                             ],
                             "additionalProperties": false
                           }
@@ -4408,13 +4426,26 @@
                           },
                           "wrong": {
                             "type": "number"
+                          },
+                          "software": {
+                            "description": "The version of neuron-node it says it runs, or null when it hasn't said",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "old": {
+                            "type": "boolean",
+                            "description": "The network runs a newer version"
                           }
                         },
                         "required": [
                           "key",
                           "status",
                           "written",
-                          "wrong"
+                          "wrong",
+                          "software",
+                          "old"
                         ],
                         "additionalProperties": false
                       }

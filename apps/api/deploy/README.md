@@ -422,6 +422,8 @@ neuron-node invite --to https://neuronnetwork.dev --key INVITE_KEY.json --remove
 
 **Who writes what.** The story stays on the service's own node. Readers' chats go first to a machine that has their model, and the service's node writes one after 2 seconds if none took it. With `LANE_WRITE_HERE=0` the service's node writes nothing, so the story stops whenever no machine is running.
 
+**Ask for a newer version.** Set `LANE_OLDEST_VERSION` to the oldest `neuron-node` that gets work and the day that starts, such as `0.2.0 from 2027-01-15` (UTC), then deploy. Until that day, older machines keep working and their logs name it once a day, but 0.1.0 can't hear it, so tell those owners yourself. The day before, look at the Operators page for machines still marked as older. Unset, every version gets work.
+
 **Stop it.** Unset `LANE_OPERATORS`, `LANE_INVITE_KEY`, `LANE_GATE_KEY`, `LANE_GATE_KEY_FILE` and `LANE_WRITE_HERE` together, then deploy. Unsetting `LANE_OPERATORS` alone leaves machines writing while `LANE_INVITE_KEY` is set, because the node goes on with its own list. If a gate key or `LANE_WRITE_HERE=0` is left without the first two, the server doesn't start. After this the service's node writes every answer itself.
 
 The node's files for this are `lane-*.json` in `/data/chain/data`.

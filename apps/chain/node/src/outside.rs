@@ -58,6 +58,7 @@ use {
         server::{authorized, unauthorized},
         store::AnswerRecord,
         sync::refuse,
+        turned_away::turned_away,
         util::{b64, now_unix, unb64},
     },
     anyhow::{Context, Result},
@@ -1757,6 +1758,9 @@ fn not_a_request() -> Response {
 }
 
 async fn take(State(node): State<Arc<Node>>, request: Request) -> Response {
+    if let Some(refused) = turned_away(&node, request.headers()) {
+        return refused;
+    }
     let (lane, outside, key, call, _) =
         match signed::<Take>(&node, request, TAKE, MAX_TAKE_BYTES, Who::Writer).await {
             Ok(call) => call,
@@ -1936,6 +1940,9 @@ async fn invite(State(node): State<Arc<Node>>, request: Request) -> Response {
 }
 
 async fn join(State(node): State<Arc<Node>>, request: Request) -> Response {
+    if let Some(refused) = turned_away(&node, request.headers()) {
+        return refused;
+    }
     let (_, outside, key, _, _) =
         match signed::<Join>(&node, request, JOIN, MAX_JOIN_BYTES, Who::Asking).await {
             Ok(call) => call,

@@ -111,13 +111,13 @@ test("checkpoints to Solana take the sequencer's key from a file or as it is, an
 });
 
 test("the lane is given its rules and the machines that may write on it", () => {
-  const plain = { gpu: false, authority: null, from: null, maxPositions: null, outside: null };
+  const plain = { gpu: false, authority: null, from: null, maxPositions: null, oldest: null, outside: null };
   const outside = { keys: [OPERATOR], inviteKey: INVITER, writeHere: false, gateKey: GATE_ADDRESS, site: "https://neuronnetwork.dev" };
 
   assert.deepEqual(read({ MODEL_LANE: "1" }).chain.lane, plain);
   assert.deepEqual(
-    read({ MODEL_LANE: "1", LANE_GPU: "1", LANE_AUTHORITY: INVITER, LANE_FROM_SLOT: "11", LANE_MAX_POSITIONS: "2048", LANE_OPERATORS: `${OPERATOR}, ${OPERATOR}`, LANE_INVITE_KEY: INVITER, LANE_WRITE_HERE: "0", LANE_GATE_KEY: GATE_KEY }).chain.lane,
-    { gpu: true, authority: INVITER, from: 11, maxPositions: 2048, outside },
+    read({ MODEL_LANE: "1", LANE_GPU: "1", LANE_AUTHORITY: INVITER, LANE_FROM_SLOT: "11", LANE_MAX_POSITIONS: "2048", LANE_OLDEST_VERSION: "0.2.0 from 2027-01-15", LANE_OPERATORS: `${OPERATOR}, ${OPERATOR}`, LANE_INVITE_KEY: INVITER, LANE_WRITE_HERE: "0", LANE_GATE_KEY: GATE_KEY }).chain.lane,
+    { gpu: true, authority: INVITER, from: 11, maxPositions: 2048, oldest: "0.2.0 from 2027-01-15", outside },
   );
   assert.deepEqual(read({ MODEL_LANE: "1", LANE_INVITE_KEY: INVITER }).chain.lane?.outside, { keys: [], inviteKey: INVITER, writeHere: true, gateKey: null, site: null });
 });
@@ -162,7 +162,7 @@ test("pages of other sites that may call are listed with commas, and the site's 
 });
 
 test("an empty variable is one that isn't set", () => {
-  const names = ["NEURON_MODEL", "PORT", "FEED_HOST", "TURN_PAUSE_MS", "SEASON_TURNS", "FEED_ORIGINS", "TERMINAL_STATE", "TERMINAL_ASKS", "TERMINAL_WORK", "TERMINAL_OPERATORS_MAX_MB", "TERMINAL_OPERATORS_ODD_AFTER", "SETTLEMENT_RPC_URL", "LANE_OPERATORS", "LANE_INVITE_KEY", "LANE_FROM_SLOT", "LANE_MAX_POSITIONS", "LANE_GATE_SECONDS", "LANE_GATE_KEY", "HOLDERS_PRICE_URL", "SITE_URL", "NEURON_FONTS"];
+  const names = ["NEURON_MODEL", "PORT", "FEED_HOST", "TURN_PAUSE_MS", "SEASON_TURNS", "FEED_ORIGINS", "TERMINAL_STATE", "TERMINAL_ASKS", "TERMINAL_WORK", "TERMINAL_OPERATORS_MAX_MB", "TERMINAL_OPERATORS_ODD_AFTER", "SETTLEMENT_RPC_URL", "LANE_OPERATORS", "LANE_INVITE_KEY", "LANE_FROM_SLOT", "LANE_MAX_POSITIONS", "LANE_OLDEST_VERSION", "LANE_GATE_SECONDS", "LANE_GATE_KEY", "HOLDERS_PRICE_URL", "SITE_URL", "NEURON_FONTS"];
   const { story, gate, ...empty } = read(Object.fromEntries(names.map((name) => [name, ""])));
   const { story: { seed: _seed, ...told }, gate: usual, ...plain } = read();
 
@@ -211,6 +211,8 @@ const REFUSED = [
   [{ LANE_GATE_KEY: JSON.stringify(new Array(64).fill(1)) }, [], /The gate key \(LANE_GATE_KEY_FILE or LANE_GATE_KEY\) can't be used/],
   [{ LANE_GATE_KEY: GATE_KEY }, [], /The gate key .*neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in/],
   [{ LANE_MAX_POSITIONS: "1048577" }, [], /LANE_MAX_POSITIONS is how many words .*not 1048577/],
+  [{ LANE_OLDEST_VERSION: "0.2.0" }, [], /LANE_OLDEST_VERSION is the oldest neuron-node .*not 0\.2\.0/],
+  [{ LANE_OLDEST_VERSION: "0.2.0 from 2027-13-01" }, [], /LANE_OLDEST_VERSION is the oldest neuron-node .*not 0\.2\.0 from 2027-13-01/],
   [{ LANE_WRITE_HERE: "0" }, [], /LANE_WRITE_HERE=0 leaves every answer to operators' machines/],
 ] as const;
 for (const [env, argv, message] of REFUSED) {

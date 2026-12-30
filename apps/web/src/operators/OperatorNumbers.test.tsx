@@ -51,6 +51,7 @@ test("opening a card shows what it wrote, was late with and got wrong", async ()
     ["Answers written", "1,200"],
     ["Late", "3"],
     ["Wrong", "2"],
+    ["Version", "Not known"],
     ["Status", "Taking work"],
   ]);
 });
@@ -74,6 +75,7 @@ test("a checking node's numbers give its whole history, with its days and no tim
     ["Reporting since", "Dec 1, 2026"],
     ["Last report", "Dec 19, 2026"],
     ["Blocks run again", "1,200"],
+    ["Version", "Not known"],
     ["Its result", "Same as ours at block 5,000"],
     ["Odd one out", "At blocks 812, 4,000. A node is taken off the list at 3 blocks."],
     ["Solana", "Matches at block 4,000"],

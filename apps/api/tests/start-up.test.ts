@@ -94,7 +94,7 @@ test("a kept chain is started with its snapshots, its checkpoints to Solana and 
   assert.deepEqual(options["settlement"], { solana_rpc_url: "${SETTLEMENT_RPC_URL}", chain_id: 9, sequencer_keypair: path.join(dir, "neuron-sequencer.json"), every_blocks: 150 });
   assert.equal(options["sequencerKey"], "[1,2]");
   assert.equal(fs.statSync(path.join(dir, "neuron-sequencer.json")).mode & 0o777, 0o600);
-  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, site: null, keepPayer: true } });
+  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, oldest: null, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, site: null, keepPayer: true } });
   assert.doesNotMatch(run.said(), /private/);
 });
 

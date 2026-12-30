@@ -9,6 +9,7 @@ const GATE_SECONDS = 30;
 const GATE_SECONDS_MOST = 120;
 const SECOND_MS = 1000;
 const LONGEST_ANSWERS = 2 ** 20;
+const OLDEST = /^\d+\.\d+\.\d+ from \d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
 type LetIn = { keys: string[]; inviteKey: string | null };
 export type LendingSettings = { key: Keypair; everyMs: number; first: string[] };
@@ -17,6 +18,7 @@ export type LaneSettings = {
   authority: string | null;
   from: number | null;
   maxPositions: number | null;
+  oldest: string | null;
   outside: (LetIn & { writeHere: boolean; gateKey: string | null; site: string | null }) | null;
 };
 
@@ -67,6 +69,13 @@ function longestAnswers(options: Options): number | null {
   return words;
 }
 
+function oldestTaken(options: Options): string | null {
+  const text = options.variable("LANE_OLDEST_VERSION");
+  if (text === undefined) return null;
+  if (!OLDEST.test(text)) throw new Error(`LANE_OLDEST_VERSION is the oldest neuron-node that gets work and the day that starts, such as "0.2.0 from 2027-01-15", not ${text}`);
+  return text;
+}
+
 function writesHere(options: Options, letIn: LetIn | null): boolean {
   const writeHere = options.variable("LANE_WRITE_HERE") !== "0";
   if (!writeHere && !letIn) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
@@ -79,7 +88,8 @@ export function laneAndLending(options: Options, site: string): { lane: LaneSett
   const lending = lendingOf(options, letIn);
   const maxPositions = longestAnswers(options);
   const writeHere = writesHere(options, letIn);
+  const oldest = oldestTaken(options);
   if (!options.isOn("lane", "MODEL_LANE")) return { lane: null, lending };
   const outside = letIn && { ...letIn, writeHere, gateKey: lending ? lending.key.publicKey.toBase58() : null, site: lending ? site : null };
-  return { lane: { gpu: options.variable("LANE_GPU") === "1", authority: addressIn(options, "LANE_AUTHORITY"), from, maxPositions, outside }, lending };
+  return { lane: { gpu: options.variable("LANE_GPU") === "1", authority: addressIn(options, "LANE_AUTHORITY"), from, maxPositions, oldest, outside }, lending };
 }

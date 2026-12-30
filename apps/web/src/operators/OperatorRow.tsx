@@ -1,7 +1,8 @@
 import type { ChainModel } from "./chainModels.ts";
-import { isWorking, jobOf, keyOf } from "./listRows.ts";
+import { isWorking, jobOf, keyOf, machineOf } from "./listRows.ts";
 import type { Row } from "./listRows.ts";
 import { JOB_NAMES } from "./jobNames.ts";
+import { OlderVersion } from "./OlderVersion.tsx";
 import { ResultMark } from "./ResultMark.tsx";
 import { markOf, workOf } from "./rowCells.ts";
 import { shortKey } from "./wording.ts";
@@ -26,6 +27,7 @@ export function OperatorRow({ row, models, onOpen }: OperatorRowProps) {
         <button type="button" className="key" title={`${key}: see its numbers`}>
           {shortKey(key)}
         </button>
+        <OlderVersion machine={machineOf(row)} />
       </td>
       <td data-label="Job">{JOB_NAMES[jobOf(row)]}</td>
       <td data-label="Work" className="num">
