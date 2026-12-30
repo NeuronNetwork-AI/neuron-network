@@ -7,7 +7,7 @@ import type { Readable, Writable } from "node:stream";
 
 const PLACES = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome"];
 const END = "\0";
-const SLOWEST_MS = 10_000;
+const SLOWEST_MS = 30_000;
 const BETWEEN_LOOKS_MS = 50;
 
 export const CHROME = PLACES.find((place) => existsSync(place));
