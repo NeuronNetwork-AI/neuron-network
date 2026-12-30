@@ -223,7 +223,7 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
 | [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator, and for the SDK and the site's pages, which need none |
-| [docs/](docs/README.md) | The brand board, the README's pictures, the model lane's designs and the planning notes from November 2026 |
+| [docs/](docs/README.md) | The brand board, the README's pictures and the model lane's designs |
 | [scripts/](scripts) | Tools, among them the ones that write the tests table below and the program reference for the docs |
 | [LICENSES/](LICENSES) | The licenses of the models and code from others that we pass on |
 
