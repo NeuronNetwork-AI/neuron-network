@@ -177,7 +177,7 @@ describe("the extension in Chrome", { skip: CHROME ? false : "Chrome isn't insta
     await tab.run('globalThis.opened = window.open("/private/"), 0');
     await isMarked();
 
-    assert.equal(await tab.run("opened.closed"), true);
+    await tab.until("opened.closed");
   });
 
   test("a program the site left in the browser can't answer for the page", async () => {
