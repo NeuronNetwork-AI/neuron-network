@@ -14,9 +14,9 @@ export const CHROME = PLACES.find((place) => existsSync(place));
 
 const aMoment = () => new Promise((resolve) => setTimeout(resolve, BETWEEN_LOOKS_MS));
 
-function isAnyLeftOf(group: number): boolean {
+function endAll(group: number): boolean {
   try {
-    return process.kill(-group, 0);
+    return process.kill(-group, "SIGKILL");
   } catch {
     return false;
   }
@@ -24,7 +24,7 @@ function isAnyLeftOf(group: number): boolean {
 
 async function untilGone(group: number): Promise<void> {
   const from = Date.now();
-  while (isAnyLeftOf(group)) {
+  while (endAll(group)) {
     if (Date.now() - from > SLOWEST_MS) throw new Error("Chrome's helpers didn't end");
     await aMoment();
   }
@@ -140,9 +140,15 @@ export class Browser {
   }
 
   async extension(): Promise<Tab> {
-    const { targetInfos } = await this.#wire.ask("Target.getTargets");
     const isOurs = ({ type, url }: { type: string; url: string }) => type === "service_worker" && url.startsWith(this.#added);
-    return this.#attach(targetInfos.find(isOurs).targetId);
+    const from = Date.now();
+    while (Date.now() - from < SLOWEST_MS) {
+      const { targetInfos } = await this.#wire.ask("Target.getTargets");
+      const ours = targetInfos.find(isOurs);
+      if (ours) return this.#attach(ours.targetId);
+      await aMoment();
+    }
+    throw new Error("The extension never started");
   }
 
   async #attach(targetId: string): Promise<Tab> {

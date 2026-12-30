@@ -1,5 +1,6 @@
 import { checkFor, isPrivate, pageAt } from "./addresses.ts";
 import { readApproved } from "./approved.ts";
+import { inTurn } from "./in-turn.ts";
 import { markWhileAt, unmark } from "./mark.ts";
 import { takeOpening } from "./opening.ts";
 
@@ -11,7 +12,7 @@ async function moved(tab: number, address: string): Promise<void> {
 }
 
 chrome.tabs.onUpdated.addListener((tab, { url }) => {
-  if (url) void moved(tab, url);
+  if (url) inTurn(tab, () => moved(tab, url));
 });
 
 void chrome.action.setBadgeBackgroundColor({ color: "#14f195" });
