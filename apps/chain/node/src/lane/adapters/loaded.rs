@@ -1,6 +1,6 @@
 use {
     crate::lane::{
-        core::{fingerprint::WorkTrace, queue::MAX_BATCH},
+        core::{fingerprint::WorkTrace, queue::MAX_BATCH, stopped_cards::stopped_words},
         lock::lock,
     },
     log::warn,
@@ -117,12 +117,7 @@ impl Loaded {
         if lost.len() > *reported {
             *reported = lost.len();
             let whys: Vec<String> = lost.into_iter().map(|(_, why)| why).collect();
-            warn!(
-                "lane: {} of {} copies have failed and aren't used until the node restarts: {}",
-                whys.len(),
-                self.pool.engines().len(),
-                whys.join("; ")
-            );
+            warn!("lane: {}", stopped_words(&whys, self.pool.engines().len()));
         }
     }
 }
