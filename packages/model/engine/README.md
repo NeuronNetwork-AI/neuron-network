@@ -48,7 +48,7 @@ It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers
 
 - **Several cards** each hold a full copy, and a free one takes the next conversations. They can be of different makes.
 - **A card that fails** is left out from then on, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.
-- **Work goes to a card in pieces of about a quarter of a second,** because Windows resets a card that is busy for more than two. `tests/short_pieces.rs` gives a card almost no time, so that every layer and every word is a piece of its own, and compares the bytes with the Step path's.
+- **Work goes to a card in pieces of about a tenth of a second,** because Windows resets a card that is busy for more than two. `tests/short_pieces.rs` gives a card almost no time, so that every layer and every word is a piece of its own, and compares the bytes with the Step path's.
 - **A model split over cards** makes room for a model too big for one. It is no faster than one card, because the cards take turns.
 
 The tests run several cards as one card opened twice.
