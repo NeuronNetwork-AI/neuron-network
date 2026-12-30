@@ -9,3 +9,8 @@ in API POST /feed/operators added the new `day` enum value to the `error` respon
 in API GET /feed/operators/list removed the required property `list/items/reconnecting` from the response with the `200` status
 in API GET /feed/operators/list removed the required property `pending/items/anyOf[subschema #2: A machine that has begun to check blocks]/matched` from the response with the `200` status
 in API GET /feed/operators/list removed the required property `pending/items/anyOf[subschema #2: A machine that has begun to check blocks]/needs` from the response with the `200` status
+in API GET /feed/operators/list added the required property `list/items/old` to the response with the `200` status
+in API GET /feed/operators/list added the required property `writers/anyOf[subschema #1]/items/old` to the response with the `200` status
+in API GET /feed/operators/list added the required property `writers/anyOf[subschema #1]/items/software` to the response with the `200` status
+in API POST /feed/operators/mine added the required property `machines/items/old` to the response with the `200` status
+in API POST /feed/operators/mine added the required property `machines/items/software` to the response with the `200` status
