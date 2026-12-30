@@ -48,7 +48,7 @@ It runs through Metal on a Mac and Vulkan on Linux. A card needs 64-bit integers
 
 - **Several cards** each hold a full copy, and a free one takes the next conversations. They can be of different makes.
 - **A card that fails** is left out from then on, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.
-- **Work goes to a card in pieces of about a quarter of a second,** because Windows resets a card that is busy for more than two. `tests/short_pieces.rs` gives a card almost no time, so that every layer and every word is a piece of its own, and compares the bytes with the Step path's.
+- **Work goes to a card in pieces of about a tenth of a second,** because Windows resets a card that is busy for more than two. `tests/short_pieces.rs` gives a card almost no time, so that every layer and every word is a piece of its own, and compares the bytes with the Step path's.
 - **A model split over cards** makes room for a model too big for one. It is no faster than one card, because the cards take turns.
 
 The tests run several cards as one card opened twice.
@@ -61,7 +61,11 @@ These have given the processor's answer byte for byte:
 | Apple M5's own graphics | macOS, Metal | stories260K, SmolLM2-360M |
 | NVIDIA RTX 3060 Ti, 8 GB, driver 621.40 | Windows 10, Vulkan | stories260K, SmolLM2-360M, Qwen3-4B |
 
-On the 3060 Ti, Qwen3-4B reads the question of 1,827 tokens in 20.6 s and writes one reply at 35.5 tokens/s, or 16 at once at 44.6 tokens/s in all. SmolLM2-360M takes 2.0 s, and writes at 70.7 and 149.9 tokens/s.
+On the 3060 Ti, Qwen3-4B reads the question of 1,827 tokens in 8.8–8.9 s and writes one reply at 35.4–35.5 tokens/s, or 16 at once at 130 tokens/s in all. SmolLM2-360M takes 2.1 s, and writes at 72 and 408–417 tokens/s.
+
+**A product takes at most eight rows at a time** (`TRS` in [`src/gpu.rs`](src/gpu.rs)). It used to take 16. Every 8 to 12 seconds of steady work, the 3060 Ti then ran one piece of work with its products 8 to 34 times slower, and a piece of 0.2 s took 3.6 s, which Windows' usual limit doesn't allow. Why the driver does that isn't known. With eight rows and shorter pieces, the longest of about 19,000 pieces over 20 minutes took 0.40 s. Before trying a wider tile again, time every piece on an NVIDIA card, because a speed test alone doesn't show this.
+
+`acc` in [`gemm.wgsl`](src/gpu/gemm.wgsl) has room for 16 rows though eight are used. With room for eight, an Apple M5 took 40% longer to read a question.
 
 ### Checking each card on its own
 

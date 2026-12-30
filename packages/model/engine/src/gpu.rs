@@ -194,9 +194,7 @@ fn p4(n: usize) -> usize {
     n.next_multiple_of(4)
 }
 
-/// The row tiles a product's kernel comes in (`TR` in gemm.wgsl): a round takes the smallest
-/// that holds all its rows, or the largest.
-const TRS: [usize; 5] = [1, 2, 4, 8, 16];
+const TRS: [usize; 4] = [1, 2, 4, 8];
 /// Outputs a product's workgroup takes at once: 256 threads, four each.
 const GC: usize = 1024;
 /// Words of inputs a product's workgroup holds at once (`CH` in gemm.wgsl).
@@ -418,11 +416,7 @@ pub struct Gpu {
     pieces_sent: AtomicUsize,
 }
 
-/// How long one submission to a card should take at most. Windows resets a card whose work runs
-/// past two seconds, and other programs drawing on the card can slow a piece down, so pieces
-/// aim well under that: long enough that the short wait between two of them costs nothing
-/// that shows.
-const PIECE_SECS: f64 = 0.25;
+const PIECE_SECS: f64 = 0.1;
 
 /// What pieces of a card's work took lately, to size the next: for each power of two of rows,
 /// the last piece's rows and its seconds for one unit of work (a layer, or the whole piece).

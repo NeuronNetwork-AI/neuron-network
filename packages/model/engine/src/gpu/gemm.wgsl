@@ -13,8 +13,6 @@ override WOFS: u32;
 override QW: u32;
 override OS: u32;
 override SPLIT: u32;
-// Rows per workgroup: a fixed number per pipeline (1 to 16), so the loops over rows have a fixed
-// length and the sums stay in registers. Rows past the round's are summed and never written.
 override TR: u32;
 
 const CH: u32 = 64u;
