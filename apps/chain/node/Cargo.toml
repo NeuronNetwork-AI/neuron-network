@@ -1,6 +1,6 @@
 [package]
 name = "neuron-node"
-version = "0.1.0"
+version = "0.2.0"
 description = "Neuron rollup node: block loop, persistence and replay, Solana-compatible JSON-RPC, settlement checkpoints"
 edition.workspace = true
 license.workspace = true
@@ -55,6 +55,7 @@ solana-rpc-client-api = { version = "=4.4.2", features = ["agave-unstable-api"] 
 reqwest = { version = "0.12", default-features = false, features = ["gzip", "json", "rustls-tls"] }
 # Parsing provider URLs to redact their credentials from logs.
 url = "2"
+jiff = { version = "0.2", default-features = false, features = ["std"] }
 
 anyhow = "1"
 axum = { version = "0.8", features = ["ws"] }

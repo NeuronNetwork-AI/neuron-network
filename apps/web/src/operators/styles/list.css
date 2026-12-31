@@ -1,0 +1,60 @@
+.rows__t tbody tr {
+  cursor: pointer;
+  transition: background-color var(--fast) var(--ease);
+}
+.rows__t tbody tr:hover {
+  background: var(--color-surface-2);
+}
+button.key {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.pager[hidden] {
+  display: none;
+}
+.pager__at {
+  font: 500 var(--text-sm)/1.4 var(--font-mono);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.pager .btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  padding: var(--space-6) 0 var(--space-2);
+}
+.empty[hidden] {
+  display: none;
+}
+.empty__h {
+  font-size: var(--text-body);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+.empty__p {
+  max-width: 52ch;
+  font-size: var(--text-md);
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+.empty .btn {
+  margin-top: var(--space-2);
+}
+@media (--touch) {
+  button.key {
+    min-height: var(--target);
+  }
+}

@@ -6,6 +6,11 @@ const { fakeTimers } = require("./fake-timers.cjs");
 
 const SITE = path.join(__dirname, "..", "..", "apps", "site");
 const read = (file) => fs.readFileSync(path.join(SITE, file), "utf8");
+function runningScript(document, file, url) {
+  const tags = document.querySelectorAll("script[src]").map((tag) => new URL(tag.getAttribute("src"), url));
+  const src = tags.find((address) => address.pathname === `/${file}`);
+  return src ? { src: src.href } : null;
+}
 const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => JSON.parse(typeof body === "string" ? body : JSON.stringify(body)) });
 
 function storage(entries) {
@@ -55,7 +60,10 @@ function loadPage({ html, scripts, fetch = () => reply(404, {}), globals = {}, .
   const requests = [];
   Object.assign(window, fakeGlobals({ ...options, fetch }, requests), timers.globals, { document, window }, globals);
   vm.createContext(window);
-  scripts.forEach((file) => vm.runInContext(read(file), window, { filename: file }));
+  scripts.forEach((file) => {
+    document.currentScript = runningScript(document, file, options.url);
+    vm.runInContext(read(file), window, { filename: file });
+  });
   const $$ = (selector) => document.querySelectorAll(selector);
   return { window, document, $: finderIn(document), $$, requests, intervals: timers.intervals, settle: timers.settle, fire: document.fire };
 }

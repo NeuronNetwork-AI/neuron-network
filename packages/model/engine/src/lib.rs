@@ -19,10 +19,12 @@ pub mod kernel;
 pub mod pool;
 pub mod reference;
 pub mod reread;
+mod work;
 
 pub use engine::{Engine, EngineError, Options, Pick, Stats};
 pub use pool::Pool;
 pub use reread::{reread_by_layer, Claim, Next, Reread, Text, Wrong};
+pub use work::fingerprint_step;
 
 /// Runs the engine's work on `n` threads instead of one per core. Call it once, before the
 /// first engine starts.

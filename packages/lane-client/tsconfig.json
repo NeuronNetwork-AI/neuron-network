@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.strict.json",
+  "compilerOptions": { "lib": ["es2024"] },
+  "include": ["**/*.ts"]
+}

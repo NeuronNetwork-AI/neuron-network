@@ -383,7 +383,7 @@ impl Lane {
                     "lane: operator {} sent a wrong answer to the {conversation} request at slot {request_slot}: {how}",
                     sent.key
                 );
-                count_wrong(state, operators, &sent.key);
+                count_wrong(state, operators, &sent.key, &request);
                 self.runner.forget_session(&conversation);
                 let wrong = Verdict::Wrong {
                     key: sent.key,

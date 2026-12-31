@@ -1,0 +1,11 @@
+export { askPrivately, comeBackTo } from "./ask-privately.ts";
+export type { Answered, LastStep, PrivateAsk, PrivateReturn, Step } from "./ask-privately.ts";
+export { forgetQuestion } from "./box.ts";
+export { PrivateConversation } from "./conversation.ts";
+export type { About } from "./conversation.ts";
+export { Purse, trustingTheSite } from "./purse.ts";
+export { readSlip, talkIn, writeSlip } from "./slip.ts";
+export type { Slip } from "./slip.ts";
+export { Forwarders } from "../ways/forwarded.ts";
+export { straightTo } from "../ways/straight.ts";
+export type { Way } from "../ways/straight.ts";

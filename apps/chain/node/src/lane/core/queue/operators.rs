@@ -62,6 +62,13 @@ struct Held {
     gave_back: bool,
 }
 
+pub struct Reader<'a> {
+    pub key: &'a Pubkey,
+    pub shares_owner: &'a dyn Fn(&Pubkey) -> bool,
+    pub leaves_to_another: &'a dyn Fn(&Pubkey, &Pubkey) -> bool,
+    pub last_call: Duration,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Late {
     pub key: Pubkey,
@@ -102,18 +109,18 @@ impl Queue {
 
     pub fn hand_checks(
         &mut self,
-        key: &Pubkey,
+        reader: &Reader,
         room: usize,
         now: Instant,
         within: &dyn Fn(&Conversation) -> Duration,
     ) -> Vec<Check> {
         let waiting = self.waiting.iter_mut();
         let checks = waiting.filter_map(|(&(request_slot, conversation), entry)| {
-            if !entry.offered_to(key) {
+            if !entry.offered_to(reader, now) {
                 return None;
             }
             let state = entry.offered_state()?;
-            let job = entry.lend(*key, now, within(&state))?;
+            let job = entry.lend(*reader.key, now, within(&state))?;
             Some(Check {
                 conversation,
                 request_slot,
@@ -121,10 +128,6 @@ impl Queue {
             })
         });
         checks.take(room).collect()
-    }
-
-    pub fn has_offered_to(&self, key: &Pubkey) -> bool {
-        self.waiting.values().any(|entry| entry.offered_to(key))
     }
 
     pub fn take_check(

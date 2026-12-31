@@ -1,0 +1,31 @@
+@import "../../styles/tokens/media.css";
+
+.ab {
+  min-width: 0;
+}
+
+.ab__head {
+  display: grid;
+  gap: var(--space-4);
+}
+.ab__head h1 {
+  font-size: var(--text-4xl);
+}
+.ab__head .lead {
+  max-width: 36em;
+}
+
+.ab__sec {
+  margin-top: var(--space-12);
+}
+@media (--from-tablet) {
+  .ab__sec {
+    margin-top: var(--space-16);
+  }
+}
+.ab__sec > h2 {
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-2xl);
+  letter-spacing: var(--tracking-heading);
+}

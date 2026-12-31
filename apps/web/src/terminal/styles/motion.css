@@ -1,0 +1,15 @@
+@media (--still) {
+  .writing .m__text::after,
+  .m__work::before {
+    animation: none;
+  }
+  .m.is-new {
+    animation: none;
+  }
+}
+
+.main > .updating {
+  position: absolute;
+  top: calc(60px + var(--space-3));
+  bottom: auto;
+}

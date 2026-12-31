@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { AllowanceState } from "../../packages/agent-plugin/src/chain";
-import { failsUntilFixed } from "../fails-until-fixed.cjs";
+import { failsUntilFixed } from "../shared/fails-until-fixed";
 import { FakeRpc, agentChain, failedWith, postTo } from "./plugin_chain_fake";
 
 describe("plugin chain", () => {

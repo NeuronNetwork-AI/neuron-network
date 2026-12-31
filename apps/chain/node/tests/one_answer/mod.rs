@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use {
     super::{common::*, scratch::Scratch},
     neuron_node::{
@@ -8,6 +10,7 @@ use {
         Node, NodeOptions,
     },
     neuron_sequencer::lane::{conversation_address, instruction, Sampling},
+    solana_instruction::Instruction,
     solana_signer::Signer,
     solana_transaction::Transaction,
     std::{
@@ -22,6 +25,15 @@ pub struct OneAnswer {
     node: Arc<Node>,
     addr: SocketAddr,
     time: i64,
+}
+
+fn question() -> Vec<Instruction> {
+    let me = alice().pubkey();
+    let conversation = conversation_address(&me, 1).0;
+    vec![
+        instruction::add(&me, &conversation, &[1]),
+        instruction::ask(&me, &conversation, &lane_model(), 2, u64::MAX),
+    ]
 }
 
 impl OneAnswer {
@@ -60,16 +72,20 @@ impl OneAnswer {
     }
 
     fn ask(&mut self) {
+        let me = alice().pubkey();
+        let open = instruction::open(&me, &lane_model(), 1, 256, Sampling::default(), 0);
+        self.send(&[vec![open], question()].concat());
+    }
+
+    pub fn ask_again(&mut self) {
+        self.send(&question());
+    }
+
+    fn send(&mut self, ixs: &[Instruction]) {
         let alice = alice();
         let me = alice.pubkey();
-        let conversation = conversation_address(&me, 1).0;
-        let ixs = [
-            instruction::open(&me, &lane_model(), 1, 256, Sampling::default(), 0),
-            instruction::add(&me, &conversation, &[1]),
-            instruction::ask(&me, &conversation, &lane_model(), 2, u64::MAX),
-        ];
         let bh = self.node.chain().rollup.latest_blockhash();
-        let tx = Transaction::new_signed_with_payer(&ixs, Some(&me), &[&alice], bh);
+        let tx = Transaction::new_signed_with_payer(ixs, Some(&me), &[&alice], bh);
         self.node.submit(tx).unwrap();
         let started = Instant::now();
         while self.block().lane.answers.is_empty() {
@@ -109,12 +125,5 @@ impl OneAnswer {
             assert!(started.elapsed() < Duration::from_secs(60), "stuck");
             follower.step(Duration::from_millis(100)).await.unwrap();
         }
-    }
-
-    pub async fn followed_without_room(&self) {
-        let mut follower = Follower::open(&self.follower(Share::All)).await.unwrap();
-        follower.node.chain().fake_free_memory(1);
-        self.catch_up(&mut follower).await;
-        assert_eq!(follower.state.answers_taken, 1);
     }
 }

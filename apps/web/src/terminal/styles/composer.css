@@ -1,0 +1,144 @@
+.dock {
+  padding: 0 var(--space-8) var(--space-4);
+}
+.composer {
+  --control: var(--control-small);
+  --bar: calc(var(--control) + 2 * var(--space-tight));
+  --line: calc(1.5 * var(--text-md) + 2 * var(--space-3));
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.composer__box {
+  position: relative;
+  padding-bottom: var(--bar);
+  border-radius: var(--radius-md);
+  background: var(--color-lit-soft);
+  cursor: text;
+  transition: background-color var(--fast) var(--ease);
+}
+.composer__box:focus-within {
+  background: var(--color-glass-active);
+}
+.composer__input {
+  display: block;
+  width: 100%;
+  min-height: var(--line);
+  max-height: 200px;
+  padding: var(--space-3) var(--space-4);
+  border: 0;
+  border-radius: inherit;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  caret-color: var(--color-primary);
+  font: var(--text-md)/1.5 var(--font-sans);
+}
+.composer__input::placeholder {
+  color: var(--color-text-faint);
+}
+.composer__input:disabled {
+  opacity: 0.6;
+}
+.composer__tools {
+  position: absolute;
+  bottom: var(--space-tight);
+  left: var(--space-tight);
+  display: flex;
+  gap: var(--space-hair);
+}
+.composer__pick,
+.composer__slash {
+  display: flex;
+  align-items: center;
+  gap: var(--space-tight);
+  height: var(--control);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
+}
+.composer__pick:active:not(:disabled),
+.composer__slash:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.composer__pick:hover:not(:disabled),
+.composer__pick[aria-expanded="true"],
+.composer__slash:hover:not(:disabled),
+.composer__slash[aria-expanded="true"] {
+  background: var(--color-lit-soft);
+  color: var(--color-text-primary);
+}
+.composer__pick:disabled,
+.composer__slash:disabled {
+  color: var(--color-text-faint);
+  cursor: default;
+}
+.composer__pick svg {
+  width: 15px;
+  height: 15px;
+}
+.composer__pick-name {
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+.composer__slash kbd {
+  padding: 0;
+  border: 0;
+}
+.composer__pick:disabled .composer__pick-name {
+  color: inherit;
+}
+.composer__pick-tag {
+  font-weight: 400;
+}
+.composer__count {
+  position: absolute;
+  right: calc(var(--control) + var(--space-4));
+  bottom: var(--space-tight);
+  font: var(--text-xs) / var(--control) var(--font-mono);
+  color: var(--color-text-faint);
+}
+.composer__count.is-over {
+  color: var(--color-action);
+}
+@media (--touch) {
+  .composer {
+    --control: var(--target);
+    --line: calc(1.5 * var(--text-md) + 2 * var(--space-4));
+  }
+  .composer__input {
+    padding-block: var(--space-4);
+  }
+}
+.composer__hint {
+  font: var(--text-sm) / 1.5 var(--font-sans);
+  color: var(--color-text-faint);
+  text-align: center;
+}
+.composer__hint:empty {
+  position: absolute;
+}
+.composer__hint.is-error {
+  color: var(--color-action);
+}
+.composer__hint a {
+  color: var(--color-text-secondary);
+}
+.composer__note {
+  font-size: var(--text-xs);
+  color: var(--color-text-faint);
+  text-align: center;
+}

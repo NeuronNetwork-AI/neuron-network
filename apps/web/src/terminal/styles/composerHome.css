@@ -1,0 +1,49 @@
+.home__slot {
+  --open-room: var(--space-5);
+  display: grid;
+  align-items: center;
+  min-height: 118px;
+}
+.home__slot .composer {
+  max-width: 680px;
+  transition: max-width var(--slow) var(--spring);
+}
+.home__slot .composer__box {
+  padding-bottom: calc(var(--bar) + var(--open-room));
+  transition:
+    background-color var(--fast) var(--ease),
+    padding-bottom var(--slow) var(--spring);
+}
+.home__slot .composer__tools {
+  transition:
+    opacity var(--fast) var(--ease),
+    transform var(--slow) var(--spring),
+    visibility var(--fast);
+}
+.home__slot .composer__note {
+  display: none;
+}
+
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(
+    .composer__input:placeholder-shown
+  ) {
+  max-width: 480px;
+}
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(.composer__input:placeholder-shown)
+  .composer__box {
+  padding-bottom: 0;
+}
+.home__slot
+  .composer:not(:focus-within, :has([aria-expanded="true"])):has(.composer__input:placeholder-shown)
+  .composer__tools {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(var(--space-2));
+}
+@media (--touch) {
+  .home__slot {
+    min-height: 134px;
+  }
+}

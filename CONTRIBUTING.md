@@ -62,15 +62,16 @@ Explorer: decode post-quantum key instructions and show who signed with which ke
 Sequencer: the ML-DSA-44 verifier agrees with the JavaScript signer's library (#52)
 ```
 
-Say what someone using the site or the chain would notice, not which files moved. Areas already in use: Terminal, Terminal image, Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
+Say what someone using the site or the chain would notice, not which files moved. Areas already in use: API, API image, Terminal (the chat page), Explorer, Homepage, Landing page, Docs, Rollup, Sequencer, Node, Neuron LLM, Scorecard, Spend judge, Reader picks, Post-quantum keys, Brand, Check, Allowance, Engine, Operators, Check-up, Site. Use `Repo` for changes to this file, the READMEs, the GitHub templates and the checks.
 
 ## Before pushing
 
-Set up once, with Node 22 (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`:
+Set up once, with Node 22.18 or later, which runs the API server's TypeScript as it is (Node 24 refuses the lock file). The second line gives the type check what it needs if you haven't run `anchor build`, and the third is for the site's pages in React:
 
 ```bash
 npm ci
 mkdir -p target/types && cp packages/sdk/idl/*.ts target/types/
+npm --prefix apps/web ci
 ```
 
 If your copy still has `llm/` or `rollup/`, move the built files git ignores after you pull, so nothing is built or downloaded again: `llm/target` and `llm/weights` into `packages/model/`, and `rollup/target` into `apps/chain/`. If you trained a judge or read transfers for one, move `llm/judge/data/train.tsv`, `llm/judge/data/valid.tsv`, `llm/judge/model/*.nllm` and `llm/judge/transfers/data/` to the same places under `packages/model/judge/`. Git doesn't ignore them at the old path any more, so don't commit them from there. A leftover `plugins/` holds only an old build of the plugin, so you can delete it.
@@ -79,22 +80,25 @@ Then run these before every push. They take a few seconds. GitHub runs them too,
 
 ```bash
 npm run typecheck
-npm run terminal:test
+npm run api:test
 npm run sdk:test
 npm run site:test
+npm run web:check
+npm run web:test
 npm run model:replay:test
 npm run checkup:test
-node packages/model-client/pq.test.cjs
+npm run extension:test
+node packages/model-client/tests/pq.test.ts
 npm run readme:check
 npm run fmt:check
 ```
 
 Rust is formatted with rustfmt's defaults. `npm run fmt` formats every Rust file in the repo, and `npm run fmt:check` fails if one isn't. Both need Rust, installed with [rustup](https://rustup.rs).
 
-GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run terminal:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. The suites that need a local validator and the tests that need a graphics card run on your own machine. To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
+GitHub also runs `cargo test`, `npm run model:test`, `npm run chain:test` and `npm run api:test:all`, on every push to `main` or `staging` and on a pull request that changes files they read. The suites that need a local validator and the tests that need a graphics card run on your own machine. GitHub also fails when a Rust dependency has a known flaw nobody has reviewed, which can happen on a pull request that didn't touch it: [what to do then](docs/testing.md#known-flaws-in-the-rust-dependencies). To run the longer suites yourself, you need the tools in the README's [Build and run](README.md#build-and-run), and some setup first:
 
 - They run the on-chain programs as built files. Build them first, and again after changing one: `anchor build`, `npm run chain:build-programs` and `npm run model:build-programs`. An old build fails tests the code would pass.
-- The terminal's tests that start a real server are skipped until the node, the model tool and the chat model are built. [terminal.yml](.github/workflows/terminal.yml) has the commands. Then run `npm run terminal:test:all`, which starts one server at a time.
+- The API server's tests that start a real server are skipped until the node, the model tool and the chat model are built. [api.yml](.github/workflows/api.yml) has the commands. Then run `npm run api:test:all`, which runs four test files at a time.
 - Fetch the small models once with `npm run model:fetch`. Without them, some tests fail and others pass without testing anything.
 
 Then run the suites your change touches:
@@ -103,11 +107,12 @@ Then run the suites your change touches:
 |---|---|
 | `apps/chain/`, `packages/model/core/`, `packages/model/engine/` or `packages/model/cli/` | `npm run chain:test` and `npm run model:test` |
 | `programs/`, `packages/sdk/` or `packages/agent-plugin/` | `cargo test` and `anchor test` |
-| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/pq.chain.test.cjs`, which runs that build |
+| `packages/model-client/` or the keys code in `apps/chain/sequencer` | `(cd apps/chain && cargo build --release -p neuron-node)`, then `node packages/model-client/tests/pq.chain.test.ts`, which runs that build |
+| `packages/private-question/` or `packages/model/private-machine/` | `cargo build --release --manifest-path packages/model/Cargo.toml -p neuron-private-machine`, then `npm run api:test`, which asks two of that program a question |
 | The bridge | `npm run chain:bridge-e2e` |
 | Settlement on Solana | `npm run chain:settlement-e2e` |
 
-Each feature of the terminal has its own folder in [apps/terminal](apps/terminal/README.md), with its routes, logic and tests together. Work in that folder, and use another feature only through its `index.cjs`. `apps/terminal/server.cjs` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/terminal` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
+Each feature of the API server has its own folder in [apps/api](apps/api/README.md), with its routes and logic, and its tests in a `tests/` folder inside it. Work in that folder, and use another feature only through its index file. `apps/api/server.ts` starts the server and connects the features, and `packages/model-client/` drives the chain for it. The tests pick up a new test in any of these by themselves. The server's image takes everything in `apps/api` and `packages/model-client`. Any other file the server needs must be added to a `COPY` line in [deploy/terminal/Dockerfile](deploy/terminal/Dockerfile).
 
 ## Keep the README true
 

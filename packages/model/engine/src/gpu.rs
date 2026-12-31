@@ -18,7 +18,13 @@ use neuron_llm_core::{
     layout::{MatView, Model, SessionLayout},
 };
 use rayon::prelude::*;
-use std::{ops::Range, sync::Mutex};
+use std::{
+    ops::Range,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex,
+    },
+};
 use wgpu::util::DeviceExt;
 
 const PRELUDE: &str = include_str!("gpu/prelude.wgsl");
@@ -137,6 +143,10 @@ pub fn usable(cards: &[Card]) -> Vec<usize> {
     }
 }
 
+fn counts_as_a_card(kind: wgpu::DeviceType) -> bool {
+    kind != wgpu::DeviceType::Cpu || cfg!(feature = "pretend-card")
+}
+
 fn adapters() -> Vec<(wgpu::Adapter, Card)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let found: Vec<(wgpu::Adapter, Card)> = pollster::block_on(
@@ -144,8 +154,7 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
     )
     .into_iter()
     .map(|a| (a.get_info(), a))
-    // A driver that only pretends to be a card, on the processor (llvmpipe).
-    .filter(|(info, _)| info.device_type != wgpu::DeviceType::Cpu)
+    .filter(|(info, _)| counts_as_a_card(info.device_type))
     .map(|(info, a)| {
         let problem = (!a.features().contains(wgpu::Features::SHADER_INT64))
             .then(|| "no 64-bit integers in shaders".to_string());
@@ -185,9 +194,7 @@ fn p4(n: usize) -> usize {
     n.next_multiple_of(4)
 }
 
-/// The row tiles a product's kernel comes in (`TR` in gemm.wgsl): a round takes the smallest
-/// that holds all its rows, or the largest.
-const TRS: [usize; 5] = [1, 2, 4, 8, 16];
+const TRS: [usize; 4] = [1, 2, 4, 8];
 /// Outputs a product's workgroup takes at once: 256 threads, four each.
 const GC: usize = 1024;
 /// Words of inputs a product's workgroup holds at once (`CH` in gemm.wgsl).
@@ -405,13 +412,11 @@ pub struct Gpu {
     run: Mutex<Option<RunState>>,
     /// What this card's pieces of work took lately: (layers, classifier).
     pace: Mutex<(Pace, Pace)>,
+    piece_secs: f64,
+    pieces_sent: AtomicUsize,
 }
 
-/// How long one submission to a card should take at most. Windows resets a card whose work runs
-/// past two seconds, and other programs drawing on the card can slow a piece down, so pieces
-/// aim well under that: long enough that the short wait between two of them costs nothing
-/// that shows.
-const PIECE_SECS: f64 = 0.25;
+const PIECE_SECS: f64 = 0.1;
 
 /// What pieces of a card's work took lately, to size the next: for each power of two of rows,
 /// the last piece's rows and its seconds for one unit of work (a layer, or the whole piece).
@@ -1121,6 +1126,8 @@ impl Gpu {
             weight_bytes,
             run: Mutex::new(None),
             pace: Mutex::default(),
+            piece_secs: PIECE_SECS,
+            pieces_sent: AtomicUsize::new(0),
         })
     }
 
@@ -1133,6 +1140,19 @@ impl Gpu {
     /// tests of what a pool does then.
     pub fn lose(&self) {
         self.device.destroy();
+    }
+
+    pub fn limit_pieces(&mut self, secs: f64) {
+        self.piece_secs = secs;
+    }
+
+    pub fn pieces_sent(&self) -> usize {
+        self.pieces_sent.load(Ordering::Relaxed)
+    }
+
+    fn send(&self, work: wgpu::CommandEncoder) {
+        self.queue.submit([work.finish()]);
+        self.pieces_sent.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Where the caches of this card's layers are in a session of layout `l`.
@@ -1342,7 +1362,7 @@ impl Gpu {
         let mut done = 0;
         loop {
             let most = match self.pace.lock().unwrap().0.guess(n) {
-                Some(secs) => (PIECE_SECS / secs) as usize,
+                Some(secs) => (self.piece_secs / secs) as usize,
                 None => 1,
             };
             let take = pieces(total - done, most);
@@ -1354,7 +1374,7 @@ impl Gpu {
                 let bytes = (n * d.dim * 4) as u64;
                 enc.copy_buffer_to_buffer(&self.b.x, 0, &self.b.x_read, 0, bytes);
             }
-            self.queue.submit([enc.finish()]);
+            self.send(enc);
             let out = if last {
                 self.read_i32(&self.b.x_read, n * d.dim)
             } else {
@@ -1425,7 +1445,7 @@ impl Gpu {
             // As many rows as fit in a piece, by what the nearest piece took, in whole tiles
             // of rows.
             let most = match self.pace.lock().unwrap().1.guess(rs.picks) {
-                Some(secs) => (PIECE_SECS / secs * rs.picks as f64) as usize,
+                Some(secs) => (self.piece_secs / secs * rs.picks as f64) as usize,
                 None => 1,
             };
             let tile = TRS[TRS.len() - 1];
@@ -1461,7 +1481,7 @@ impl Gpu {
                 );
             }
             enc.copy_buffer_to_buffer(&rs.logits, 0, &rs.logits_read, 0, (m * d.vocab * 4) as u64);
-            self.queue.submit([enc.finish()]);
+            self.send(enc);
             let got = self.read_i32(&rs.logits_read, m * d.vocab);
             let secs = t.elapsed().as_secs_f64();
             self.pace.lock().unwrap().1.note(m, secs);

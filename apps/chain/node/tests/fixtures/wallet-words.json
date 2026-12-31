@@ -1,0 +1,274 @@
+[
+  {
+    "name": "a link",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": {
+      "site": "https://neuronnetwork.dev",
+      "wallet": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "statement": "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "nonce": "3f9a1c7e5b2d4860",
+      "issuedAt": "2026-12-29T14:05:09.120Z",
+      "expiresAt": "2026-12-29T14:10:09.120Z",
+      "chain": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    }
+  },
+  {
+    "name": "another action on a site with a port",
+    "lines": [
+      "127.0.0.1:4173 wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Sign in as a NEURON holder.",
+      "",
+      "URI: http://127.0.0.1:4173",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": {
+      "site": "http://127.0.0.1:4173",
+      "wallet": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "statement": "Sign in as a NEURON holder.",
+      "nonce": "3f9a1c7e5b2d4860",
+      "issuedAt": "2026-12-29T14:05:09.120Z",
+      "expiresAt": "2026-12-29T14:10:09.120Z",
+      "chain": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    }
+  },
+  {
+    "name": "a first line that names another site than the address does",
+    "lines": [
+      "neuronnetwork.app wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a day that doesn't exist",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-02-30T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a time without milliseconds",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a time in another zone",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120+01:00",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "another version",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 2",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "no one-time value",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: ",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a wallet that isn't an address",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "nobody",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "no statement",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a statement of two lines",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link a machine.",
+      "And another.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+    ],
+    "fields": null
+  },
+  {
+    "name": "a line after the end",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:",
+      "- urn:neuron:chain:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+      "- https://example.com"
+    ],
+    "fields": null
+  },
+  {
+    "name": "an end cut off",
+    "lines": [
+      "neuronnetwork.dev wants you to sign in with your Solana account:",
+      "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "",
+      "Link machine 11111111111111111111111111111112 to my wallet. This says the wallet owns that machine. Signing costs nothing and moves no funds.",
+      "",
+      "URI: https://neuronnetwork.dev",
+      "Version: 1",
+      "Nonce: 3f9a1c7e5b2d4860",
+      "Issued At: 2026-12-29T14:05:09.120Z",
+      "Expiration Time: 2026-12-29T14:10:09.120Z",
+      "Resources:"
+    ],
+    "fields": null
+  },
+  {
+    "name": "the words used before this form",
+    "lines": [
+      "Neuron Network: link a machine to my wallet",
+      "",
+      "Wallet: 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "Machine: 11111111111111111111111111111112",
+      "Chain: 5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+      "Time: 1800000000",
+      "",
+      "Signing this costs nothing and moves no funds. It says this wallet owns that machine."
+    ],
+    "fields": null
+  },
+  {
+    "name": "nothing",
+    "lines": [
+      ""
+    ],
+    "fields": null
+  }
+]

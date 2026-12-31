@@ -5,6 +5,7 @@ use {
         copies::Copies,
     },
     crate::{
+        card_reports::NamedCard,
         config::LaneConfig,
         genesis::Genesis,
         lane::{
@@ -81,6 +82,23 @@ impl Runner {
         self.copies.cards_memory()
     }
 
+    pub fn places(&self) -> usize {
+        self.copies.places()
+    }
+
+    pub fn is_offered(&self, place: usize) -> bool {
+        self.copies.is_offered(place)
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_card(&self, card: Option<NamedCard>) {
+        self.copies.fake_card(card);
+    }
+
+    pub fn named_cards(&self, place: usize) -> Vec<NamedCard> {
+        self.copies.named_cards(place)
+    }
+
     pub fn check_wait(&self) -> std::time::Duration {
         self.check_wait
     }
@@ -119,6 +137,11 @@ impl Runner {
         *lock(&self.fake_free_memory) = Some(bytes);
     }
 
+    #[cfg(feature = "test-hooks")]
+    pub fn fake_engine_error(&self, why: Option<String>) {
+        self.copies.fake_engine_error(why);
+    }
+
     fn free_memory(&self) -> Option<u64> {
         #[cfg(feature = "test-hooks")]
         if let Some(free) = *lock(&self.fake_free_memory) {
@@ -127,10 +150,17 @@ impl Runner {
         memory::free()
     }
 
-    /// Whether model `model`'s recorded answers can be run again here. The first time, a model
-    /// not yet read has to fit in the memory free then and on the lane's cards. One that doesn't
-    /// is said once in the log, and its answers are taken as recorded until the node starts
-    /// again, rather than read into memory the machine doesn't have.
+    fn promised(&self, room: &BTreeMap<Pubkey, bool>) -> Vec<memory::Needs> {
+        let accepted = room
+            .iter()
+            .filter(|(_, fits)| **fits)
+            .map(|(model, _)| model);
+        accepted
+            .filter(|model| self.copies.model_in_memory(model).is_none())
+            .map(|model| self.copies.needs(model, None))
+            .collect()
+    }
+
     pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
         let mut room = lock(&self.room);
         if let Some(&fits) = room.get(model) {
@@ -138,7 +168,11 @@ impl Runner {
         }
         let lacks = match self.copies.model_in_memory(model) {
             Some(_) => None,
-            None => self.copies.needs(model, self.free_memory()).lacks(model),
+            None => self
+                .copies
+                .needs(model, self.free_memory())
+                .beside(&self.promised(&room))
+                .lacks(model),
         };
         if let Some(why) = &lacks {
             warn!("{why}; its answers are taken as recorded, not run again, until this node starts again");

@@ -1,0 +1,53 @@
+.menu-toggle {
+  position: fixed;
+  z-index: 52;
+  top: calc((var(--top-h) - var(--target)) / 2);
+  left: var(--space-3);
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+.menu-toggle span::before,
+.menu-toggle span::after {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  width: 20px;
+  height: 1.5px;
+  background: currentColor;
+  transition: transform var(--slow) var(--ease);
+}
+.menu-toggle span::before {
+  top: calc(50% - 4px);
+}
+.menu-toggle span::after {
+  top: calc(50% + 3px);
+  transform: scaleX(0.6);
+  transform-origin: left;
+}
+.menu-toggle:hover span::after {
+  transform: none;
+}
+.menu-toggle[aria-expanded="true"] span::before {
+  transform: translateY(3.5px) rotate(45deg);
+}
+.menu-toggle[aria-expanded="true"] span::after {
+  transform: translateY(-3.5px) rotate(-45deg);
+  transform-origin: center;
+}
+.menu-toggle[aria-expanded="true"]:hover span::before {
+  transform: translateY(3.5px) rotate(45deg) scaleX(0.8);
+}
+.menu-toggle[aria-expanded="true"]:hover span::after {
+  transform: translateY(-3.5px) rotate(-45deg) scaleX(0.8);
+}
+@media (--still) {
+  .menu-toggle span::before,
+  .menu-toggle span::after {
+    transition: none;
+  }
+}

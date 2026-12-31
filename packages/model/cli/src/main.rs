@@ -32,7 +32,7 @@
 //!   neuron-llm replay  --blob FILE --tag HEX --max-seq N --prompt IDS [--units N]
 //!                                                           a story's session run again from the
 //!                                                           model's bytes alone (see replay.rs;
-//!                                                           packages/model/scripts/replay.cjs reads them from a chain)
+//!                                                           packages/model/scripts/replay.ts reads them from a chain)
 //!
 //! Defaults read packages/model/weights/stories260K.bin and tok512.bin (see packages/model/scripts/fetch.sh); pick another
 //! model with `--ckpt stories15M.bin --tok tokenizer.bin`, or a Hugging Face Llama model with
@@ -48,6 +48,7 @@ use neuron_llm_core::{
     host::{
         balance::{self, Balance},
         bpe::Bpe,
+        chat::reply_opening,
         convert::{convert, part_lens},
         decode,
         eval::{float_bits, int_bits, story_stats},
@@ -299,7 +300,7 @@ const EVAL_PROMPTS: [&str; 8] = [
     "Ben was sad because",
 ];
 const EVAL_SEEDS: [u64; 3] = [1, 2, 3];
-// The live terminal's settings (apps/terminal/server.cjs).
+// The live terminal's settings (apps/api/server.ts).
 const EVAL_TEMP: f64 = 0.8;
 const EVAL_MIN_P: f64 = 0.1;
 
@@ -529,7 +530,7 @@ fn eval(
                 .unwrap_or_default()
         );
     }
-    // Rounded half away from zero, like the scorecard table (packages/model/scripts/scorecard.cjs).
+    // Rounded half away from zero, like the scorecard table (packages/model/scripts/scorecard.ts).
     println!("  its own stories ({} written): {}% ended on their own, {:.1}% repeated 4-word runs, {} words on average", stats.len(), (ended * 100.0).round(), repeated * 100.0, words.round());
     println!("  wrote {}", out.display());
 }
@@ -546,16 +547,9 @@ fn chat_format(dir: &str, bos_piece: &[u8]) -> (String, String) {
     } else {
         "<|im_start|>system\n"
     };
-    let thinks = std::fs::read_to_string(weights(dir).join("tokenizer_config.json"))
-        .map_or(false, |t| t.contains("enable_thinking"));
-    (
-        first.into(),
-        if thinks {
-            "<think>\n\n</think>\n\n".into()
-        } else {
-            String::new()
-        },
-    )
+    let settings = std::fs::read_to_string(weights(dir).join("tokenizer_config.json"));
+    let reply = reply_opening(&settings.unwrap_or_default());
+    (first.into(), reply.into())
 }
 
 /// `chat --script FILE.json`: `{"system": "...", "turns": ["...", ...], "max_new": 48, "temp": 0.7,

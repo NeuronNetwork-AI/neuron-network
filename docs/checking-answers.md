@@ -106,13 +106,52 @@ Whatever the setting, the node runs every transaction of every block and compare
 
 **When one is wrong.** The node stops, as it does at any difference, and its report names the answer and the first word that differs. Anyone can then run `check-answer` on that one answer and see for themselves within seconds. Nobody has to take the reporter's word for it, or the block maker's.
 
-**Reports** are version 3, and say how many answers the node has seen and how many it ran:
+**Reports** say how many answers the node has seen and how many it ran:
 
 ```
 "answers": { "mode": "picked", "from": 120400, "seen": 81200, "run": 4060 }
 ```
 
 The Operators page shows that as "checked 1 in 20 answers". Its lead says an operator's node runs every block again and checks as many of the language model's answers as it can, and each row says how many it checked.
+
+### What a report may hold
+
+A report is public, so it holds only addresses, hashes, numbers, days and codes from a fixed list. No field takes text made on the operator's computer, because an error message can hold a folder's path, and with it a user name. The whole message is in the node's own log.
+
+A report has `day`, the day it is for, and `since`, the day the copy started. When something is wrong it also has one of these two:
+
+```
+"disagrees": { "slot": 1201, "parts": [{ "what": "answer", "index": 0, "conversation": "…", "requestSlot": 1190, "at": 2, "recorded": 17, "ran": 16 }] }
+"fault": { "reason": "model-file", "model": "…" }
+```
+
+**A block that differs** comes with up to eight parts. A part is about an answer (`answer`, `not-asked`, `not-an-answer`), a hash with both values (`state-root`, `checkpoint`), a transaction by its place in the block (`transaction`), or only says what differs (`blockhash`, `parent-blockhash`, `time`, `work`, `unreadable`, `order`). In an answer, `at` is the position of the first word that differs, and `recorded` and `ran` are the two words as token numbers.
+
+**A fault on the computer** says nothing about the block, so the block isn't counted as different. The node says so in its report of the day, tries again after 30 seconds and then less and less often, up to every 5 minutes, and goes on where it was once it can check again. An answer picked for later goes back among those waiting. The reasons are:
+
+| `reason` | What happened |
+|---|---|
+| `model-file` | The model's file can't be read |
+| `model-refused` | The file is there, and this program doesn't load it as a model |
+| `no-card` | No card, or the processor, could start the model |
+| `engine` | The engine failed while it ran the model |
+
+`model-refused` is a fault here even when the file is the one the chain names: the chain wrote an answer with that model, so it does load elsewhere. Too little memory has no reason of its own. A model that doesn't fit has its answers taken as recorded, and the report says so. An answer that no engine could have written (it ended in a way no answer does, or it doesn't fit its conversation) is a block that differs.
+
+### What a report shows of its operator's day
+
+Many checking machines are home computers. If anyone could see when one reported, they could see when its owner's computer is on. So everything public about a checking machine goes by whole days, in UTC.
+
+- **One report a day.** Leaving out the time isn't enough. Blocks come several a second, so the newest block a machine has reached tells the time, and so do its counts of answers. A report is therefore about the last block of the day before, with every number as it was at that block. A machine that was off at midnight runs the blocks it missed and signs the same report as one that was on. The server writes down each day's last block as the day turns, because its node drops blocks within hours, and compares every report of the day with that. If it was down at midnight for longer than its node keeps blocks, it turns that day's reports down and takes the next day's.
+- **Shown once the day is over.** The server holds a day's reports back until the next day begins, then adds them to the public log in the order of their keys. Reading the log every minute doesn't show which machine reported when. The server doesn't write down when a report arrived.
+- **Thirty days.** Then a report is deleted from the log, and the list goes by what is left.
+- **A block that differs is public at once,** because everyone needs to know. That report does show that the machine was on just then.
+- **A new machine shows as Pending** from its first report, so its owner can see that it works. That shows once, on its first day, that it was on.
+- **The block a copy began at (`from`) shows to within minutes when it was first started.** It is the same in every report after that, and says nothing about later days.
+
+Everyone can still work out the list from the log and check each signature. A copy of the log made earlier still holds what was in it then.
+
+A `neuron-node` older than 0.2.0 signs the second it reported. Its reports can't be shown without that time, so the log holds a line in the server's own words (`told`) for each of its days, with no signature. The server's older log, which holds times, was turned into such lines and is never sent. Where each day ended in it is worked out from the reports on both sides of midnight, so matching reports of its very first day aren't carried over. It is deleted once its last report is more than 30 days old.
 
 ### How likely is a wrong answer to be caught?
 
@@ -146,7 +185,7 @@ This needs a node that runs several cards, which it can ("Several cards" in [app
 Built on 2026-12-21, and off on the live chain. An app's builder picks a level once, the app puts it on every conversation it opens, and the conversation keeps it on the chain.
 
 - **Level 0:** the answer is used as the card that wrote it sent it, except for a secret random share that the node reads again first (the draw of the second look, so no machine can tell which).
-- **Level 1:** a card other than the writer reads it again, every time, before a block holds it: another operator's machine when there is one, and this node's own card otherwise. The writer is never given its own answer to read. When the writer is the one card that works, as on a node with one card, the answer waits a bounded time for a machine and is then read again on the card that wrote it, as a last resort. The log and `getLaneQueue` (`readOnWritersCard`) mark that as read on the writer's card, which doesn't count as a second check.
+- **Level 1:** a card other than the writer reads it again, every time, before a block holds it: another operator's machine when there is one, and this node's own card otherwise. The writer is never given its own answer to read, and neither is another machine linked to the same wallet. For the first half of the wait it is kept for a machine with another make of card, when one that holds the model is there, because a driver that works a product out wrong does it on every card of that make. Then any other owner's machine may read it. What a machine says of its cards isn't proof, so only one with 100 right answers and none wrong gets this first pick. Otherwise somebody could name a rare make to be handed another wallet's answers. When the writer is the one card that works, as on a node with one card, the answer waits a bounded time for a machine and is then read again on the card that wrote it, as a last resort. The log and `getLaneQueue` (`readOnWritersCard`) mark that as read on the writer's card, which doesn't count as a second check.
 - **No level:** level 1 from the levels slot on. Before it, and on a chain without levels, a lending machine's answers got that anyway and the node's own cards' answers keep the second look's shares.
 
 A wrong answer found at either level is never recorded, the request is written again elsewhere, and the writer loses a chance. The rule starts from a set slot (`[upgrades] answer_levels`), and a chain replays as before until then ([apps/chain/README.md](../apps/chain/README.md#levels-how-many-times-an-apps-answers-are-checked)).

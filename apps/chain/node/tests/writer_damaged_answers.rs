@@ -50,9 +50,11 @@ impl Net {
                 cards: Some("processor".into()),
                 ..Default::default()
             },
-            models: None,
+            models: Some(vec![lane_model()]),
             fake_free_memory: None,
             fake_cards_memory: None,
+            fake_disk: None,
+            fake_card: None,
         };
         Some(Net { dir, options })
     }

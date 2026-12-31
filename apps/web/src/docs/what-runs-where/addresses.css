@@ -1,0 +1,65 @@
+@import "../../styles/tokens/media.css";
+
+.ab__ids {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.ab__ids > div {
+  display: grid;
+  gap: var(--space-1);
+}
+@media (--from-tablet) {
+  .ab__ids > div {
+    grid-template-columns: 9.5em minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: baseline;
+  }
+}
+.ab__ids dt {
+  font: 500 var(--text-sm)/1.4 var(--font-sans);
+  color: var(--color-text-faint);
+}
+.ab__ids dd {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--color-text-secondary);
+}
+.ab__ids code,
+.ab__note code {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.ab__ids a code {
+  color: inherit;
+}
+.ab__ids--official {
+  padding-top: var(--space-6);
+  gap: var(--space-4);
+}
+.ab__ids--official dd {
+  font-size: var(--text-md);
+}
+.ab__ca {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.ab__ca code {
+  font-size: var(--text-md);
+  color: var(--color-text-primary);
+}
+
+@media (--phone) {
+  .ab__ids code,
+  .ab__note code,
+  .ab__ca code {
+    font-size: var(--text-sm);
+  }
+}
+@media (--touch) {
+  .ab__ids dd a {
+    padding-block: var(--space-3);
+  }
+}

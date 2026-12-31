@@ -1,0 +1,36 @@
+.notice {
+  border: 1px solid var(--color-action-line);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+}
+.notice p {
+  margin: 0;
+}
+.notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.ex-title + .notice {
+  margin-top: var(--space-4);
+}
+.notice .notice__actions {
+  margin-top: var(--space-4);
+}
+.notice .notice__tech {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+@media (--still) {
+  .ex-conn.is-live .ex-conn__dot,
+  .now__text::after {
+    animation: none;
+  }
+  tr.is-new td,
+  .lines li.is-new {
+    animation: none;
+  }
+}

@@ -30,7 +30,7 @@
 <p align="center"><sub>The live story on December 14, 2026. Every word in it was chosen on chain, on Neuron Network.</sub></p>
 
 > [!IMPORTANT]
-> Neuron Network is live on testnet. The model on Solana's main network has been live since 2026-12-15, and the story record and checkpoints run on Solana's devnet. Testnet tokens, devnet SOL included, have no value.
+> Neuron Network is live on testnet. The model on Solana's main network has been live since 2026-12-15, and the other Solana programs run on Solana's devnet. Testnet tokens, devnet SOL included, have no value.
 
 ## What runs today
 
@@ -57,7 +57,7 @@ A question goes in one of three tiers:
 
 People pay in SOL, USDC or NEURON. Operators put down deposits and lose them if Solana proves them wrong, and anyone can prove a wrong answer with a fraud proof.
 
-Neuron Network's main network opens once these are in place, after an outside audit, with at least one block producer from outside the team and more joining after it. Its target is January to March 2027. And in the end, an LLM of our own, stored and run on Neuron Network. The full plan is on the [roadmap](https://neuronnetwork.dev/docs/roadmap/).
+Neuron Network's main network opens once these are in place, after an outside audit, with at least one block producer from outside the team and more joining after it. Its target is January to March 2027. At the end of the roadmap is an LLM of our own, stored and run on Neuron Network. The full plan is on the [roadmap](https://neuronnetwork.dev/docs/roadmap/).
 
 ## How it works
 
@@ -82,10 +82,10 @@ One program, `neuron_llm`, stores a model, locks it and writes every word. It is
 | `neuron_llm` | The program. It writes a model into accounts and locks it with its SHA-256, opens a session account for each story, and moves the session on one `Step` transaction at a time | [apps/chain/programs/neuron_llm](apps/chain/programs/neuron_llm) |
 | Sequencer | Runs Solana transactions on Anza's `solana-svm`, the engine inside Solana's validator, and adds the `sol_infer` calls: a matrix product, an attention head, a whole layer, and the step that picks the next word | [apps/chain/sequencer](apps/chain/sequencer) |
 | `neuron-node` | Makes blocks (every 400 ms by default; the live chain makes about two a second), answers Solana's JSON-RPC, keeps every block and snapshots, and can replay the chain from its first block | [apps/chain/node](apps/chain/node) |
-| Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/terminal/server.cjs](apps/terminal/server.cjs) |
+| Story driver | Runs the live story. Each turn it asks a character a question, such as "What does Ben say to Lily?", or passes on a reader's question, and sends the transactions that write the answer | [apps/api/server.ts](apps/api/server.ts) |
 | `neuron_settlement` | Keeps Neuron Network's fingerprint (state root) on devnet, posted every 150 blocks | [programs/neuron_settlement](programs/neuron_settlement/README.md) |
 | `neuron_record` | Keeps the live story on devnet, a page about every hour, each page chained by hash to the one before | [programs/neuron_record](programs/neuron_record/README.md) |
-| neuronnetwork.dev | Static pages with no build step. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
+| neuronnetwork.dev | Pages in React, each written out as HTML by a build. `/feed` and the explorer's read-only `/rpc` go to the story driver's server | [apps/web/](apps/web/README.md), [apps/site/](apps/site/README.md), [deploy/](deploy/README.md) |
 
 On Solana, anyone can check a story: the program, the locked model and every transaction are public, and `npm run model:replay` runs the story again. On Neuron Network, anyone can follow the chain with a node of their own, run every block again and compare it with the checkpoints on Solana. Fraud proofs come next, so that anyone can challenge a checkpoint on Solana.
 
@@ -126,7 +126,7 @@ You need:
 - Rust 1.89.0 (pinned in `rust-toolchain.toml`)
 - Solana CLI 3.0.x, and 4.3 or newer to deploy to devnet, testnet or mainnet ([why](programs/neuron_allowance/README.md#on-devnet))
 - Anchor 0.32.1
-- Node 22
+- Node 22.18 or later, but not 24
 
 ```bash
 npm ci
@@ -141,34 +141,34 @@ npm run site                      # the site at http://localhost:4173
 npm run chain:node                # a local Neuron Network node, RPC at http://127.0.0.1:8999
 npm run model:live -- --prompt "Once upon a time"  # a story from a throwaway local node
 npm run model:replay              # the first story on Solana, read from devnet and run again here
-npm run terminal -- --model smollm2-360m-instruct  # the characters, locally (see packages/model/README.md first)
+npm run api                       # the characters, locally, once their model is here (see packages/model/README.md#agent-terminal)
 ```
 
 After changing a program, `npm run sync-idl` refreshes the interface files in `packages/sdk/idl` and `apps/site/explorer/idl`. `anchor test` does that by itself.
 
 ## Project status
 
-**Live** means it is running where the row says. **Built** means the code and its tests are in this repo. What is rolling out and what comes next close this section, and the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) has the whole plan.
+**Live** means it is running where the row says. **Built** means the code and its tests are in this repo. Every row was checked on 2026-12-29 against the live test network, Solana and the site. What is rolling out and what comes next close this section, and the [Roadmap](https://neuronnetwork.dev/docs/roadmap/) has the whole plan.
 
 ### The model and the chain
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
 | The model on Solana | stories260K, 260,000 parameters in one locked account | **Live on mainnet** since 2026-12-15 (program locked since 2026-12-16), and on devnet | [packages/model/](packages/model/README.md), [neuron_llm](apps/chain/programs/neuron_llm) |
-| Neuron Network | An AI chain built on the SVM (Anza's `solana-svm`), with `sol_infer` calls for the model's math. The sequencer makes about two blocks a second, and anyone can check every block | **Live** on testnet since 2026-11-23 | [apps/chain/](apps/chain/README.md) |
+| Neuron Network | An AI chain built on the SVM (Anza's `solana-svm`), with `sol_infer` calls for the model's math. The sequencer makes up to about two blocks a second while there is work, and one every two seconds when there is none, and anyone can check every block | **Live** on testnet since 2026-11-23 | [apps/chain/](apps/chain/README.md) |
 | Agave 4.4 engine | The chain's engine moved from Agave 3.0.13 to 4.4.2. It keeps 3.0.13's runtime features, so blocks made on the old engine replay the same, and it also loads programs in sBPFv3, the format Solana takes now | Live: the live chain runs 4.4.2 since 2026-12-16 | [apps/chain/](apps/chain/README.md) |
-| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/terminal/server.cjs](apps/terminal/server.cjs), [its deploy guide](apps/terminal/deploy/README.md) |
+| The live story | Lily, Ben, Max and a narrator, on SmolLM2-360M-Instruct | **Live** | [apps/api/server.ts](apps/api/server.ts), [its deploy guide](apps/api/deploy/README.md) |
 | Checkpoints | A fingerprint of the chain (state root) posted to devnet every 150 blocks | **Live on devnet** | [neuron_settlement](programs/neuron_settlement/README.md), [apps/chain/node](apps/chain/node) |
-| The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [apps/terminal/story](apps/terminal/story/README.md) |
+| The story on Solana | The story's new lines, posted to devnet as a page every hour, in one unbroken line | **Live on devnet** since 2026-12-12 | [neuron_record](programs/neuron_record/README.md), [apps/api/story](apps/api/story/README.md) |
 | A bigger model | SmolLM2-1.7B-Instruct, 1.7 billion parameters, on a chain created with room for big models | Built, run on a local chain | [apps/chain/](apps/chain/README.md#big-models), [packages/model/](packages/model/README.md#a-model-in-the-billions) |
-| Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Built, run on a local chain. Qwen3-4B-Instruct-2507 is **Live** on the test network through the model lane since 2026-12-21 | [apps/chain/](apps/chain/README.md#wide-models), [packages/model/](packages/model/README.md#qwen3) |
-| The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor or on a graphics card. Every session byte matches the chain's one-step path on all seven scored models, on both. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds on the laptop's processor and 16 on its graphics, against 760 on the local chain. The engine and the node can share conversations over several cards, or split one model over them. The engine can also check a finished answer in one pass: a 200-word answer from Qwen3-4B in about 2.5 seconds on the laptop's processor, with 0.6 GB of memory | Built. Milestones 1 and 2 of [the model lane](docs/model-lane.md). Several cards tested on one card opened twice | [packages/model/engine](packages/model/engine/README.md) |
+| Qwen3 | Qwen3-1.7B and Qwen3-4B-Instruct-2507 (1.7 and 4 billion parameters), on a chain created with room for big and wide models | Qwen3-4B-Instruct-2507 is **Live** on the test network through the model lane since block 4,050,115 (2026-12-18), and in readers' terminals since 2026-12-21. Qwen3-1.7B is built, run on a local chain | [apps/chain/](apps/chain/README.md#wide-models), [packages/model/](packages/model/README.md#qwen3) |
+| The model lane's engine | Writes a whole reply in one call, for many conversations at once, on every core of the processor or on a graphics card. Every session byte matches the chain's one-step path on all seven scored models, on both. Qwen3-4B reads a question of 1,827 tokens in about 20 seconds on the laptop's processor and 16 on its graphics, against 760 on the local chain. The engine and the node can share conversations over several cards, or split one model over them. The engine can also check a finished answer in one pass: a 200-word answer from Qwen3-4B in about 2.5 seconds on the laptop's processor, with 0.6 GB of memory | **Live** on the test network since 2026-12-18, as part of the model lane: milestones 1 and 2 of [its design](docs/model-lane.md). Splitting one model over several cards is built, tested on one card opened twice | [packages/model/engine](packages/model/engine/README.md) |
 | The model lane | Asking a model is one transaction, and the whole answer is in a later block. The node's engine writes it beside the block loop, and replay and followers run every answer again, and an operator's report says whether it did. On a local chain, Qwen3-4B answered a 32-word question in 4.6 seconds and a follow-up in half a second, and the story and readers' terminals run on it with `--lane` (a story line in 0.1 to 0.4 seconds and one transaction, with SmolLM2-360M) | **Live** on the test network since block 4,047,724 (2026-12-18). Milestones 3 and 4, and the first half of 5, of [the model lane](docs/model-lane.md) | [apps/chain/](apps/chain/README.md#the-model-lane) |
-| Checking one answer | `neuron-node check-answer` checks one recorded answer completely, with no copy of the chain and no graphics card. It follows the answer to a checkpoint it reads from Solana, makes sure the model's file is the one the chain names, and reads the text through the model. An answer from Qwen3-4B took about 4 seconds on a laptop, with 0.55 GB of memory, after the 4 GB file was fetched once | Built, run on a local chain. Steps 1 and 2 of [checking answers](docs/checking-answers.md) | [apps/chain/](apps/chain/README.md#checking-one-answer) |
+| Checking one answer | `neuron-node check-answer` checks one recorded answer completely, with no copy of the chain and no graphics card. It follows the answer to a checkpoint it reads from Solana, makes sure the model's file is the one the chain names, and reads the text through the model. An answer from Qwen3-4B took about 4 seconds on a laptop, with 0.55 GB of memory, after the 4 GB file was fetched once | **Live**: it checks answers from the test network, tried on one from the live story on 2026-12-29. Steps 1 and 2 of [checking answers](docs/checking-answers.md) | [apps/chain/](apps/chain/README.md#checking-one-answer) |
 | Answers written on other machines | `neuron-node write` lets another machine write answers for a node on its own cards. It checks every card when it starts and offers the ones that pass. The node lists the operators' keys that may, reads every answer again on its own cards before a block holds it, never records a wrong one, and gives a key no more work after three. The story's driver passes such a machine's calls on to its node | **Live** on the test network: the operator app for Windows, Mac and Linux is on the [releases page](https://github.com/NeuronNetwork-AI/neuron-network/releases/latest). Step 1 of [outside graphics cards](docs/outside-cards.md) | [apps/chain/](apps/chain/README.md#answers-written-on-other-machines), [the operator package](apps/chain/deploy/operator/README.md) |
 | Changing a running chain | A chain that is already running takes the model lane on from a set block, and new models after that, with its history kept. A model is announced with its hash, and every node checks the file before the block that puts it in the chain's state | **Live**: the live chain took the lane on at block 4,047,724 with its history kept, and Qwen3-4B joined it | [apps/chain/](apps/chain/README.md#adding-a-model) |
-| Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built | [apps/chain/sequencer](apps/chain/sequencer), [packages/model-client/pq.cjs](packages/model-client/pq.cjs) |
-| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report every ten minutes. A page lists each operator once three of its reports have matched the chain's blocks | **Live** since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu | [apps/chain/](apps/chain/README.md#following-a-chain), [apps/terminal/operators/operators.cjs](apps/terminal/operators/operators.cjs), [apps/site/operators](apps/site/operators) |
+| Post-quantum keys | A second signature (ML-DSA-44) beside the usual one, checked by the chain | Built | [apps/chain/sequencer](apps/chain/sequencer), [packages/model-client/pq.ts](packages/model-client/pq.ts) |
+| Operators | People who run a node of their own, which makes no blocks. It downloads the chain's programs, model and newest snapshot from a node, runs every block again and stops at the first one that differs, compares itself with the newest checkpoint on Solana, and signs a report once a day. A page lists each operator once the day of its first matching report is over, and shows days and no times | **Live** since 2026-12-16: the story's chain serves operators and takes their reports, and the page is in the site's menu. Reporting once a day, and a page with no times on it, are built and come with the next release | [apps/chain/](apps/chain/README.md#following-a-chain), [apps/api/operators/reports](apps/api/operators/reports), [apps/site/operators](apps/site/operators) |
 | Bridge | Moves tokens between Solana and Neuron Network | Built, tested on a local validator | [neuron_bridge](programs/neuron_bridge/README.md), [packages/sdk/src/bridge.ts](packages/sdk/src/bridge.ts) |
 | Model scorecard | Every model version measured the same way | Seven models scored | [packages/model/scorecard](packages/model/scorecard/README.md) |
 
@@ -176,13 +176,13 @@ After changing a program, `npm run sync-idl` refreshes the interface files in `p
 
 | Piece | What it is | Status | Code |
 |---|---|---|---|
-| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/terminal/record](apps/terminal/record/README.md) |
-| Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/terminal/story](apps/terminal/story/README.md) |
-| Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/terminal/picks](apps/terminal/picks/README.md), [apps/site/picks](apps/site/picks) |
-| Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/terminal/profile](apps/terminal/profile/README.md) |
-| Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/terminal/story](apps/terminal/story/README.md) |
-| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/terminal/chat/chats.cjs](apps/terminal/chat/chats.cjs) |
-| A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The story driver makes that check | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/terminal/access](apps/terminal/access/README.md), [apps/terminal/deploy](apps/terminal/deploy/README.md#readers-own-terminals) |
+| The story's record | Every line of the story, in order, for anyone to read and copy | **Live** since 2026-12-05 | [apps/api/append-log](apps/api/append-log/README.md) |
+| Reader questions | A reader asks a character a question, signed by their wallet | **Live** since 2026-12-04 | [apps/api/story](apps/api/story/README.md) |
+| Reader picks | A reader marks ten of the model's lines, signed by their wallet | **Live** since 2026-12-06 | [apps/api/picks](apps/api/picks/README.md), [apps/site/picks](apps/site/picks) |
+| Characters and profiles | A reader's own character is welcomed into the story and stays there, taking turns with the friends (up to three readers' characters play in a chapter). A profile shows what the wallet has done | **Live** since 2026-12-12, sharing a visit since 2026-12-14, staying in the story since 2026-12-16 | [apps/api/profile](apps/api/profile/README.md) |
+| Chapter openings | A new chapter begins with the narrator's last line of the one before | **Live** since 2026-12-06 | [apps/api/story](apps/api/story/README.md) |
+| Your own terminal | A reader talks to the model in a conversation of their own, on the live story's chain (the site's `/terminal/` page). Since 2026-12-21 it is laid out like a chat app: a sidebar with recent conversations (kept in the reader's browser), a model menu, and for each reply the steps it took on chain | **Live** since 2026-12-15 | [apps/site/terminal](apps/site/terminal), [apps/api/chat](apps/api/chat/README.md) |
+| A model for NEURON holders | A model on the terminal's Model list can be kept for wallets that hold NEURON, in any amount or at least a set number of dollars of it from a set time. The wallet signs a message, which costs nothing, and the driver asks Solana what it holds. The story driver makes that check | **Live** since 2026-12-21, with Qwen3-4B-Instruct (any amount until 2026-12-22 14:00 UTC, then $50) | [apps/api/wallet-gate](apps/api/wallet-gate/README.md), [apps/api/deploy](apps/api/deploy/README.md#readers-own-terminals) |
 | A developer package | An app lists the test chain's models, asks one a question from its own wallet, reads the words as they are written and gets the answer with its conversation and block. Apps use it from this repo | **Built** | [lane-client](packages/lane-client), [docs page](apps/site/docs/ask-a-model.html) |
 
 ### Other programs
@@ -218,8 +218,8 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 
 | Folder | What's in it |
 |---|---|
-| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev ([site](apps/site/README.md)), the server behind it ([terminal](apps/terminal/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
-| [packages/](packages/README.md) | Code that others build on: the language model, with its math, its engine, and the tools and scripts that convert, score, deploy and check models ([model](packages/model/README.md)), asking the chain's models a question ([lane-client](packages/lane-client/README.md)), driving the model's program ([model-client](packages/model-client/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
+| [apps/](apps/README.md) | What runs or ships on its own: neuronnetwork.dev's pages ([web](apps/web/README.md)), the pictures, data and web server settings they use ([site](apps/site/README.md)), the server behind it ([api](apps/api/README.md)), Neuron Network's sequencer, its node (`neuron-node`) and the programs in its first block, `neuron_llm` among them ([chain](apps/chain/README.md)), and the wallet check-up's server ([checkup](apps/checkup/README.md)) |
+| [packages/](packages/README.md) | Code that others build on: the language model, with its math, its engine, and the tools and scripts that convert, score, deploy and check models ([model](packages/model/README.md)), asking the chain's models a question ([lane-client](packages/lane-client/README.md)), driving the model's program ([model-client](packages/model-client/README.md)), locking a private question for sealed machines, not in use yet ([private-question](packages/private-question/README.md)), the clients for the Solana programs ([sdk](packages/sdk/README.md)) and the plugin for Neuron Agent ([agent-plugin](packages/agent-plugin/README.md)) |
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
 | [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator, and for the SDK and the site's pages, which need none |
@@ -229,41 +229,47 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 
 ## Tests
 
-<!-- tests:start (written by scripts/test-table.cjs, don't edit by hand) -->
+<!-- tests:start (written by scripts/test-table.mts, don't edit by hand) -->
 | Suite | Where | Tests | Run it with | On GitHub |
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
-| The site's pages, in a small fake browser | `tests/site/` | 286 | `npm run site:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 307 | `npm run site:test` | Yes |
+| The site's pages in React | `apps/web/` | 657 | `npm run web:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
-| The rollup's node | `apps/chain/node/` | 617 (1 only run when asked for) | `npm run chain:test` | Yes |
-| The model's math | `packages/model/core/` | 128 | `npm run model:test` | Yes |
-| The model lane's engine | `packages/model/engine/` | 57 | `npm run model:test` | Yes |
-| The terminal's driver | `apps/terminal/`, `packages/` | 807 | `npm run terminal:test` | Yes |
-| The story replay | `packages/model/scripts/replay.test.cjs` | 21 | `npm run model:replay:test` | Yes |
-| The wallet check-up | `apps/checkup/` | 84 (1 only run when asked for) | `npm run checkup:test` | Yes |
-| **All** | | **2601** | | |
+| The rollup's node | `apps/chain/node/` | 812 (1 only run when asked for) | `npm run chain:test` | Yes |
+| The model's math | `packages/model/core/` | 131 | `npm run model:test` | Yes |
+| The model lane's engine | `packages/model/engine/` | 62 | `npm run model:test` | Yes |
+| The machine that answers private questions | `packages/model/private-machine/` | 43 | `npm run model:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1981 | `npm run api:test` | Yes |
+| Publishing a release | `scripts/release/` | 10 | `npm run release:test` | Yes |
+| The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
+| The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
+| The browser extension, in Chrome | `apps/extension/` | 19 | `npm run extension:test` | Yes |
+| **All** | | **4733** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).
 
-The rollup and model suites run the program files in `apps/chain/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run chain:build-programs`, `npm run model:build-programs`), or an old build fails tests the code would pass. A file's date doesn't show which source it was built from: `apps/terminal/deploy/neuron_llm_rollup.so` is an old build kept for the live service, and a copy of it in `apps/chain/target/deploy` fails tests whatever its date.
+The rollup and model suites run the program files in `apps/chain/target/deploy`, not the source. Rebuild them first (`anchor build`, `npm run chain:build-programs`, `npm run model:build-programs`), or an old build fails tests the code would pass. A file's date doesn't show which source it was built from: `apps/api/deploy/neuron_llm_rollup.so` is an old build kept for the live service, and a copy of it in `apps/chain/target/deploy` fails tests whatever its date.
 
 Checked by scripts of their own:
 
 | What | Run it with |
 |---|---|
-| Post-quantum key formats, without a chain | `node packages/model-client/pq.test.cjs` (on GitHub) |
-| Post-quantum keys against a real node | `node packages/model-client/pq.chain.test.cjs` |
-| A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.cjs` |
+| Post-quantum key formats, without a chain | `node packages/model-client/tests/pq.test.ts` (on GitHub) |
+| Post-quantum keys against a real node | `node packages/model-client/tests/pq.chain.test.ts` |
+| A whole story on a local node, compared with the same story on an ordinary computer | `node packages/model/scripts/story-check.ts` |
 | Real Solana clients (web3.js, spl-token, Anchor) against the node | `npm run chain:smoke` |
 | Checkpoints on a local validator | `npm run chain:settlement-e2e` |
 | A deposit and a withdrawal through the bridge, end to end | `npm run chain:bridge-e2e` |
 
-The push checks are the type check, the terminal's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds, and GitHub runs them on every pull request and every push to `main` or `staging`.
+The push checks are the type check, the API server's tests, the SDK's and the plugin's tests, the site's page tests, the story replay's tests, the wallet check-up's tests, the post-quantum format check, the tests table check and the Rust formatting check ([checks.yml](.github/workflows/checks.yml)). They take a few seconds, and GitHub runs them on every pull request and every push to `main` or `staging`.
 
-GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). In the same way it runs the terminal's tests again with the node and the models built ([terminal.yml](.github/workflows/terminal.yml)), because the push checks skip the ones that start a real server. The tests that need a graphics card are skipped there. Before merging, run the validator suites and the scripts above that your change touches. GitHub runs the first script, the post-quantum key formats, with the push checks.
+GitHub also runs the Rust suites on every push to `main` or `staging`, and on a pull request that changes files they read: the Solana programs' unit tests ([programs.yml](.github/workflows/programs.yml)), the model's tests ([model.yml](.github/workflows/model.yml)) and the rollup's ([rollup.yml](.github/workflows/rollup.yml)). In the same way it runs the API server's tests again with the node and the models built ([api.yml](.github/workflows/api.yml)), because the push checks skip the ones that start a real server. The tests that need a graphics card are skipped there. Before merging, run the validator suites and the scripts above that your change touches. GitHub runs the first script, the post-quantum key formats, with the push checks.
+
+On every pull request, every push to `main` or `staging` and once a day, GitHub also looks up every Rust dependency in the public list of known flaws ([advisories.yml](.github/workflows/advisories.yml), [how it works](docs/testing.md#known-flaws-in-the-rust-dependencies)).
 
 ## Read more
 

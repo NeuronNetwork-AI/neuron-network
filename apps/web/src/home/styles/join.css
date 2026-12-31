@@ -1,0 +1,30 @@
+.join__steps {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.join__steps li {
+  display: grid;
+  grid-template-columns: var(--space-6) minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  counter-increment: step;
+}
+.join__steps li::before {
+  content: counter(step) ".";
+  font-size: var(--text-xl);
+  line-height: var(--leading-heading);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.join__steps h3 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-heading);
+}
+.join__steps p {
+  grid-column: 2;
+  max-width: var(--measure);
+  color: var(--color-text-secondary);
+}

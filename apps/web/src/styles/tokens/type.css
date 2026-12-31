@@ -1,0 +1,71 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Like Satoshi";
+  src: local("Arial"), local("ArialMT");
+  font-weight: 300 500;
+  size-adjust: 99.22%;
+  ascent-override: 101.8%;
+  descent-override: 24.19%;
+  line-gap-override: 10.08%;
+}
+@font-face {
+  font-family: "Like Satoshi";
+  src: local("Arial Bold"), local("Arial-BoldMT");
+  font-weight: 600 700;
+  size-adjust: 97.42%;
+  ascent-override: 103.68%;
+  descent-override: 24.64%;
+  line-gap-override: 10.26%;
+}
+@font-face {
+  font-family: "Like Satoshi on Android";
+  src: local("Roboto");
+  font-weight: 300 500;
+  size-adjust: 98.83%;
+  ascent-override: 102.19%;
+  descent-override: 24.28%;
+  line-gap-override: 10.12%;
+}
+@font-face {
+  font-family: "Like Satoshi on Android";
+  src: local("Roboto Bold"), local("Roboto-Bold");
+  font-weight: 600 700;
+  size-adjust: 103.54%;
+  ascent-override: 97.55%;
+  descent-override: 23.18%;
+  line-gap-override: 9.66%;
+}
+
+:root {
+  --font-sans:
+    "Satoshi", "Like Satoshi", "Like Satoshi on Android", ui-sans-serif, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-body: clamp(1rem, 0.9583rem + 0.185vw, 1.125rem);
+  --text-lg: clamp(1.125rem, 1.0833rem + 0.185vw, 1.25rem);
+  --text-xl: clamp(1.25rem, 1.1667rem + 0.37vw, 1.5rem);
+  --text-2xl: clamp(1.5rem, 1.3333rem + 0.741vw, 2rem);
+  --text-3xl: clamp(1.75rem, 1.4583rem + 1.296vw, 2.625rem);
+  --text-4xl: clamp(2.125rem, 1.75rem + 1.667vw, 3.25rem);
+  --text-hero: clamp(2.375rem, 1.75rem + 2.778vw, 4.25rem);
+
+  --leading-display: 1.04;
+  --leading-heading: 1.15;
+  --leading-label: 1.4;
+  --leading-body: 1.55;
+
+  --tracking-display: -0.03em;
+  --tracking-heading: -0.015em;
+  --tracking-loose: 0.04em;
+  --tracking-caps: 0.08em;
+}

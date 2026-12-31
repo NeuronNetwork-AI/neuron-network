@@ -1,6 +1,6 @@
 """The transfer judge (judge v2): a small Llama-style model, the architecture the on-chain
 program runs, that reads the facts `neuron_check` can see about one transaction from the
-protected wallet's side (packages/model/judge/transfers/facts.cjs) and answers <approve> or <ask>.
+protected wallet's side (packages/model/judge/transfers/facts.ts) and answers <approve> or <ask>.
 
     python3 packages/model/judge/transfers/train.py              # scorecard + the final model
     python3 packages/model/judge/transfers/train.py --no-final   # scorecard only
@@ -75,7 +75,7 @@ BASE_FACTS = [
     ("nonce", ["false", "true"]),
     ("lookalike_recipient", ["false", "true"]),
 ]
-# From the record the check keeps of the wallet's own transactions (facts.cjs, --history).
+# From the record the check keeps of the wallet's own transactions (facts.ts, --history).
 HISTORY_FACTS = [
     ("new_gainers", ["0", "1", "2", "3+"]),
     ("lost_to_new", ["false", "true"]),

@@ -1,0 +1,63 @@
+:is(.menu__cmd, .menu__model) {
+  border-radius: var(--radius-sm);
+}
+.menu__cmd[aria-selected="true"],
+.menu__model:focus {
+  background: var(--color-lit-soft);
+}
+.menu__model:focus-visible {
+  outline-color: transparent;
+}
+.menu__cmd[aria-selected="true"] b {
+  color: var(--color-text-primary);
+}
+.menu > * {
+  transition:
+    opacity var(--slow) var(--ease) var(--wait, 0ms),
+    transform var(--slow) var(--ease) var(--wait, 0ms);
+}
+.menu > :nth-child(2) {
+  --wait: 30ms;
+}
+.menu > :nth-child(3) {
+  --wait: 60ms;
+}
+.menu > :nth-child(4) {
+  --wait: 90ms;
+}
+.menu > :nth-child(n + 5) {
+  --wait: 120ms;
+}
+@starting-style {
+  .menu > * {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--space-3)));
+  }
+}
+
+.home > *,
+.app .screen__in {
+  transition: opacity var(--fast) var(--ease);
+}
+.is-home:has(.menu:not([hidden])) :is(.home__warn, .ideas),
+.is-home:has(.menu--models:not([hidden])) .home__head {
+  opacity: 0;
+  pointer-events: none;
+}
+.app:not(.is-home):has(.menu:not([hidden])) .screen__in,
+.app:has(.menu:not([hidden])) .thinking-dust {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--slow);
+}
+@media (--below-tablet) {
+  .is-home:has(.menu--models:not([hidden])) .home__slot {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (--still) {
+  .menu > * {
+    transition: none;
+  }
+}

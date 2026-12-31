@@ -3,10 +3,10 @@ use {
     crate::lane::{
         core::{
             level::effective_level,
-            queue::{By, Call, Check, Checked, Heard, Job, Next, NotTaken, Sharing},
+            queue::{By, Call, Check, Checked, Heard, Job, Next, NotTaken, Reader, Sharing},
             request::RequestKey,
         },
-        ports::Operators,
+        ports::{Fate, Operators},
     },
     log::{info, warn},
     neuron_sequencer::lane::{Answer, Conversation},
@@ -122,6 +122,8 @@ impl Lane {
         });
         match taken {
             Ok(()) => {
+                operators.note_answer(key, &(conversation, request_slot), Fate::Taken);
+                state.has_unsaved_counts = true;
                 self.work.notify_one();
                 if offered {
                     self.asked.notify_waiters();
@@ -133,7 +135,7 @@ impl Lane {
                 warn!(
                     "lane: operator {key} sent what can't be an answer to the {conversation} request at slot {request_slot}: {why}"
                 );
-                count_wrong(&mut state, operators, key);
+                count_wrong(&mut state, operators, key, &(conversation, request_slot));
                 self.wake_all();
                 Taken::Wrong
             }
@@ -151,11 +153,13 @@ impl Lane {
         let now = Instant::now();
         self.reclaim(&mut state, now);
         let within = |question: &Conversation| operators.time_for(question);
-        state.queue.hand_checks(key, room, now, &within)
-    }
-
-    pub fn has_offered_to(&self, key: &Pubkey) -> bool {
-        self.state().queue.has_offered_to(key)
+        let reader = Reader {
+            key,
+            shares_owner: &|writer| operators.have_one_owner(key, writer),
+            leaves_to_another: &|writer, model| operators.leaves_to_another(key, writer, model),
+            last_call: self.runner.check_wait() / 2,
+        };
+        state.queue.hand_checks(&reader, room, now, &within)
     }
 
     pub fn take_checks(&self, key: &Pubkey, said: &[(RequestKey, bool)]) -> Vec<&'static str> {
@@ -221,7 +225,13 @@ impl Lane {
     }
 }
 
-pub(super) fn count_wrong(state: &mut State, operators: &dyn Operators, key: &Pubkey) {
+pub(super) fn count_wrong(
+    state: &mut State,
+    operators: &dyn Operators,
+    key: &Pubkey,
+    request: &RequestKey,
+) {
+    operators.note_answer(key, request, Fate::Wrong);
     operators.count_wrong(key);
     state.has_unsaved_counts = true;
     if operators.is_out(key) {

@@ -23,6 +23,7 @@
 
 use {
     crate::{
+        disk::{self, RESERVE},
         genesis::{sync_dir, MODELS_DIR},
         models::{self, ModelFile},
         node::Node,
@@ -64,9 +65,6 @@ use {
 /// The most one piece may hold. Small enough for a home connection to send in a few seconds, so
 /// one that is lost costs little.
 pub const MAX_PIECE: usize = 8 << 20;
-/// What has to stay free on the disk once the whole file is there: the chain writes its blocks and
-/// snapshots to the same one, and stops when it is full.
-pub const RESERVE: u64 = 2 << 30;
 /// How long one piece may take to arrive.
 const PIECE_TIMEOUT: Duration = Duration::from_secs(300);
 /// The first line of what is signed, so a signature made for anything else is never one for this.
@@ -128,29 +126,6 @@ pub fn tidy(data_dir: &Path, waiting: impl Fn(&Pubkey) -> Option<u64>) {
             _ => std::fs::remove_file(entry.path()),
         };
     }
-}
-
-#[cfg(not(unix))]
-fn free_bytes(_path: &Path) -> Option<u64> {
-    None
-}
-
-/// Bytes free for this process on the disk `path` is on.
-#[cfg(unix)]
-fn free_bytes(path: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-    // SAFETY: `path` is a C string and `stat` is big enough for what statvfs writes, which it
-    // has written when it returns 0.
-    let stat = unsafe {
-        if libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
-            return None;
-        }
-        stat.assume_init()
-    };
-    #[allow(clippy::unnecessary_cast)] // u32 on a Mac, u64 on Linux
-    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
 }
 
 /// Why `left` more bytes can't be taken in with `free` on the disk (`None`: it can't be told, and
@@ -400,7 +375,7 @@ fn store(
         let body = json!({"error": "at", "message": format!("The next piece goes at {have}, not {at}."), "have": have});
         return Err((StatusCode::CONFLICT, Json(body)).into_response());
     }
-    if let Some(why) = no_room(free_bytes(dir), file.length.saturating_sub(have)) {
+    if let Some(why) = no_room(disk::free(dir), file.length.saturating_sub(have)) {
         return Err(refuse(StatusCode::INSUFFICIENT_STORAGE, "disk", why));
     }
     if have == 0 {
@@ -645,9 +620,9 @@ mod tests {
 
     #[test]
     fn a_file_is_taken_in_only_if_the_chain_keeps_its_room() {
-        let free_here = free_bytes(&std::env::temp_dir());
+        let free_here = disk::free(&std::env::temp_dir());
         assert!(cfg!(not(unix)) || free_here.is_some_and(|free| free > 0));
-        assert_eq!(free_bytes(Path::new("/no such place")), None);
+        assert_eq!(disk::free(Path::new("/no such place")), None);
         assert_eq!(
             (no_room(None, 1), no_room(Some(RESERVE + 5), 5)),
             (None, None)

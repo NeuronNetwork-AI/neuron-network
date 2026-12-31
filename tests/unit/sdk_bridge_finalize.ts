@@ -1,7 +1,7 @@
 import { expect } from "chai";
 import { bridgeProgram, settlementProgram } from "../../packages/sdk/src/accounts";
 import { finalizeWithdrawalInstructions } from "../../packages/sdk/src/bridge";
-import { failsUntilFixed } from "../fails-until-fixed.cjs";
+import { failsUntilFixed } from "../shared/fails-until-fixed";
 import { Checkpoint, k, settlementAccount, withdrawalAccount } from "./sdk_bridge_accounts";
 import { FakeRpc, Reply, accountReply, fakeRpc } from "./sdk_rpc_fake";
 
