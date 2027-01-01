@@ -18,23 +18,20 @@
     "model": "qwen3-8b",
     "name": "Qwen3 8B",
     "line": "8 billion parameters.",
-    "address": "EcDjBcLHfDrpoLksrCw9WVkiRVjPRJ6yDKaaKtU8PqT2",
-    "holders": true
+    "address": "EcDjBcLHfDrpoLksrCw9WVkiRVjPRJ6yDKaaKtU8PqT2"
   },
   {
     "id": "qwen3-14b",
     "model": "qwen3-8b",
     "name": "Qwen3 14B",
     "line": "14 billion parameters.",
-    "address": "EUB7XHskXkZn6oVUdiiCnrBvAUep23W9XXS2r2skpE9g",
-    "holders": true
+    "address": "EUB7XHskXkZn6oVUdiiCnrBvAUep23W9XXS2r2skpE9g"
   },
   {
     "id": "qwen3-32b",
     "model": "qwen3-8b",
     "name": "Qwen3 32B",
     "line": "32 billion parameters.",
-    "address": "7YBPadNqq2zqEmiHJmyNt8fkxhskJ6hWpqGzkfZg2KyC",
-    "holders": true
+    "address": "7YBPadNqq2zqEmiHJmyNt8fkxhskJ6hWpqGzkfZg2KyC"
   }
 ]
