@@ -11,7 +11,9 @@ pub mod float_ref;
 pub mod hf;
 pub mod llama2c;
 pub mod replay;
+pub mod stream;
 pub mod tokenizer;
+pub mod write;
 
 use crate::{
     forward::{step, Scratch, Step},

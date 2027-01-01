@@ -70,6 +70,30 @@ The converter stores the classifier of its own when the checkpoint's differs fro
 
 ## Converting
 
+`neuron-llm convert --hf DIR` reads a Hugging Face folder: `config.json`, and `model.safetensors` or the shards `model.safetensors.index.json` lists ([`host/hf.rs`](../packages/model/core/src/host/hf.rs)). It takes Llama-architecture models such as SmolLM2, and Qwen3. Qwen3 is a Llama with three things more, which the core knows: heads of a width of their own (`head_dim`, 128 whatever the model's width), an RMSNorm over each head's query and key before RoPE with gains of its own, and an epsilon of 1e-6.
+
+- Hugging Face's attention turns the two halves of each head (`rotate_half`). llama2.c, and this crate, turn pairs next to each other. So each head's query and key rows are put in the order llama2.c's `export.py` puts them: row `2i` takes row `i`, and row `2i + 1` takes row `i + head_size/2`. The query and key norms' gains move with the rows they scale. The model computes the same function.
+- Weights are bfloat16 (the top half of a float32) or float32. A matrix is `out × in` in the checkpoint and is written `in × out`, each column rounded to int8 against its own largest value: `q[t][j] = round(w[j][t] / amax_j · 127)`, `m[j] = round(amax_j / 127² · 2³²)`, `s[j] = Σ_t q[t][j]`. Norm gains become Q16, the RoPE table Q30.
+- `weight_files` lists the weight files in order. The scorecard records each one's SHA-256 as the checkpoint it scored.
+
+### Streamed, a layer at a time
+
+A Hugging Face model converts a layer at a time ([`host/stream.rs`](../packages/model/core/src/host/stream.rs)). The converter reads one layer's tensors, writes that layer's bytes to the file and lets them go, then the final norm, the embedding and the classifier a block of tokens at a time, the RoPE table and the vocabulary. The file is written front to back, with the gaps between regions as zeros, and its SHA-256 is worked out as it goes. After it is written, it is mapped and parsed as any model is.
+
+- The same writer ([`host/write.rs`](../packages/model/core/src/host/write.rs)) turns a checkpoint held whole into bytes, so a model converted either way is the same file. `tests/streamed_convert.rs` holds the two to the same bytes for a Llama, a Qwen3 with a classifier of its own, a stored head that is the embedding, a classifier in several blocks and a balanced model.
+- Whether the classifier is the model's own is worked out first, by comparing `lm_head.weight` with the embedding a block at a time.
+- A balanced model (one with a file in `packages/model/balance`) is rescaled a layer at a time, as each layer is read ([`host/balance.rs`](../packages/model/core/src/host/balance.rs)): every gain of the layer's two norms is divided by its dimension's power of two, and that dimension's column of the matrices that read the norm (query, key and value; the two feed-forward inputs) is multiplied by it. Both are exact in float, and a layer's rescaling reads nothing outside the layer, so the file is the one the model rescaled whole gives. A balance for another number of layers or another width is refused before anything is written.
+- A llama2.c checkpoint converts held whole. Commands other than `convert` load the whole checkpoint, because they run it in float; the ones that read only a converted file or a tokenizer (`lane`, `chat-info`, `encode`, `replay`, `cards`) never load it.
+
+The most memory a conversion took, and how long it took, held whole and streamed, one after the other on the same machine (the streamed one first, so it read the weights from the disk cold). The files are the same bytes.
+
+| Model | Held whole | Streamed |
+|---|---|---|
+| Qwen3-4B-Instruct-2507 | 21.3 GB, 1 min 30 s | 0.7 GB, 47 s |
+| Qwen3-8B | 40.1 GB, 2 min 39 s | 1.2 GB, 1 min 30 s |
+| Qwen3-14B | 72.2 GB, 3 min 58 s | 2.0 GB, 2 min 30 s |
+| Qwen3-32B | 160.1 GB, 12 min 58 s | 3.0 GB, 5 min 37 s |
+
 - The header's `eos` is 0 when the start token ends a text too (llama2.c's models, SmolLM2's base).
 - `head_dim` is 0 when the heads split the model's width (every model before Qwen3), so those files didn't change when the field came in.
 - The feed-forward's w1 and w3 get zero rows, and w2 zero columns, to a width that is a multiple of 8 (`padded_hidden`). The extra units compute zero, so the model is the same function.

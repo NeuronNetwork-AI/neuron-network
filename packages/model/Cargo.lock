@@ -796,9 +796,11 @@ dependencies = [
 name = "neuron-llm"
 version = "0.1.0"
 dependencies = [
+ "memmap2",
  "neuron-llm-core",
  "neuron-llm-engine",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
