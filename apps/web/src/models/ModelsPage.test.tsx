@@ -54,6 +54,16 @@ test("a model's id can't add anything to the terminal link", async () => {
   expect(link.getAttribute("href")).toBe("/terminal/?model=a%26x%3D1%22%23y");
 });
 
+test("a model the Terminal doesn't offer has no link to it, and still says no machine hosts it", async () => {
+  openWith(
+    listing([modelWith({ id: "9xQe", name: "Model 9xQe…VFin", line: "", chat: false, hosts: 0 })]),
+  );
+
+  expect(await screen.findByText("No machine hosts it now")).toBeTruthy();
+  expect(screen.getByText("Model 9xQe…VFin")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Try it in the Terminal" })).toBeNull();
+});
+
 test("the counting window is written in minutes", async () => {
   openWith(listing([modelWith()], 600));
 

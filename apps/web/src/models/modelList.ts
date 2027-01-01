@@ -8,6 +8,7 @@ export type HostedModel = {
   readonly id: string;
   readonly name: string;
   readonly line: string;
+  readonly chat?: boolean;
   readonly hosts: number | null;
 };
 
@@ -23,9 +24,10 @@ const UNREACHABLE = { kind: "unreachable" } as const;
 
 function isHostedModel(model: unknown): model is HostedModel {
   if (!isRecord(model)) return false;
-  const { id, name, line, hosts } = model;
+  const { id, name, line, chat, hosts } = model;
   const isNamed = [id, name, line].every((text) => typeof text === "string");
-  return isNamed && (hosts === null || typeof hosts === "number");
+  const saysChat = chat === undefined || typeof chat === "boolean";
+  return isNamed && saysChat && (hosts === null || typeof hosts === "number");
 }
 
 function minutesOf(seconds: unknown): number | null {
