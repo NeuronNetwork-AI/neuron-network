@@ -16,6 +16,7 @@ path = "src/main.rs"
 [features]
 # The model lane's engine on a graphics card (`[lane] gpu = true`): Metal on a Mac, Vulkan on Linux.
 gpu = ["neuron-llm-engine/gpu"]
+cuda = ["gpu", "neuron-llm-engine/cuda"]
 # Lets a test make a card write a wrong answer (`Runner::fake_wrong_writes_on`). Only the integration
 # tests turn it on, through the dev-dependency on this crate below; no build of the node has it.
 test-hooks = []

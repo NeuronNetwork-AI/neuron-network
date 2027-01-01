@@ -13,6 +13,7 @@ import { ListAnswers, PieceAnswers, UploadProgress } from "../schemas.ts";
 
 const HOSTED = Keypair.generate().publicKey.toBase58();
 const ALONE = Keypair.generate().publicKey.toBase58();
+const UNNAMED = Keypair.generate().publicKey.toBase58();
 const OFFERED = [
   { id: "tiny", name: "Tiny", line: "The smallest.", at: HOSTED },
   { id: "big", name: "Big", line: "The largest.", at: ALONE },
@@ -38,7 +39,7 @@ async function answered(t: TestContext, { lane, canCount }: { lane: boolean; can
   const node = await listening(t, async (req, res) => {
     let text = "";
     for await (const chunk of req) text += chunk;
-    res.end(JSON.stringify(text.includes("getLaneHosts") ? machines : { result: { value: { live: [{ model: HOSTED }, { model: ALONE }] } } }));
+    res.end(JSON.stringify(text.includes("getLaneHosts") ? machines : { result: { value: { live: [{ model: HOSTED, length: null }, { model: ALONE, length: null }, { model: UNNAMED, length: 99 }] } } }));
   });
   const nodeUrl = () => node;
   const list = openModelList({ offered: OFFERED, addressOf: (entry) => entry.at, nodeUrl, lane, filesDir });
@@ -51,7 +52,9 @@ async function answered(t: TestContext, { lane, canCount }: { lane: boolean; can
 for (const chain of [{ lane: true, canCount: true }, { lane: true, canCount: false }, { lane: false, canCount: false }]) {
   test(`the written contract holds the list of a chain ${chain.lane ? "with" : "without"} the lane whose machines are ${chain.canCount ? "counted" : "not counted"}`, async (t) => {
     const { window, models } = ListAnswers[200].parse(await answered(t, chain));
-    assert.deepEqual([window, models.map(({ id, hosts, bytes }) => [id, hosts, bytes])], chain.canCount ? [300, [["tiny", 2, 5], ["big", 0, null]]] : [null, [["tiny", null, 5], ["big", null, null]]]);
+    const shown = models.map(({ id, chat, hosts, bytes }) => [id, chat, hosts, bytes]);
+    const unnamed = chain.lane ? [[UNNAMED, false, chain.canCount ? 0 : null, 99]] : [];
+    assert.deepEqual([window, shown], chain.canCount ? [300, [["tiny", true, 2, 5], ["big", true, 0, null], ...unnamed]] : [null, [["tiny", true, null, 5], ["big", true, null, null], ...unnamed]]);
   });
 }
 

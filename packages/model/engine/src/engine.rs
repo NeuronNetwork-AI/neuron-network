@@ -276,11 +276,7 @@ impl<'a> Engine<'a> {
                     .map_err(EngineError::Gpu)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let cards = gpu
-            .iter()
-            .map(|g| g.name.as_str())
-            .collect::<Vec<_>>()
-            .join(" + ");
+        let cards = gpu.iter().map(|g| g.name()).collect::<Vec<_>>().join(" + ");
         let threads = rayon::ThreadPoolBuilder::new()
             .num_threads(CARD_THREADS)
             .thread_name(|i| format!("card-{i}"))

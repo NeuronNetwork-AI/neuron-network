@@ -742,15 +742,19 @@ export interface paths {
                             /** @description Within how many seconds a machine asked for work to be counted */
                             window: number | null;
                             models: {
+                                /** @description Its name in the Terminal, or its address when the Terminal doesn't offer it */
                                 id: string;
+                                /** @description Its name on the team's list, or one made from its address */
                                 name: string;
-                                /** @description What the model is, in one line */
+                                /** @description What the model is, in one line, or nothing when the team's list doesn't say */
                                 line: string;
                                 /** @description An account on the chain, in base58 */
                                 address: string;
+                                /** @description Whether the Terminal offers it */
+                                chat: boolean;
                                 /** @description How many machines asked for its work lately, or null when they couldn't be counted */
                                 hosts: number | null;
-                                /** @description The size of its file, or null when the node doesn't have it */
+                                /** @description The size of its file as the chain says it, or null when that isn't known */
                                 bytes: number | null;
                             }[];
                         };

@@ -223,7 +223,7 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 | [programs/](programs) | Anchor programs for Solana: [allowance](programs/neuron_allowance/README.md), [check](programs/neuron_check/README.md), [receipts](programs/neuron_receipts/README.md), [settlement](programs/neuron_settlement/README.md), [bridge](programs/neuron_bridge/README.md), [record](programs/neuron_record/README.md) |
 | [deploy/](deploy/README.md) | The three Dockerfiles Railway builds, and how the services run. Every other deploy file is with its app |
 | [tests/](tests/README.md) | Tests for the Solana programs and the plugin, run on a local validator, and for the SDK and the site's pages, which need none |
-| [docs/](docs/README.md) | The brand board, the README's pictures and the model lane's designs |
+| [docs/](docs/README.md) | The brand board, the README's pictures, the model lane's designs and the planning notes from November 2026 |
 | [scripts/](scripts) | Tools, among them the ones that write the tests table below and the program reference for the docs |
 | [LICENSES/](LICENSES) | The licenses of the models and code from others that we pass on |
 
@@ -234,20 +234,20 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 |---|---|---|---|---|
 | Solana programs and the agent plugin, on a local validator | `tests/` | 138 | `anchor test` | No |
 | The SDK and the agent plugin, without a validator | `tests/unit/` | 202 | `npm run sdk:test` | Yes |
-| The site's pages, in a small fake browser | `tests/site/` | 307 | `npm run site:test` | Yes |
-| The site's pages in React | `apps/web/` | 671 | `npm run web:test` | Yes |
+| The site's pages, in a small fake browser | `tests/site/` | 308 | `npm run site:test` | Yes |
+| The site's pages in React | `apps/web/` | 672 | `npm run web:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
 | The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
 | The rollup's node | `apps/chain/node/` | 823 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 131 | `npm run model:test` | Yes |
-| The model lane's engine | `packages/model/engine/` | 62 | `npm run model:test` | Yes |
+| The model lane's engine | `packages/model/engine/` | 66 | `npm run model:test` | Yes |
 | The machine that answers private questions | `packages/model/private-machine/` | 43 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1989 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1992 | `npm run api:test` | Yes |
 | Publishing a release | `scripts/release/` | 10 | `npm run release:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |
 | The browser extension, in Chrome | `apps/extension/` | 19 | `npm run extension:test` | Yes |
-| **All** | | **4766** | | |
+| **All** | | **4775** | | |
 <!-- tests:end -->
 
 Every suite last passed in full on 2026-12-08, on one machine. Each test added since then passed the day it was added, on 2026-12-15 the rollup's, the model's and the terminal's suites passed again on Agave 4.4.2, on 2026-12-16 the rollup's and the engine's passed again with the model lane, and on 2026-12-17 the rollup's, the engine's and the terminal's passed again with models added to a running chain, models spread over several cards, and answers checked one at a time, and on 2026-12-18 the rollup node's, the engine's and the terminal's passed again with answers written on other machines. The counts come from the code (`npm run readme:tests`).

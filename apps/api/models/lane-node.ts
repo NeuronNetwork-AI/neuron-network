@@ -1,7 +1,7 @@
 const LOOKUP_MS = 5000;
 
 type NodeAnswer<Result> = { result: Result; error?: undefined } | { result?: undefined; error: { code?: number; message: string } };
-type LiveModel = { model: string };
+export type LiveModel = { model: string; length?: number | null };
 type Machines = { withinSecs: number; value: Record<string, number> };
 
 export async function callNode<Result>(url: string, method: string, params: unknown[], withinMs: number): Promise<NodeAnswer<Result>> {

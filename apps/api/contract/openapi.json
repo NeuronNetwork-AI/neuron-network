@@ -1804,18 +1804,24 @@
                         "type": "object",
                         "properties": {
                           "id": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Its name in the Terminal, or its address when the Terminal doesn't offer it"
                           },
                           "name": {
-                            "type": "string"
+                            "type": "string",
+                            "description": "Its name on the team's list, or one made from its address"
                           },
                           "line": {
                             "type": "string",
-                            "description": "What the model is, in one line"
+                            "description": "What the model is, in one line, or nothing when the team's list doesn't say"
                           },
                           "address": {
                             "type": "string",
                             "description": "An account on the chain, in base58"
+                          },
+                          "chat": {
+                            "type": "boolean",
+                            "description": "Whether the Terminal offers it"
                           },
                           "hosts": {
                             "description": "How many machines asked for its work lately, or null when they couldn't be counted",
@@ -1825,7 +1831,7 @@
                             ]
                           },
                           "bytes": {
-                            "description": "The size of its file, or null when the node doesn't have it",
+                            "description": "The size of its file as the chain says it, or null when that isn't known",
                             "type": [
                               "number",
                               "null"
@@ -1837,6 +1843,7 @@
                           "name",
                           "line",
                           "address",
+                          "chat",
                           "hosts",
                           "bytes"
                         ],
@@ -1849,7 +1856,7 @@
                     "models"
                   ],
                   "additionalProperties": false,
-                  "title": "The models live on the chain"
+                  "title": "Every model live on the chain"
                 }
               }
             }

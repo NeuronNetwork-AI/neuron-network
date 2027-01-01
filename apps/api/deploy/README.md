@@ -282,7 +282,7 @@ It is on by itself. Every line since it was switched on is in `story.jsonl`, abo
 
 `READER_TERMINAL=1`. A reader talks with a model in a conversation of their own. Every word is on the chain, as public as the story, and the page says so before the first message.
 
-`TERMINAL_CHAT_MODELS` names the file that lists the models a reader can choose. The live list is in the image, at `/app/apps/api/deploy/chat-models.json`, and is used once the setting names it. Without a file, readers get the story's model. A model is offered when it is on the list and live on the chain. To add one, see [Adding a model](#adding-a-model).
+`TERMINAL_CHAT_MODELS` names the file that lists the models a reader can choose. The live list is in the image, at `/app/apps/api/deploy/chat-models.json`, and is used once the setting names it. Without a file, readers get the story's model. A model is offered when it is on the list and live on the chain. The Models page lists every model live on the chain, and takes only its name and line from this file: one that isn't in it shows under a name made from its address, without a way to try it in the Terminal. To add one, see [Adding a model](#adding-a-model).
 
 Who may use a gated model, the rule and its settings are in the next part, [Models for NEURON holders](#models-for-neuron-holders).
 
