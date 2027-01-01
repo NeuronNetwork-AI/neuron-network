@@ -402,6 +402,16 @@ Announce the model from the computer that holds the key `LANE_AUTHORITY` names, 
 
    Without `--authority`, the upload runs from any machine with the file, once the model is announced: a 33 GB file needn't be downloaded to the computer with the key. The node takes one such sender at a time, and throws the file away unless the whole of it is the announced one ([what a stranger can still do](../../../docs/model-lane.md#sending-a-file-without-the-key)).
 
+   The announcement doesn't need the file either. On the machine that has it, write its facts, a few hundred bytes with nothing secret in them. Copy them to the computer with the key and announce from them there, then upload from the machine with the file:
+
+   ```bash
+   neuron-node model show --json model.nllm > facts.json                                             # where the file is
+   neuron-node model announce --facts facts.json --authority key.json --rpc https://neuronnetwork.dev/rpc   # where the key is
+   neuron-node model upload model.nllm --to https://neuronnetwork.dev                                 # where the file is
+   ```
+
+   It is the same announcement as from the file, with the same slot and warnings. A facts file that doesn't parse, or whose sizes don't add up, is refused before anything is sent ([what is checked](../../../docs/model-lane.md#announcing-from-the-facts)).
+
    The announce command picks the slot the model goes live from, far enough ahead for operators to download it: twice the time the file takes at 10 MB/s, and at least an hour. It prints the slot and about when that is in UTC before it sends anything. It also says so first if the chain's rules at that slot refuse the file, as they do a file that needs [bigger models](../../chain/README.md#bigger-models) before the chain takes them on. `--from-slot S` sets the slot by hand instead, and is needed when the chain's pace can't be read.
 
    If the upload is cut off, run it again: it goes on from there.

@@ -161,7 +161,33 @@ How a node handles a file, in the code ([`added.rs`](../apps/chain/sequencer/src
 - `apply` is what adding a prepared file in a block does to the model's record: the record once live and the model's terms, or why it doesn't apply.
 - `neuron-node model show`, `place`, `announce` and `upload` map the file instead of reading it into memory, so the machine that sends a 33 GB file doesn't need 33 GB of memory for it. The file is only read. If it changes while it is sent, it has another hash, and the node that gets it refuses it.
 - `needs_bigger_models` says whether a file needs the rules for bigger models, from its header alone. [`announce.rs`](../apps/chain/node/src/announce.rs) picks the slot and words the warning for a file the chain's rules refuse there.
+- `Facts` ([`facts.rs`](../apps/chain/node/src/facts.rs)) is what `model show --json` prints and `model announce --facts` reads back and checks. `announce` makes its announcement from the facts whether they came from the file or from a facts file, so the two can't differ.
 - `Upcoming::due` gives the models the next block can add: the rollup holds their file, their slot has come, and the chain's rules at that slot take the file. It logs once when a model's slot has come without its file, and once when the file is ready but needs the rules for bigger models before they start.
+
+### Announcing from the facts
+
+Built on 2027-01-01. The computer with the key needn't have the file, nor read 33 GB to hash it. On a machine that has the file, `neuron-node model show --json model.nllm > facts.json` writes the file's facts. They are small and public. On the computer with the key, `neuron-node model announce --facts facts.json --authority key.json --rpc URL` announces the model from them, with the same `--from-slot`, `--read-price` and `--write-price` as from the file. Then the file is [sent without the key](#sending-a-file-without-the-key) from the machine that has it.
+
+Qwen3-8B's facts:
+
+```json
+{
+  "address": "EcDjBcLHfDrpoLksrCw9WVkiRVjPRJ6yDKaaKtU8PqT2",
+  "sha256": "a563f2c8e1874825625351b897b5f4bc7bcc486e80bd223a41c5e4da81db888c",
+  "length": 8207930365,
+  "parts": {
+    "weights": 8206954056,
+    "vocabulary": 976309
+  },
+  "vocab": 151936,
+  "context": 2048,
+  "bigger_models": true
+}
+```
+
+- **The same announcement.** It is byte for byte the one the file gives, with the same prices and slot. Without `--from-slot` the slot is picked from `length`, and the warning about [bigger models](#bigger-models) comes from `bigger_models`, as they do from the file. What it prints is what it prints from the file.
+- **What is checked, before the key is read or the chain is asked.** The file is JSON with these fields and no others. `sha256` is 64 hex digits. `address` is the one `sha256` gives. `weights` (the header, the weights and the table of where each token's text starts) and `vocabulary` (the tokens' text) add up to `length`. `length` is at most 64 GiB, and `weights`, `vocab` and `context` aren't 0. A file that fails any of these is refused with the reason, and nothing is sent. Then, as from the file, the key has to be the one that adds models on that chain, and `context` has to fit one block's answers (`max_positions`).
+- **What can't be checked without the file.** That the facts are a real file's. Of the facts, the announcement carries only `sha256` and `length`, so facts that are wrong there announce a model no file matches: every upload of it is refused, and it never goes live. `retract` takes it back. A wrong `context` or `bigger_models` changes only what the command checks and warns of before it sends.
 
 ### Sending a file without the key
 

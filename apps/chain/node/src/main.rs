@@ -11,6 +11,7 @@ use {
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
         check_answer::{self, CheckError, CheckOptions, Settled},
         config::{Config, LaneConfig, StorageConfig},
+        facts::Facts,
         follow::{Ended, FollowOptions, Follower, ReportOptions, SolanaOptions, Source},
         genesis::Genesis,
         lane::{Answers, Runner, Share},
@@ -25,10 +26,7 @@ use {
         write::{list_models, Asked, Job, NoneChosen, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
-    neuron_sequencer::{
-        added::{needs_bigger_models, Announcement, Inspected},
-        lane::{instruction, rules_address, Rules},
-    },
+    neuron_sequencer::lane::{instruction, rules_address, Rules},
     solana_hash::Hash,
     solana_instruction::Instruction,
     solana_pubkey::Pubkey,
@@ -123,8 +121,15 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ModelCommand {
-    /// What a model file is: its address on the chain, hash, size and shape.
-    Show { file: PathBuf },
+    #[command(about = "What a model file is: its address on the chain, hash, size and shape")]
+    Show {
+        file: PathBuf,
+        #[arg(
+            long,
+            help = "Print them as the JSON `model announce --facts` reads, and nothing else"
+        )]
+        json: bool,
+    },
     /// Put a model file where a node with this data dir looks for it. The node may be running.
     Place {
         file: PathBuf,
@@ -135,7 +140,8 @@ enum ModelCommand {
         about = "Announce a model: from a slot far enough ahead for operators to download its file, it goes live in the first block of a node that has the file. Signed by the lane's authority key, which pays the fee"
     )]
     Announce {
-        file: PathBuf,
+        #[command(flatten)]
+        model: AnnouncedModel,
         #[arg(
             long,
             default_value_t = neuron_node::config::DEFAULT_READ_PRICE,
@@ -178,6 +184,18 @@ enum ModelCommand {
         #[command(flatten)]
         send: SendArgs,
     },
+}
+
+#[derive(Args)]
+#[group(required = true, multiple = false)]
+struct AnnouncedModel {
+    #[arg(help = "The model's file")]
+    file: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "The model's facts instead of its file, as `model show --json` prints them on a machine that has the file"
+    )]
+    facts: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -952,7 +970,7 @@ async fn follow_once(
 }
 
 fn model(command: ModelCommand) -> Result<()> {
-    let show = |file: &models::ModelFile, seen: &Inspected| {
+    let show = |file: &models::ModelFile, vocab: u32, context: u32| {
         println!("address     {}", file.model);
         println!("sha256      {}", hex::encode(file.sha256));
         println!(
@@ -960,48 +978,46 @@ fn model(command: ModelCommand) -> Result<()> {
             file.length,
             file.length as f64 / 1e6
         );
-        println!("vocabulary  {} tokens", seen.vocab);
-        println!("context     {} tokens", seen.context);
+        println!("vocabulary  {vocab} tokens");
+        println!("context     {context} tokens");
     };
     match command {
-        ModelCommand::Show { file } => {
-            let (file, seen, _) = models::read(&file)?;
-            show(&file, &seen);
+        ModelCommand::Show { file, json } => {
+            let facts = facts_of_file(&file)?;
+            if json {
+                println!("{}", facts.to_json());
+            } else {
+                show(&facts.file, facts.vocab, facts.context);
+            }
             Ok(())
         }
         ModelCommand::Place { file, data_dir } => {
             let (file, seen, at) = models::place(&data_dir, &file)?;
-            show(&file, &seen);
+            show(&file, seen.vocab, seen.context);
             println!("placed at   {}", at.display());
             Ok(())
         }
         ModelCommand::Announce {
-            file,
+            model,
             read_price,
             write_price,
             from_slot,
             send,
         } => {
-            let (file, seen, blob) = models::read(&file)?;
-            show(&file, &seen);
-            let connected = send.connect(Some(&seen))?;
+            let facts = model.read()?;
+            show(&facts.file, facts.vocab, facts.context);
+            let connected = send.connect(Some(facts.context))?;
             let from_slot = match from_slot {
                 Some(given) => given,
-                None => picked_slot(&connected, file.length)?,
+                None => picked_slot(&connected, facts.file.length)?,
             };
-            if needs_bigger_models(&blob) {
+            if facts.bigger_models {
                 let bigger = connected.ask(announce::read_bigger_models(&connected.client))?;
                 if let Some(why) = announce::refused_at(bigger, from_slot) {
                     println!("warning     {why}");
                 }
             }
-            let announcement = Announcement {
-                sha256: file.sha256,
-                length: file.length,
-                read_price,
-                write_price,
-                from_slot,
-            };
+            let announcement = facts.announcement(read_price, write_price, from_slot);
             connected.send(|authority| instruction::announce(authority, &announcement))?;
             println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
             Ok(())
@@ -1015,7 +1031,7 @@ fn model(command: ModelCommand) -> Result<()> {
                 .map(|key| read_keypair(&key).context("--authority"))
                 .transpose()?;
             let (file, seen, blob) = models::read(&file)?;
-            show(&file, &seen);
+            show(&file, seen.vocab, seen.context);
             let token = std::env::var("NEURON_FOLLOW_TOKEN")
                 .ok()
                 .filter(|t| !t.is_empty());
@@ -1051,6 +1067,26 @@ fn model(command: ModelCommand) -> Result<()> {
     }
 }
 
+fn facts_of_file(path: &std::path::Path) -> Result<Facts> {
+    let (file, seen, blob) = models::read(path)?;
+    Facts::of(file, &seen, &blob).map_err(|why| anyhow::anyhow!("{}: {why}", path.display()))
+}
+
+impl AnnouncedModel {
+    fn read(&self) -> Result<Facts> {
+        if let Some(file) = &self.file {
+            return facts_of_file(file);
+        }
+        let path = self
+            .facts
+            .as_ref()
+            .context("give the model's file, or its facts with --facts")?;
+        let text =
+            std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        Facts::from_json(&text).map_err(|why| anyhow::anyhow!("{}: {why}", path.display()))
+    }
+}
+
 fn picked_slot(connected: &Connected, length: u64) -> Result<u64> {
     let pace = connected
         .ask(announce::read_pace(&connected.client))
@@ -1077,7 +1113,7 @@ struct Connected {
 }
 
 impl SendArgs {
-    fn connect(&self, adds: Option<&Inspected>) -> Result<Connected> {
+    fn connect(&self, context: Option<u32>) -> Result<Connected> {
         let connected = Connected {
             authority: read_keypair(&self.authority).context("--authority")?,
             client: RpcClient::new(self.rpc.clone()),
@@ -1093,7 +1129,7 @@ impl SendArgs {
                 .await?;
             Ok(account.value.map(|a| Rules::of(&a.into())))
         })?;
-        may_send(rules, &connected.authority.pubkey(), adds).map_err(anyhow::Error::msg)?;
+        may_send(rules, &connected.authority.pubkey(), context).map_err(anyhow::Error::msg)?;
         Ok(connected)
     }
 }
@@ -1122,12 +1158,10 @@ impl Connected {
     }
 }
 
-/// Why `authority` can't announce `adds`, or take an announcement back, on a chain whose lane has
-/// these rules (`None`: it has no lane). What the chain would refuse anyway, or would never use.
 fn may_send(
     rules: Option<Option<Rules>>,
     authority: &Pubkey,
-    adds: Option<&Inspected>,
+    context: Option<u32>,
 ) -> std::result::Result<(), String> {
     let rules = rules
         .flatten()
@@ -1144,11 +1178,11 @@ fn may_send(
         }
         Some(_) => {}
     }
-    match adds {
-        Some(file) if file.context as u64 > rules.max_positions => Err(format!(
+    match context {
+        Some(context) if context as u64 > rules.max_positions => Err(format!(
             "its context of {} tokens is more than one block's answers may hold on that chain ({}), so it could never go live: convert it \
              again with a shorter one (neuron-llm convert --ctx {})",
-            file.context, rules.max_positions, rules.max_positions
+            context, rules.max_positions, rules.max_positions
         )),
         _ => Ok(()),
     }
@@ -1537,15 +1571,8 @@ mod tests {
                 authority,
             }))
         };
-        let file = |context| Inspected {
-            sha256: [0; 32],
-            length: 1,
-            vocab: 1,
-            bos: 0,
-            context,
-        };
         assert_eq!(may_send(rules(Some(key)), &key, None), Ok(()));
-        assert_eq!(may_send(rules(Some(key)), &key, Some(&file(4_096))), Ok(()));
+        assert_eq!(may_send(rules(Some(key)), &key, Some(4_096)), Ok(()));
         for (refused, says) in [
             (may_send(None, &key, None), "doesn't have the model lane"),
             (
@@ -1558,7 +1585,7 @@ mod tests {
                 "the key that adds models to that chain is",
             ),
             (
-                may_send(rules(Some(key)), &key, Some(&file(4_097))),
+                may_send(rules(Some(key)), &key, Some(4_097)),
                 "could never go live",
             ),
         ] {

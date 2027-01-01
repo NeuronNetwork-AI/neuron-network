@@ -324,14 +324,16 @@ A chain with the lane takes new models while it runs, if its rules name an `auth
 
 ```bash
 neuron-node model show model.nllm                                    # its address, hash, size and context
+neuron-node model show --json model.nllm > facts.json                # the same as facts, to announce it where the file isn't
 neuron-node model announce model.nllm --authority KEY.json --rpc URL [--from-slot S] [--read-price 100] [--write-price 1000]
+neuron-node model announce --facts facts.json --authority KEY.json --rpc URL [...]   # the same, without the file
 neuron-node model upload model.nllm [--authority KEY.json] --to URL  # to the node that makes the blocks, or:
 neuron-node model place model.nllm --data-dir D                      # if that node is on this machine
 neuron-node model retract ADDRESS --authority KEY.json --rpc URL     # take it back, before it is live
 ```
 
 1. **Choose the prices.** They can't be changed once the model is live.
-2. **Announce it.** Always give `--rpc`: its default is port 8899, and a node's is 8999. The command sends nothing if another key adds models there, or if the model's context is longer than `max_positions`. It picks the slot by itself from the chain's pace: twice the time the file takes to download at 10 MB/s, and at least an hour, so everyone who follows the chain has time to get it. It prints that slot and about when it is in UTC before it sends. If the chain's pace can't be read, it sends nothing and asks for `--from-slot S`, which also sets the slot by hand at any time. If the chain's rules at the slot refuse the file, as they do a file that needs [bigger models](#bigger-models) before they start, it says so first, then announces the model, which waits for them ([docs/model-lane.md](../../docs/model-lane.md#the-slot-a-model-goes-live-from)).
+2. **Announce it.** Always give `--rpc`: its default is port 8899, and a node's is 8999. The command sends nothing if another key adds models there, or if the model's context is longer than `max_positions`. It picks the slot by itself from the chain's pace: twice the time the file takes to download at 10 MB/s, and at least an hour, so everyone who follows the chain has time to get it. It prints that slot and about when it is in UTC before it sends. If the chain's pace can't be read, it sends nothing and asks for `--from-slot S`, which also sets the slot by hand at any time. If the chain's rules at the slot refuse the file, as they do a file that needs [bigger models](#bigger-models) before they start, it says so first, then announces the model, which waits for them ([docs/model-lane.md](../../docs/model-lane.md#the-slot-a-model-goes-live-from)). The computer with the key needn't have the file: `--facts` announces it from what `model show --json` printed where the file is, and sends the same announcement ([docs/model-lane.md](../../docs/model-lane.md#announcing-from-the-facts)).
 3. **Send the file.** If the upload is cut off, run it again: it goes on from there. The node needs room for the file and 2 GiB more. A node with an `rpc_auth_token` needs it in `NEURON_FOLLOW_TOKEN`. Without `--authority` the file can be sent from any machine that has it, once the model is announced. The node then keeps it only if the whole file is the announced one, and takes one such sender at a time ([docs/model-lane.md](../../docs/model-lane.md#sending-a-file-without-the-key)).
 4. The model goes live in the first block from slot `S` on for which the node has the file ready. If the file is late, the model waits and the chain doesn't.
 
