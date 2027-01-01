@@ -26,6 +26,8 @@ Operators run programs they installed months ago, so what an address takes and a
 - A new key is listed once the day of its first matching report is over. Only listed operators are weighed over a block that differs. When two say the same block differs, nobody is marked, because that is a real disagreement.
 - A machine that can't check (`fault`) hasn't found anything different. Its report counts neither as a match nor against it.
 - Which machines a wallet runs is answered only to a wallet that [signed in](../../../docs/outside-cards.md#signing-in-to-see-your-machines). The refusal is the same whether the wallet has machines or not.
+- The models a machine that writes answers is listed with are those its cards last passed their check with, as the machine says. A machine that checks the chain names the models whose answers it takes as recorded, and the page shows the chain's others as the ones it checks.
+- A machine that checks is `linked` once a wallet linked it before today (UTC), so the list doesn't show when its operator was at the machine. Among a wallet's machines one that only checks shows as `checking the chain`, and a linked one isn't listed as joining to write unless it asked to join.
 - The list of cards (`/feed/operators/cards`) is what machines say of themselves. It names no machine, and which cards are refused is the node's decision ([the rule](../../../docs/outside-cards.md#cards-the-network-doesnt-use)).
 - After a restart, machines that write answers and were working show as reconnecting for a while. Machines that check never do: it would show who had just been on.
 - A second report of a key for the same day is answered `ok` and not kept. A program sends it again when it missed the answer to the first.

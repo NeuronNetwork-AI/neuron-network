@@ -1,14 +1,20 @@
 import { expect, test } from "vite-plus/test";
 import { minimumText } from "./holderRule.ts";
-import { memoryNeed, sizeText, writeCommand } from "./hostingRules.ts";
+import { memoryNeed, sizeText, testCommand, withModels } from "./hostingRules.ts";
 
 const KEEP =
   "$50 of NEURON to get in, and you keep access as long as you keep those tokens, even if the price drops.";
 const FROM = "2026-12-22T14:00:00.000Z";
 
-test("the write command names every model picked, and stays whole when none is known", () => {
-  expect(writeCommand("write", ["A", "C"])).toBe("write --models A,C");
-  expect(writeCommand("write", [])).toBe("write");
+test("a command names every model picked, and stays whole when none is known", () => {
+  expect(withModels("write", ["A", "C"])).toBe("write --models A,C");
+  expect(withModels("write", [])).toBe("write");
+});
+
+test("the machine test asks the same site about the same folder as the write command", () => {
+  expect(
+    testCommand("./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator"),
+  ).toBe("./neuron-node models --for https://neuronnetwork.dev --data-dir ~/neuron-operator");
 });
 
 test.for([

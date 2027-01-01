@@ -170,6 +170,13 @@ impl Runner {
         self.copies.is_genesis(model) || self.chosen.runs(model)
     }
 
+    pub fn leave_out_unrun(&self, models: &[Pubkey]) {
+        let mut room = lock(&self.room);
+        for model in models.iter().filter(|model| !self.runs(model)) {
+            room.insert(*model, false);
+        }
+    }
+
     pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
         let mut room = lock(&self.room);
         if let Some(&fits) = room.get(model) {

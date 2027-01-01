@@ -12,11 +12,11 @@ Get the file for Windows, Mac (Apple chips) or Linux from the [releases page](ht
 sha256sum --check neuron-node-<version>-linux-x86_64.tar.gz.sha256
 tar -xzf neuron-node-<version>-linux-x86_64.tar.gz
 cd neuron-node-<version>-linux-x86_64
-./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --list-models
+./neuron-node models --for https://neuronnetwork.dev --data-dir ~/neuron-operator --job write
 ./neuron-node write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --models <address>,<address>
 ```
 
-The first `neuron-node` command shows the chain's models and whether each fits. The machine downloads and serves the ones you name in the second, and no others ([more](../../README.md#on-the-machine-that-writes)).
+The first `neuron-node` command tests the machine: it says what cards and memory it found and whether the machine is sealed, then shows the models it can write answers with. Without `--job write` it shows every model, with why one doesn't fit. The machine downloads and serves the ones you name in the second, and no others ([more](../../README.md#on-the-machine-that-writes)).
 
 - **On a Mac,** check with `shasum -a 256 --check`.
 - **On Windows,** `Get-FileHash <file>` prints the hash to compare with the `.sha256` file, `Expand-Archive` unpacks the zip, and `.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator" --models <address>,<address>` runs it.

@@ -14,8 +14,9 @@ export type ListState =
   | Listed
   | { readonly kind: "loading" | "retrying" | "not-collected" | "unreachable" };
 
-function needsNames({ checkers }: OperatorList): boolean {
-  return checkers.some(({ answers }) => answers !== null && answers.recorded.length > 0);
+function needsNames({ checkers, writers }: OperatorList): boolean {
+  const runsAnswers = checkers.some(({ answers }) => answers !== null && answers.mode !== "none");
+  return runsAnswers || writers.some(({ models }) => models.length > 0);
 }
 
 export async function loadListing(

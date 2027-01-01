@@ -30,9 +30,10 @@ use {
     log::{info, warn},
     neuron_sequencer::{
         added::ModelRecord,
-        lane::{lane_root, Conversation, LaneWork, Refused},
+        lane::{lane_root, Conversation, LaneWork, ModelTerms, Refused},
         transactions_root, Block, Rollup, TxOutcome, WeightsPiece, MAX_RECENT_BLOCKHASHES,
     },
+    solana_account::ReadableAccount,
     solana_clock::Slot,
     solana_hash::Hash,
     solana_pubkey::Pubkey,
@@ -511,6 +512,19 @@ impl Chain {
             Some(Answers::Run(runner) | Answers::Pick { runner, .. }) => runner.taken_as_recorded(),
             _ => Vec::new(),
         }
+    }
+
+    pub fn leave_out_unrun(&self) {
+        let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers else {
+            return;
+        };
+        let mut models = Vec::new();
+        self.rollup.scan_accounts(|key, account| {
+            if let Some(terms) = ModelTerms::at(key, account.owner(), account.data()) {
+                models.push(terms.model);
+            }
+        });
+        runner.leave_out_unrun(&models);
     }
 
     /// The memory this machine has free, as its runner of answers is told.

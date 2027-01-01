@@ -185,7 +185,7 @@ pub fn header_of(file: &std::path::Path) -> Option<Vec<u8>> {
     Some(header)
 }
 
-fn gb(bytes: u64) -> String {
+pub fn gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
 

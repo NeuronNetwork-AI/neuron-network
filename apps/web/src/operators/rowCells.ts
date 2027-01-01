@@ -6,6 +6,7 @@ import { answersText, recordedText } from "./modelAnswers.ts";
 import { resultOf } from "./reportResult.ts";
 import type { ResultKind } from "./reportResult.ts";
 import { grouped } from "./wording.ts";
+import type { Writer } from "./writer.ts";
 
 export type Work = {
   readonly total: string;
@@ -23,15 +24,37 @@ function checkerWork({ checked, answers }: Checker, models: readonly ChainModel[
   return { total: `${grouped(checked)} blocks`, lines: lines.filter((line) => line !== null) };
 }
 
+function writerWork(writer: Writer): Work {
+  const { written, cards } = writer;
+  return { total: `${grouped(written)} answers`, lines: cards ? [cardsText(writer)] : [] };
+}
+
+function bothWork(writer: Writer, checker: Checker, models: readonly ChainModel[]): Work {
+  const [written, checked] = [writerWork(writer), checkerWork(checker, models)];
+  return { ...written, lines: [...written.lines, checked.total, ...checked.lines] };
+}
+
 export function workOf(row: Row, models: readonly ChainModel[]): Work | null {
   if (row.kind === "pending") return null;
   if (row.kind === "checker") return checkerWork(row.checker, models);
-  const { written, cards } = row.writer;
-  return { total: `${grouped(written)} answers`, lines: cards ? [cardsText(row.writer)] : [] };
+  if (row.kind === "both") return bothWork(row.writer, row.checker, models);
+  return writerWork(row.writer);
 }
 
 function mark(text: string, kind: ResultKind): Mark {
   return { text, kind, lines: [] };
+}
+
+function writerMark(writer: Writer): Mark {
+  if (writer.reconnecting) return mark("Reconnecting", "reconnecting");
+  return writer.out
+    ? mark("Out after three wrong answers", "differs")
+    : mark("Taking work", "same");
+}
+
+function bothMark(writer: Writer, checker: Checker): Mark {
+  const checked = checkerMark(checker);
+  return checked.kind === "differs" || checked.kind === "unable" ? checked : writerMark(writer);
 }
 
 function checkerMark(checker: Checker): Mark {
@@ -46,8 +69,6 @@ function checkerMark(checker: Checker): Mark {
 export function markOf(row: Row): Mark {
   if (row.kind === "pending") return mark("Pending", "joining");
   if (row.kind === "checker") return checkerMark(row.checker);
-  if (row.writer.reconnecting) return mark("Reconnecting", "reconnecting");
-  return row.writer.out
-    ? mark("Out after three wrong answers", "differs")
-    : mark("Taking work", "same");
+  if (row.kind === "both") return bothMark(row.writer, row.checker);
+  return writerMark(row.writer);
 }

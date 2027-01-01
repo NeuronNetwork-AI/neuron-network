@@ -13,4 +13,6 @@ export const STATUS_MEANINGS: Readonly<Record<string, string>> = {
   blocked:
     "Three of this wallet's machines were removed, so none of its machines gets work and it can't link new ones until the team allows it again.",
   removed: "The team removed this machine, and it is not let back in automatically.",
+  "checking the chain":
+    "This machine checks the chain and sends its reports, linked to this wallet.",
 };

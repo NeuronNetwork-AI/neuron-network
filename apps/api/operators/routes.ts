@@ -2,7 +2,9 @@ import { typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
+import { machineModels } from "./cards/machine-models.ts";
 import { cardsRoute } from "./cards/routes.ts";
+import { checkerKeys, keysOf, linkedBeforeToday } from "./lending/checker-links.ts";
 import type { LastAsked } from "./lending/last-asked.ts";
 import { joining } from "./lending/machines.ts";
 import type { JoiningMachine } from "./lending/machines.ts";
@@ -33,13 +35,13 @@ export type OperatorsParts = {
   log?: (line: string) => void;
 };
 
-type ListParts = Omit<OperatorsParts, "nodeUrl" | "lane" | "lending" | "log"> & { log: (line: string) => void; versions: () => Promise<Versions> };
+type ListParts = Omit<OperatorsParts, "nodeUrl" | "lane" | "lending" | "log"> & { log: (line: string) => void; versions: () => Promise<Versions>; models: () => (key: string) => string[] };
 
-function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, log }: ListParts): Feature {
-  const machinesJoining = (): JoiningMachine[] => {
+function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, models, log }: ListParts): Feature {
+  const machinesJoining = (checkers: ReadonlySet<string>): JoiningMachine[] => {
     if (!lists) return [];
     try {
-      return joining({ ...lists, log });
+      return joining({ ...lists, log, checkers });
     } catch (e) {
       log(`operators: the machines joining can't be read (${wordsOf(e)})`);
       return [];
@@ -51,8 +53,11 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
       if (!reports) return reply.code(404).send(NO_REPORTS);
       if (!allowed(clientOf(raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
       const { ofMachine, ofReport } = await versions();
+      const modelsOf = models();
       const now = Date.now();
       const list = reports.list();
+      const checking = reports.pending();
+      const linkedOf = linkedBeforeToday({ dataDir: lists && lists.dataDir, now, log });
       const { operators, active, reports: count } = reports.info();
       const lastAskedBy = (key: string): number | null => (lastAsked ? lastAsked.last(key) : null);
       return {
@@ -60,9 +65,9 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
         active,
         reports: count,
         at: new Date(now).toISOString(),
-        list: list.slice(0, LIST_MAX).map((checker) => ({ ...checker, old: ofReport(checker.software).old })),
-        writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }).map((writer) => ({ ...writer, ...ofMachine(writer.key) })) : null,
-        pending: [...machinesJoining(), ...reports.pending().slice(0, LIST_MAX)],
+        list: list.slice(0, LIST_MAX).map((checker) => ({ ...checker, old: ofReport(checker.software).old, linked: linkedOf(checker.key) })),
+        writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }).map((writer) => ({ ...writer, ...ofMachine(writer.key), models: modelsOf(writer.key) })) : null,
+        pending: [...machinesJoining(keysOf(list, checking)), ...checking.slice(0, LIST_MAX)],
       };
     });
   };
@@ -71,11 +76,12 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
 export function operatorsRoutes({ log = console.error, ...parts }: OperatorsParts): Feature {
   const { allowed, nodeUrl, lane, lists, lastAsked, reports, lending } = parts;
   const versions = versionsOf({ nodeUrl, dataDir: lists && lists.dataDir, log });
+  const models = machineModels({ dataDir: lists && lists.dataDir, log });
   return async (app) => {
     app.register(reportsRoutes({ allowed, reports, log }));
-    app.register(listRoute({ ...parts, versions, log }));
+    app.register(listRoute({ ...parts, versions, models, log }));
     app.register(cardsRoute({ allowed, lists }));
-    app.register(lendingRoutes({ allowed, lists, lending, versions, log }));
+    app.register(lendingRoutes({ allowed, lists, lending, versions, checkers: checkerKeys(reports), log }));
     app.register(downloadRoutes({ allowed, nodeUrl, isOpen: reports !== null }));
     app.register(workRoutes({ allowed, nodeUrl, lane, lastAsked }));
   };
