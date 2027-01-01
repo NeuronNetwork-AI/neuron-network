@@ -67,6 +67,7 @@ const Checker = z.strictObject({
   answers: z.union([AnswersChecked, AnswersCounted]).nullable(),
   software: z.string(),
   old: Old,
+  linked: z.boolean().nullable().meta({ description: "Whether a wallet linked it before today (UTC), or null where machines aren't linked here" }),
 });
 
 const Writer = z.strictObject({

@@ -1,5 +1,5 @@
 import type { ChainModel } from "./chainModels.ts";
-import { isWorking, jobOf, keyOf, machineOf } from "./listRows.ts";
+import { isUnlinked, isWorking, jobOf, keyOf, machineOf } from "./listRows.ts";
 import type { Row } from "./listRows.ts";
 import { JOB_NAMES } from "./jobNames.ts";
 import { OlderVersion } from "./OlderVersion.tsx";
@@ -34,6 +34,7 @@ export function OperatorRow({ row, models, onOpen }: OperatorRowProps) {
       <td data-label="Job">
         {JOB_NAMES[jobOf(row)]}
         {shownModels && <span className="job__models">{shownModels}</span>}
+        {isUnlinked(row) && <span className="job__link">Not linked to a wallet</span>}
       </td>
       <td data-label="Work" className="num">
         {work && <span className="">{work.total}</span>}

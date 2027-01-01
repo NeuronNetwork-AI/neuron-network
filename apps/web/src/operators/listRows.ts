@@ -33,6 +33,10 @@ export function isWorking(row: Row): boolean {
   return !row.writer.out || (row.kind === "both" && row.checker.active);
 }
 
+export function isUnlinked(row: Row): boolean {
+  return row.kind === "checker" && row.checker.linked === false;
+}
+
 function machinesOf({ writers, checkers }: OperatorList): Row[] {
   const checking = new Map(checkers.map((checker) => [checker.key, checker]));
   const writing = new Set(writers.map((writer) => writer.key));

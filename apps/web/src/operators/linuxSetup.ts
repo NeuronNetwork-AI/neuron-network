@@ -8,6 +8,7 @@ export const LINUX: ComputerSetup = {
   unpack: "`tar -xzf <the archive>`",
   program: "./neuron-node",
   writeDir: "~/neuron-operator",
+  writeKey: "~/neuron-operator/operator-key.json",
   checkDir: "~/neuron-chain",
   card: "the graphics card's driver and the Vulkan loader (`libvulkan1` on Debian and Ubuntu; an AMD card also needs `mesa-vulkan-drivers`)",
   build: [

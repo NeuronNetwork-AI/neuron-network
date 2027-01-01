@@ -8,11 +8,13 @@ export type RunCommandsProps = {
   readonly pick: ModelPick;
   readonly write: string;
   readonly follow: string;
+  readonly writeKey: string;
   readonly children: ReactNode;
 };
 
-export function RunCommands({ pick, write, follow, children }: RunCommandsProps) {
+export function RunCommands({ pick, write, follow, writeKey, children }: RunCommandsProps) {
   const address = useServerAddress();
+  const checks = (command: string) => withModels(onOwnChain(command, address), pick.picked);
   return (
     <>
       <h3>Test your machine</h3>
@@ -27,7 +29,16 @@ export function RunCommands({ pick, write, follow, children }: RunCommandsProps)
       {children}
       <Command text={withModels(onOwnChain(write, address), pick.picked)} />
       <h3>Check the chain</h3>
-      <Command text={withModels(onOwnChain(follow, address), pick.picked)} />
+      <p>
+        Link it to your wallet under Your machines, as for a machine that writes. Until then the
+        list marks it as not linked.
+      </p>
+      <Command text={checks(follow)} />
+      <p>
+        On a machine that also writes answers, give it the same key, so both jobs are one machine
+        and one link:
+      </p>
+      <Command text={checks(`${follow} --key ${writeKey}`)} />
     </>
   );
 }

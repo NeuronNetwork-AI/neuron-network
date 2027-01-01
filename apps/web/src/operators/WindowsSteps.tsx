@@ -12,6 +12,8 @@ cargo build --release --locked -p neuron-node --features gpu`;
 const WRITE = String.raw`.\neuron-node.exe write --for https://neuronnetwork.dev --data-dir "$HOME\neuron-operator"`;
 const FOLLOW = String.raw`.\neuron-node.exe follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir "$HOME\neuron-chain"`;
 
+const WRITE_KEY = String.raw`"$HOME\neuron-operator\operator-key.json"`;
+
 function GetTheProgram() {
   return (
     <>
@@ -38,7 +40,7 @@ export function WindowsSteps({ pick }: { readonly pick: ModelPick }) {
   return (
     <div className="os" data-os="windows">
       <GetTheProgram />
-      <RunCommands pick={pick} write={WRITE} follow={FOLLOW}>
+      <RunCommands pick={pick} write={WRITE} follow={FOLLOW} writeKey={WRITE_KEY}>
         <p>
           With your card&apos;s current driver. Leave the window open. It prints your PC&apos;s
           address on its first start.

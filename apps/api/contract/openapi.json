@@ -3457,6 +3457,13 @@
                           "old": {
                             "type": "boolean",
                             "description": "The network runs a newer version"
+                          },
+                          "linked": {
+                            "description": "Whether a wallet linked it before today (UTC), or null where machines aren't linked here",
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -3477,7 +3484,8 @@
                           "solana",
                           "answers",
                           "software",
-                          "old"
+                          "old",
+                          "linked"
                         ],
                         "additionalProperties": false
                       }
@@ -4426,7 +4434,8 @@
                               "paused by the gate",
                               "out",
                               "removed",
-                              "blocked"
+                              "blocked",
+                              "checking the chain"
                             ]
                           },
                           "written": {

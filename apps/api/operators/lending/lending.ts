@@ -96,9 +96,9 @@ export class Lending {
     return wordsToSign(newWords({ site, wallet, statement: linkStatement(machine), chain: chain(), now: now() }));
   }
 
-  mine(wallet: string): Machine[] {
+  mine(wallet: string, checkers: ReadonlySet<string> = new Set()): Machine[] {
     const { dataDir, first, chances, now, log } = this.#parts;
     const passes = this.#isFree() || this.#checks.passes(wallet);
-    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passes, wallet });
+    return machineRows({ links: readLinks(dataDir), invited: readInvited(dataDir, first, log), requests: readRequests(dataDir, now() / 1000, log), standing: readStanding(dataDir), chances, passes, wallet, checkers });
   }
 }

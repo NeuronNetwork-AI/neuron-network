@@ -8,6 +8,7 @@ export type ComputerSetup = {
   readonly unpack: string;
   readonly program: string;
   readonly writeDir: string;
+  readonly writeKey: string;
   readonly checkDir: string;
   readonly card: string;
   readonly build: readonly string[];

@@ -86,13 +86,24 @@ test("private questions come up only when the test says the machine is sealed", 
   expect(text).toContain("don't bring up private questions otherwise");
 });
 
-test("checking alone asks for no card and no wallet", () => {
+test("checking alone asks for no card, keeps its own key and links a wallet", () => {
   const text = choosing({ write: false, check: true });
 
   expect(text).toContain(FOLLOWS);
   expect(text).not.toContain(WRITES);
   expect(text).not.toContain("libvulkan1");
-  expect(text).not.toContain("neuron-node link");
+  expect(text).not.toContain(" --key ");
+  expect(text.indexOf("neuron-node link")).toBeGreaterThan(text.indexOf(FOLLOWS));
+  expect(text).toContain("until it is linked the Operators page marks it as not linked");
+});
+
+test("both jobs check the chain with the key made for writing, so they are one machine with one link", () => {
+  const text = choosing({ check: true });
+
+  expect(text).toContain(
+    " --data-dir ~/neuron-chain --key ~/neuron-operator/operator-key.json --models ADDRESSES",
+  );
+  expect(text.split("neuron-node link")).toHaveLength(2);
 });
 
 test("both jobs keep their copies in different folders, in two windows", () => {

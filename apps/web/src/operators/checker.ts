@@ -38,6 +38,7 @@ export type Checker = {
   readonly odd: OddBlocks;
   readonly software: string | null;
   readonly old: boolean;
+  readonly linked: boolean | null;
 };
 
 function parseAnswers(answers: unknown): Answers | null {
@@ -92,5 +93,6 @@ export function parseChecker(checker: unknown): Checker | null {
     odd: parseOdd(checker["odd"]),
     software: versionOf(checker["software"]),
     old: checker["old"] === true,
+    linked: booleanOr(checker["linked"], null),
   };
 }

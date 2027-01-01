@@ -35,9 +35,12 @@ const details = () => screen.getByText("Set it up by hand").closest("details");
 test("on your own computer every command to run follows your own chain", async () => {
   await opened();
 
-  expect(commands()).toHaveLength(6);
+  expect(commands()).toHaveLength(9);
   expect(commands()).toContain(`${WRITE} --models SmallAddress,LargeAddress`);
   expect(commands()).toContain(`${FOLLOW} --models SmallAddress,LargeAddress`);
+  expect(commands()).toContain(
+    `${FOLLOW} --key ~/neuron-operator/operator-key.json --models SmallAddress,LargeAddress`,
+  );
   expect(commands().filter((text) => /neuronnetwork\.dev|--chain-id/.test(text))).toEqual([]);
 });
 
@@ -46,7 +49,7 @@ test("on the live site every command to run names the live site", async () => {
 
   await opened();
 
-  expect(commands()).toHaveLength(6);
+  expect(commands()).toHaveLength(9);
   expect(commands().filter((text) => !text.includes(" https://neuronnetwork.dev "))).toEqual([]);
 });
 
@@ -65,7 +68,7 @@ test("unpicking a model leaves only the others in every command that runs models
   await reader.click(model("Qwen3 4B"));
 
   const named = commands().filter((text) => text.endsWith(" --models SmallAddress"));
-  expect(named).toHaveLength(6);
+  expect(named).toHaveLength(9);
   expect(commands()).toContain(`${FOLLOW} --models SmallAddress`);
 });
 
@@ -73,7 +76,7 @@ test("with every model picked, every command that runs models names them all", a
   await opened();
 
   const all = commands().filter((text) => text.endsWith(" --models SmallAddress,LargeAddress"));
-  expect(all).toHaveLength(6);
+  expect(all).toHaveLength(9);
 });
 
 test("each computer's steps test the machine first, in the folder it writes from", async () => {

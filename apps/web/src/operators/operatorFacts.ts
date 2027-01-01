@@ -54,10 +54,16 @@ function resultFact(checker: Checker): Fact {
   return ["Its result", `${text}${where}${note ? ` (${note})` : ""}`];
 }
 
+function linkText(linked: boolean | null): string | null {
+  if (linked === null) return null;
+  return linked ? "Linked" : "Not linked";
+}
+
 function checkerFacts(checker: Checker, { models }: FactSources): readonly Fact[] {
   const { first, last, checked, answers, solana } = checker;
   return [
     ["Reporting since", dayOf(first)],
+    ...factIfKnown("Wallet", linkText(checker.linked)),
     ["Last report", dayOf(last)],
     ["Blocks run again", grouped(checked)],
     ...factIfKnown("Answers", answersText(answers)),

@@ -107,7 +107,10 @@ test("links that can't be read leave the machines joining off the list, and the 
   const { status, body } = await ask("GET", "/feed/operators/list");
 
   assert.deepEqual([status, body.pending, body.writers.length], [200, [], 2]);
-  assert.deepEqual(logged, ["operators: the machines joining can't be read (lane-links.json isn't a list of links)"]);
+  assert.deepEqual(logged, [
+    "operators: which machines that check are linked can't be read (lane-links.json isn't a list of links)",
+    "operators: the machines joining can't be read (lane-links.json isn't a list of links)",
+  ]);
 });
 
 for (const [what, key, state] of [["the node lists", WRITING, "invited"], ["that asked to join", ASKED, "waiting"], ["whose request is over two weeks old", GONE, "unknown"], ["nobody knows", address(), "unknown"]]) {

@@ -4,6 +4,7 @@ import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
 import { machineModels } from "./cards/machine-models.ts";
 import { cardsRoute } from "./cards/routes.ts";
+import { checkerKeys, keysOf, linkedBeforeToday } from "./lending/checker-links.ts";
 import type { LastAsked } from "./lending/last-asked.ts";
 import { joining } from "./lending/machines.ts";
 import type { JoiningMachine } from "./lending/machines.ts";
@@ -37,10 +38,10 @@ export type OperatorsParts = {
 type ListParts = Omit<OperatorsParts, "nodeUrl" | "lane" | "lending" | "log"> & { log: (line: string) => void; versions: () => Promise<Versions>; models: () => (key: string) => string[] };
 
 function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, models, log }: ListParts): Feature {
-  const machinesJoining = (): JoiningMachine[] => {
+  const machinesJoining = (checkers: ReadonlySet<string>): JoiningMachine[] => {
     if (!lists) return [];
     try {
-      return joining({ ...lists, log });
+      return joining({ ...lists, log, checkers });
     } catch (e) {
       log(`operators: the machines joining can't be read (${wordsOf(e)})`);
       return [];
@@ -55,6 +56,8 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, mo
       const modelsOf = models();
       const now = Date.now();
       const list = reports.list();
+      const checking = reports.pending();
+      const linkedOf = linkedBeforeToday({ dataDir: lists && lists.dataDir, now, log });
       const { operators, active, reports: count } = reports.info();
       const lastAskedBy = (key: string): number | null => (lastAsked ? lastAsked.last(key) : null);
       return {
@@ -62,9 +65,9 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, mo
         active,
         reports: count,
         at: new Date(now).toISOString(),
-        list: list.slice(0, LIST_MAX).map((checker) => ({ ...checker, old: ofReport(checker.software).old })),
+        list: list.slice(0, LIST_MAX).map((checker) => ({ ...checker, old: ofReport(checker.software).old, linked: linkedOf(checker.key) })),
         writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }).map((writer) => ({ ...writer, ...ofMachine(writer.key), models: modelsOf(writer.key) })) : null,
-        pending: [...machinesJoining(), ...reports.pending().slice(0, LIST_MAX)],
+        pending: [...machinesJoining(keysOf(list, checking)), ...checking.slice(0, LIST_MAX)],
       };
     });
   };
@@ -78,7 +81,7 @@ export function operatorsRoutes({ log = console.error, ...parts }: OperatorsPart
     app.register(reportsRoutes({ allowed, reports, log }));
     app.register(listRoute({ ...parts, versions, models, log }));
     app.register(cardsRoute({ allowed, lists }));
-    app.register(lendingRoutes({ allowed, lists, lending, versions, log }));
+    app.register(lendingRoutes({ allowed, lists, lending, versions, checkers: checkerKeys(reports), log }));
     app.register(downloadRoutes({ allowed, nodeUrl, isOpen: reports !== null }));
     app.register(workRoutes({ allowed, nodeUrl, lane, lastAsked }));
   };

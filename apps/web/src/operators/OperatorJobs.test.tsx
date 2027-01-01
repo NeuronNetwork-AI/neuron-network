@@ -49,6 +49,25 @@ test("a checking node shows the models whose answers it runs again", async () =>
   expect(cellsOfRows()[0]?.[1]).toBe("Checks the chainSmolLM2");
 });
 
+test.for([
+  ["not linked", false, "Checks the chainSmolLM2Not linked to a wallet", "Not linked"],
+  ["linked", true, "Checks the chainSmolLM2", "Linked"],
+] as const)("a node that checks and is %s says so", async ([, linked, job, wallet]) => {
+  const answers = { ...EVERY, recorded: [LARGE] };
+  await showing({ list: [checker({ answers, linked })] });
+
+  expect(cellsOfRows()[0]?.[1]).toBe(job);
+  fireEvent.click(panel().getByTitle(/: see its numbers$/));
+  expect(factsShown()).toContainEqual(["Wallet", wallet]);
+});
+
+test("a node whose link isn't known says nothing of a wallet", async () => {
+  await showing({ list: [checker()] });
+
+  fireEvent.click(panel().getByTitle(/: see its numbers$/));
+  expect(factsShown().map(([name]) => name)).not.toContain("Wallet");
+});
+
 test("a node that takes every answer as recorded names no model it checks", async () => {
   await showing({ list: [checker({ answers: { ...EVERY, mode: "none" } })] });
 

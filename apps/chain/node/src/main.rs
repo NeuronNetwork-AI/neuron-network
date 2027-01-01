@@ -790,7 +790,9 @@ fn link(args: LinkArgs) -> Result<()> {
     let path = match (args.key, args.data_dir) {
         (Some(key), _) => key,
         (None, Some(dir)) => dir.join(neuron_node::follow::KEY_FILE),
-        (None, None) => anyhow::bail!("say which key this machine writes with: --key, or --data-dir where its operator-key.json is"),
+        (None, None) => anyhow::bail!(
+            "say which key this machine uses: --key, or --data-dir where its operator-key.json is"
+        ),
     };
     let key = read_keypair(&path)?;
     let token = std::env::var("NEURON_FOLLOW_TOKEN")

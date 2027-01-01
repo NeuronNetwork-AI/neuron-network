@@ -1646,6 +1646,8 @@ export interface paths {
                                 software: string;
                                 /** @description The network runs a newer version */
                                 old: boolean;
+                                /** @description Whether a wallet linked it before today (UTC), or null where machines aren't linked here */
+                                linked: boolean | null;
                             }[];
                             /** @description Machines that write answers, or null where nobody can lend one */
                             writers: {
@@ -2188,7 +2190,7 @@ export interface paths {
                                 /** @description The machine's address */
                                 key: string;
                                 /** @enum {string} */
-                                status: "waiting for its card check" | "waiting for the gate" | "not checked yet" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked";
+                                status: "waiting for its card check" | "waiting for the gate" | "not checked yet" | "trial" | "working" | "paused by the gate" | "out" | "removed" | "blocked" | "checking the chain";
                                 written: number;
                                 wrong: number;
                                 /** @description The version of neuron-node it says it runs, or null when it hasn't said */

@@ -151,7 +151,7 @@ test("the list holds the checkers, the writers and the machines joining", async 
   assert.equal(status, 200);
   const { at, ...rest } = body;
   assert.ok(Math.abs(Date.now() - Date.parse(at)) < 60_000);
-  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b", old: false }], writers: [], pending: [{ key: "a" }] });
+  assert.deepEqual(rest, { count: 1, active: 0, reports: 4, list: [{ key: "b", old: false, linked: false }], writers: [], pending: [{ key: "a" }] });
 });
 
 test("a machine asks where it stands, and only a real address is answered", async (t) => {
