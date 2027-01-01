@@ -194,6 +194,11 @@ fn rules_it_needs(cfg: &Config) -> ModelRules {
     }
 }
 
+pub fn needs_bigger_models(blob: &[u8]) -> bool {
+    Model::parse_final_for(blob, ModelRules::Bigger)
+        .is_ok_and(|m| rules_it_needs(&m.cfg) == ModelRules::Bigger)
+}
+
 fn inspect_hashed(blob: &[u8], sha256: [u8; 32]) -> Result<(Inspected, ModelRules), String> {
     let m = Model::parse_final_for(blob, ModelRules::Bigger)
         .map_err(|e| format!("not a model this neuron-node can run: {e:?}"))?;
