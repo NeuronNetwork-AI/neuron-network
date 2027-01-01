@@ -56,7 +56,7 @@ use neuron_llm_core::{
         llama2c::Checkpoint,
         tokenizer::{TextTokenizer, Tokenizer},
     },
-    layout::{Model, Sampling, DONE_EOS},
+    layout::{Model, Rules, Sampling, DONE_EOS},
     matmul::{Packed, Reference},
 };
 use std::{
@@ -327,7 +327,7 @@ fn measure(
     no_float: bool,
     native: bool,
 ) -> Measured {
-    let model = Model::parse(blob).unwrap();
+    let model = Model::parse_for(blob, Rules::Machine).unwrap();
     let text = String::from_utf8_lossy(&read(&weights(file))).into_owned();
     let texts: Vec<&str> = text
         .split("<|endoftext|>")
@@ -393,7 +393,7 @@ fn eval(
 ) {
     let native = a.get("--kernel") == Some("ref");
     let blob = convert(ck, tok);
-    let model = Model::parse(&blob).unwrap();
+    let model = Model::parse_for(&blob, Rules::Machine).unwrap();
     let cfg = model.cfg;
     let (s, kv, q) = (ck.shape, ck.shape.kv_dim(), ck.shape.q_dim());
     let params = s.vocab * s.dim
@@ -579,7 +579,7 @@ fn chat(a: &Args, ck: &Checkpoint, tok: &dyn TextTokenizer) {
         seed: num("seed", 1.0) as u64,
     };
     let blob = convert(ck, tok);
-    let model = Model::parse(&blob).unwrap();
+    let model = Model::parse_for(&blob, Rules::Machine).unwrap();
     let cfg = model.cfg;
     let max_seq = cfg.seq_len;
     let lay = SessionLayout::new(&cfg, max_seq).unwrap();
@@ -770,7 +770,7 @@ fn lane(a: &Args) {
     }
     let path = weights(a.get("--blob").expect("--blob FILE"));
     let blob = read(&path);
-    let model = Model::parse(&blob).expect("a converted model");
+    let model = Model::parse_for(&blob, Rules::Machine).expect("a converted model");
     let cfg = model.cfg;
     let t0 = Instant::now();
     let opts = Options {
@@ -1040,7 +1040,7 @@ fn chat_info(a: &Args) {
         )
     });
     let blob = read(&path);
-    let model = Model::parse(&blob).expect("a model blob");
+    let model = Model::parse_for(&blob, Rules::Machine).expect("a model blob");
     let (cfg, lay) = (model.cfg, model.lay);
     // As genesis stores it: in accounts of at most 10 MiB if every unit fits one, otherwise
     // the way a chain with room for big models does, each oversized layer in its own account.
@@ -1282,7 +1282,7 @@ fn main() {
         "float" => {
             let out = float_ref::generate(&ck, &prompt, steps);
             let blob = convert(&ck, tok_dyn);
-            let model = Model::parse(&blob).unwrap();
+            let model = Model::parse_for(&blob, Rules::Machine).unwrap();
             let last = *prompt.last().unwrap();
             print!("{prompt_text}{}", String::from_utf8_lossy(&decode(&model, last, &out)));
             println!();
@@ -1290,9 +1290,12 @@ fn main() {
         "convert" => {
             let out = a.get("--out").map(PathBuf::from).unwrap_or_else(|| weights(&format!("{stem}.nllm")));
             let blob = convert(&ck, tok_dyn);
-            Model::parse(&blob).expect("converted blob parses");
+            Model::parse_for(&blob, Rules::Machine).expect("converted blob parses");
             std::fs::write(&out, &blob).unwrap();
             println!("{} ({} bytes) sha256 {}", out.display(), blob.len(), sha256_hex(&blob));
+            if Model::parse(&blob).is_err() {
+                println!("the chain's programs don't take this model: the model lane's engine runs it");
+            }
         }
         "balance" => {
             // Short stories from TinyStories' validation split, past the ones the scorecard
@@ -1323,7 +1326,7 @@ fn main() {
         }
         "int" | "compare" => {
             let blob = convert(&ck, tok_dyn);
-            let model = Model::parse(&blob).unwrap();
+            let model = Model::parse_for(&blob, Rules::Machine).unwrap();
             let sampling = Sampling {
                 temp_q16: (a.num::<f64>("--temp", 0.0) * 65536.0).round() as u32,
                 min_p_q16: (a.num::<f64>("--min-p", 0.0) * 65536.0).round() as u32,
@@ -1352,7 +1355,7 @@ fn main() {
         "pieces" => {
             // The generated tokens as a JSON array of strings (for the site's replay).
             let blob = convert(&ck, tok_dyn);
-            let model = Model::parse(&blob).unwrap();
+            let model = Model::parse_for(&blob, Rules::Machine).unwrap();
             let run = generate_int(&blob, &prompt, steps, Sampling::GREEDY, &mut Packed);
             let mut prev = *prompt.last().unwrap();
             let parts: Vec<String> = run

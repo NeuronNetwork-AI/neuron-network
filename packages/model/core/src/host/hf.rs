@@ -143,8 +143,6 @@ impl Weights {
     }
 }
 
-/// Loads `dir/config.json` and the weights with a context of `context` positions (at most the
-/// model's own).
 pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
     let cfg: Value = serde_json::from_slice(
         &std::fs::read(dir.join("config.json")).map_err(|e| format!("config.json: {e}"))?,
@@ -176,9 +174,6 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
     {
         return Err("sliding-window attention isn't supported".into());
     }
-    if cfg.get("tie_word_embeddings").and_then(Value::as_bool) != Some(true) {
-        return Err("only models whose classifier shares the token embedding are supported".into());
-    }
     if cfg.get("hidden_act").and_then(Value::as_str) != Some("silu") {
         return Err("only SiLU (SwiGLU) feed-forwards are supported".into());
     }
@@ -191,7 +186,6 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
     let n_kv_heads = num(&cfg, "num_key_value_heads").unwrap_or(n_heads);
     let vocab = num(&cfg, "vocab_size")?;
     let max_positions = num(&cfg, "max_position_embeddings")?;
-    // A Llama's heads split its width; Qwen3's are a width of their own.
     let head_dim = match cfg.get("head_dim").and_then(Value::as_u64) {
         Some(hd) if hd as usize != dim / n_heads || dim % n_heads != 0 => {
             if !qwen3 {
@@ -220,7 +214,6 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
     let (hs, kv, q) = (shape.head_size(), shape.kv_dim(), shape.q_dim());
 
     let mut w = Weights::open(dir)?;
-    // Rows of each head from rotate_half order to interleaved pairs (see the module docs).
     let interleave = |w: Vec<f32>, heads: usize, row: usize| -> Vec<f32> {
         let mut out = std::vec![0.0f32; w.len()];
         for h in 0..heads {
@@ -265,7 +258,6 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
         w2.extend(w.tensor(&layer(l, "mlp.down_proj.weight"), &[dim, hidden])?);
         w3.extend(w.tensor(&layer(l, "mlp.up_proj.weight"), &[hidden, dim])?);
         if qwen3 {
-            // One gain per head dimension, shared by every head: reordered like one head's rows.
             q_norm.extend(interleave(
                 w.tensor(&layer(l, "self_attn.q_norm.weight"), &[hs])?,
                 1,
@@ -281,10 +273,7 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
         }
     }
     let token_embedding = w.tensor("model.embed_tokens.weight", &[vocab, dim])?;
-    // A tied model may store its classifier too (Qwen3 does); it has to be the embedding.
-    if w.has("lm_head.weight") && w.tensor("lm_head.weight", &[vocab, dim])? != token_embedding {
-        return Err("tie_word_embeddings, but lm_head.weight isn't the token embedding".into());
-    }
+    let wcls = classifier_of(&cfg, &mut w, &token_embedding, &[vocab, dim])?;
     let rms_final = w.tensor("model.norm.weight", &[dim])?;
     let bos = num(&cfg, "bos_token_id").unwrap_or(0) as u32;
     let eos = num(&cfg, "eos_token_id").unwrap_or(bos as usize) as u32;
@@ -292,7 +281,6 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
         .get("rope_theta")
         .and_then(Value::as_f64)
         .unwrap_or(10000.0);
-    let wcls = token_embedding.clone();
     Ok(HfModel {
         ck: Checkpoint {
             shape,
@@ -318,6 +306,30 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
         max_positions,
         eos,
     })
+}
+
+fn classifier_of(
+    cfg: &Value,
+    w: &mut Weights,
+    token_embedding: &[f32],
+    shape: &[usize],
+) -> Result<Vec<f32>, String> {
+    let stored = w.has("lm_head.weight");
+    let tied = cfg
+        .get("tie_word_embeddings")
+        .and_then(Value::as_bool)
+        .unwrap_or(!stored);
+    if !stored {
+        return match tied {
+            true => Ok(token_embedding.to_vec()),
+            false => Err("tie_word_embeddings is false, but there is no lm_head.weight".into()),
+        };
+    }
+    let head = w.tensor("lm_head.weight", shape)?;
+    if tied && head != token_embedding {
+        return Err("tie_word_embeddings, but lm_head.weight isn't the token embedding".into());
+    }
+    Ok(head)
 }
 
 /// The weight files, in order: `model.safetensors`, or the shards its index lists (the

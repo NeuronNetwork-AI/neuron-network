@@ -719,7 +719,7 @@ fn layer_weights(model: &Model, l: usize, qkn: bool) -> (Vec<u32>, Vec<i32>) {
 fn classifier_weights(model: &Model) -> Result<(Vec<u32>, Vec<i32>), String> {
     let lay = &model.lay;
     let blocks: Vec<_> = (0..lay.n_emb)
-        .map(|b| model.mat(0, lay.emb_block(b)))
+        .map(|b| model.mat(0, lay.cls_block(b)))
         .collect();
     let mut cw = Vec::new();
     pack(&blocks, &mut cw);

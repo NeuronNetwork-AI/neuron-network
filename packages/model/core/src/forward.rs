@@ -833,10 +833,9 @@ pub fn logits<M: MatMul, P: Probe>(
     r
 }
 
-/// The classifier's blocks, in order of their columns.
 fn classifier_blocks<'a>(model: &Model<'a>) -> alloc::vec::Vec<MatView<'a>> {
     (0..model.lay.n_emb)
-        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .map(|b| model.mat(0, model.lay.cls_block(b)))
         .collect()
 }
 
@@ -898,9 +897,6 @@ fn recent_tokens(model: &Model, ss: &Session, recent: &mut [u32; MAX_REPEAT_WIND
     n
 }
 
-/// Unit `u` of a classifier that keeps its logits in the session (see
-/// [`logits_part_slices`]): its blocks' logits, and in the last unit the pick. The kernel may
-/// run it natively (`MatMul::logits_part`), with the same result.
 fn classify_part<M: MatMul, P: Probe>(
     model: &Model,
     ss: &mut Session,
@@ -914,12 +910,11 @@ fn classify_part<M: MatMul, P: Probe>(
     let finish = u + 1 >= c.classifier_units();
     let blocks: alloc::vec::Vec<MatView> = range
         .clone()
-        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .map(|b| model.mat(0, model.lay.cls_block(b)))
         .collect();
     let (temp_q16, min_p_q16) = ss.sampling();
     let (repeat_q16, _) = ss.repeat();
     let mut recent = [0u32; MAX_REPEAT_WINDOW];
-    // Only the last unit picks; only it reads the vocabulary (for the penalty's punctuation).
     let n = if finish {
         recent_tokens(model, ss, &mut recent)
     } else {

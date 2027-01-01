@@ -130,10 +130,9 @@ impl<'a> LayerW<'a> {
     }
 }
 
-/// The classifier's weights: the embedding's blocks as one matrix.
 pub(crate) fn classifier(model: &Model) -> Mat {
     let blocks: Vec<_> = (0..model.lay.n_emb)
-        .map(|b| model.mat(0, model.lay.emb_block(b)))
+        .map(|b| model.mat(0, model.lay.cls_block(b)))
         .collect();
     let m = Mat::from_views(&blocks);
     assert_eq!(
