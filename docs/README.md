@@ -6,6 +6,7 @@ For what is built and running today, read the [root README](../README.md), which
 
 - **Designs.** [model-lane.md](model-lane.md), [checking-answers.md](checking-answers.md) and [outside-cards.md](outside-cards.md) are designs. Each says at the top when it was written and which parts were built by then.
 - **Planning notes.** The numbered notes in [planning/](planning) are from 2026-11-20 to 2026-11-22 and describe the plan as it stood then. Where they differ from the code or the [Roadmap](https://neuronnetwork.dev/docs/roadmap/), the code and the Roadmap are current.
+- **The model file** that the chain and the engine read, and which rules take which file, is in [model-file.md](model-file.md).
 - **How the tests work** is in [testing.md](testing.md), and the design rules every page follows are in [brand/](brand/README.md).
 
 ## The pictures

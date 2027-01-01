@@ -12,6 +12,11 @@
 use crate::fixed::{rd_i32, rd_u32, wr_u32};
 use alloc::vec::Vec;
 
+mod output;
+mod rules;
+pub use output::OWN_CLASSIFIER;
+pub use rules::Rules;
+
 pub const MODEL_MAGIC: [u8; 4] = *b"NLM1";
 pub const SESSION_MAGIC: [u8; 4] = *b"NSS1";
 pub const MODEL_HEADER: usize = 64;
@@ -156,9 +161,12 @@ impl Config {
         self.n_heads / self.n_kv_heads
     }
 
-    /// Bounds keep every size computation far from overflow.
     pub fn validate(&self) -> Result<(), Error> {
-        let ok = self.dim > 0
+        self.validate_for(Rules::Chain)
+    }
+
+    fn shape_fits(&self) -> bool {
+        self.dim > 0
             && self.dim <= 4096
             && self.hidden > 0
             && self.hidden <= 16384
@@ -173,7 +181,6 @@ impl Config {
             && self.head_size() % 2 == 0
             && self.head_size() <= MAX_HEAD_SIZE
             && self.q_dim() <= 8192
-            && self.features & !QK_NORM == 0
             && self.emb_blocks_per_unit as usize <= MAX_EMB_BLOCKS
             && self.vocab > 2
             && self.vocab <= MAX_VOCAB
@@ -185,15 +192,14 @@ impl Config {
                 || (self.emb_block_cols % 8 == 0
                     && (self.emb_block_cols as usize) < self.vocab
                     && self.vocab.div_ceil(self.emb_block_cols as usize) <= MAX_EMB_BLOCKS))
-            && self.attn_mult > 0;
-        if ok {
-            Ok(())
-        } else {
-            Err(Error::BadConfig)
-        }
+            && self.attn_mult > 0
     }
 
     pub fn read(b: &[u8]) -> Result<Config, Error> {
+        Self::read_for(b, Rules::Chain)
+    }
+
+    fn fields(b: &[u8]) -> Result<Config, Error> {
         if b.len() < MODEL_HEADER {
             return Err(Error::TooShort);
         }
@@ -218,7 +224,6 @@ impl Config {
             eps_q32: rd_u32(b, 56),
             emb_blocks_per_unit: rd_u32(b, 60),
         };
-        cfg.validate()?;
         Ok(cfg)
     }
 
@@ -277,20 +282,15 @@ pub struct LayerLayout {
 pub struct Layout {
     pub layers_at: usize,
     pub layer_stride: usize,
-    /// Offsets relative to the start of a layer.
     pub layer: LayerLayout,
     pub rms_final: usize,
-    /// The classifier's first block (the whole classifier when it's one block); see
-    /// [`Layout::emb_block`].
     pub emb: Mat,
-    /// Bytes from one classifier block's start to the next, columns per block, how many.
     pub emb_stride: usize,
     pub emb_cols: usize,
     pub n_emb: usize,
+    pub cls: usize,
     pub vocab: usize,
-    /// seq_len × head_size/2 pairs of (cos, sin), Q30.
     pub rope: usize,
-    /// (vocab + 1) u32 offsets into the piece bytes, which follow.
     pub vocab_off: usize,
     pub vocab_bytes: usize,
 }
@@ -315,10 +315,17 @@ impl Cursor {
             n,
         }
     }
+    fn blocks(&mut self, c: &Config) -> Mat {
+        let cols = c.emb_cols();
+        let first = self.mat(c.dim, cols.min(c.vocab));
+        for b in 1..c.emb_blocks() {
+            self.mat(c.dim, (c.vocab - b * cols).min(cols));
+        }
+        first
+    }
 }
 
 impl Layout {
-    /// Requires a validated config (sizes then can't overflow).
     pub fn new(c: &Config) -> Layout {
         let (kv, q) = (c.kv_dim(), c.q_dim());
         let mut l = Cursor(0);
@@ -344,11 +351,9 @@ impl Layout {
         let layers_at = g.take(layer_stride * c.n_layers);
         let rms_final = g.take(c.dim * 4);
         let (emb_cols, n_emb) = (c.emb_cols(), c.emb_blocks());
-        let emb = g.mat(c.dim, emb_cols.min(c.vocab));
-        let emb_stride = g.0 - emb.w;
-        for b in 1..n_emb {
-            g.mat(c.dim, (c.vocab - b * emb_cols).min(emb_cols));
-        }
+        let emb = g.blocks(c);
+        let emb_stride = align8(emb.s + emb.n * 4) - emb.w;
+        let cls = output::place(&mut g, c);
         let rope = g.take(c.seq_len * (c.head_size() / 2) * 8);
         let vocab_off = g.take((c.vocab + 1) * 4);
         Layout {
@@ -360,6 +365,7 @@ impl Layout {
             emb_stride,
             emb_cols,
             n_emb,
+            cls,
             vocab: c.vocab,
             rope,
             vocab_off,
@@ -414,8 +420,6 @@ impl Layout {
         r
     }
 
-    /// [`Layout::unit_regions`] without allocating (a program's heap is never freed): calls
-    /// `f(at, len)` for each region until it returns false. Returns whether it never did.
     pub fn each_unit_region(
         &self,
         c: &Config,
@@ -440,7 +444,7 @@ impl Layout {
             let last = u + 1 >= c.classifier_units();
             f(self.rms_final, c.dim * 4)
                 && c.classifier_blocks(u).all(|b| {
-                    let e = self.emb_block(b);
+                    let e = self.cls_block(b);
                     f(e.w, e.k * e.n) && f(e.m, e.n * 4) && f(e.s, e.n * 4)
                 })
                 && (!last || (f(self.vocab_off, (c.vocab + 1) * 4) && f(self.vocab_bytes, 0)))
@@ -465,11 +469,6 @@ pub struct MatView<'a> {
 /// bounds what a model may claim.
 pub const MAX_PARTS: usize = 128;
 
-/// The blob's regions as (offset, length): the header, each whole layer, the final norm, each
-/// classifier block's weights, multipliers and sums, the RoPE table, the vocabulary offsets and
-/// the piece bytes. Every read of a model stays inside one region, so a blob may be split into
-/// parts at any region's start (see `host::convert::part_lens`) and [`Model`] never reads
-/// across parts. `total` is the blob's full length.
 pub fn regions(c: &Config, lay: &Layout, total: usize) -> impl Iterator<Item = (usize, usize)> {
     let (c, lay) = (*c, *lay);
     let tail = [
@@ -478,10 +477,9 @@ pub fn regions(c: &Config, lay: &Layout, total: usize) -> impl Iterator<Item = (
         (lay.vocab_bytes, total.saturating_sub(lay.vocab_bytes)),
     ];
     let layers = (0..c.n_layers).map(move |l| (lay.layer_base(l), lay.layer_stride));
-    let blocks = (0..lay.n_emb).flat_map(move |b| {
-        let m = lay.emb_block(b);
-        [(m.w, m.k * m.n), (m.m, m.n * 4), (m.s, m.n * 4)]
-    });
+    let blocks = lay
+        .all_blocks()
+        .flat_map(|m| [(m.w, m.k * m.n), (m.m, m.n * 4), (m.s, m.n * 4)]);
     core::iter::once((0, MODEL_HEADER))
         .chain(layers)
         .chain(core::iter::once((lay.rms_final, c.dim * 4)))
@@ -524,8 +522,7 @@ pub struct Model<'a> {
 }
 
 impl<'a> Model<'a> {
-    /// Consecutive parts making up the whole blob, checking only the header and total length.
-    fn assemble(parts: &[&'a [u8]]) -> Result<Model<'a>, Error> {
+    fn assemble(parts: &[&'a [u8]], rules: Rules) -> Result<Model<'a>, Error> {
         if parts.is_empty() || parts.len() > MAX_PARTS {
             return Err(Error::BadParts);
         }
@@ -535,13 +532,16 @@ impl<'a> Model<'a> {
             list.push((at, *p));
             at += p.len();
         }
-        Self::from_list(list, at)
+        Self::from_list(list, at, rules)
     }
 
-    fn from_list(parts: Vec<(usize, &'a [u8])>, total: usize) -> Result<Model<'a>, Error> {
-        // The config header is the first region, so it's in the part that starts at 0.
+    fn from_list(
+        parts: Vec<(usize, &'a [u8])>,
+        total: usize,
+        rules: Rules,
+    ) -> Result<Model<'a>, Error> {
         let head = parts.first().filter(|p| p.0 == 0).ok_or(Error::BadParts)?.1;
-        let cfg = Config::read(head)?;
+        let cfg = Config::read_for(head, rules)?;
         let lay = Layout::new(&cfg);
         if total < lay.vocab_bytes {
             return Err(Error::TooShort);
@@ -590,7 +590,11 @@ impl<'a> Model<'a> {
     /// Checks everything: no region crosses a part, and every vocabulary offset is in order
     /// and inside the blob.
     pub fn parse_parts(parts: &[&'a [u8]]) -> Result<Model<'a>, Error> {
-        let m = Self::assemble(parts)?;
+        Self::parse_parts_for(parts, Rules::Chain)
+    }
+
+    fn parse_parts_for(parts: &[&'a [u8]], rules: Rules) -> Result<Model<'a>, Error> {
+        let m = Self::assemble(parts, rules)?;
         m.check_regions()?;
         m.check_vocab(0, m.cfg.vocab + 1)?;
         Ok(m)
@@ -599,12 +603,12 @@ impl<'a> Model<'a> {
     /// For a blob already checked by [`Model::parse`] and immutable since (a finalized model
     /// account): skips re-validating every vocabulary offset.
     pub fn parse_final(blob: &'a [u8]) -> Result<Model<'a>, Error> {
-        Self::assemble(&[blob])
+        Self::assemble(&[blob], Rules::Chain)
     }
 
     /// [`Model::parse_final`] for a model in several parts, checked when it was finalized.
     pub fn parse_final_parts(parts: &[&'a [u8]]) -> Result<Model<'a>, Error> {
-        Self::assemble(parts)
+        Self::assemble(parts, Rules::Chain)
     }
 
     /// Some of a finalized model's parts, each with where it starts in the whole blob (the
@@ -623,7 +627,7 @@ impl<'a> Model<'a> {
                 return Err(Error::BadParts);
             }
         }
-        Self::from_list(parts, total)
+        Self::from_list(parts, total, Rules::Chain)
     }
 
     /// The whole blob's length (all parts).
