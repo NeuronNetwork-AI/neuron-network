@@ -9,7 +9,7 @@
 
 use {
     crate::{
-        added::{self, Prepared},
+        added::{self, Inspected, Outline, Prepared, WeightsSource},
         bank::{AccountStore, AccountsDb, LinearForkGraph, OverlayAccounts},
         infer, lane, pq, state_root,
     },
@@ -468,6 +468,71 @@ pub struct Rollup {
     /// Each model added since genesis, with the accounts of its weights and their leaves: what
     /// a snapshot leaves out, because the file gives it back.
     added: BTreeMap<Pubkey, Vec<(Pubkey, [u8; 32])>>,
+    /// Every account of those weights, by address. They are in the state root by their leaves and
+    /// aren't in `accounts`: they never change, so their bytes are read from the model's file
+    /// only when a transaction reads one (`weights_source`, `lend_weights`).
+    weights: BTreeMap<Pubkey, WeightsPiece>,
+    /// What each added model's file is.
+    files: BTreeMap<Pubkey, Inspected>,
+    weights_source: Option<Arc<dyn WeightsSource>>,
+    /// Weights' accounts handed over for the next block, checked against their leaves.
+    lent: HashMap<Pubkey, AccountSharedData>,
+}
+
+/// One account of an added model's weights: where its bytes are in the model's file, and its
+/// leaf in the state root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WeightsPiece {
+    pub account: Pubkey,
+    pub model: Pubkey,
+    pub index: u32,
+    pub offset: u64,
+    pub len: usize,
+    pub leaf: [u8; 32],
+}
+
+impl WeightsPiece {
+    /// `bytes` as this account, if they are its bytes.
+    pub fn account_of(&self, bytes: &[u8]) -> Result<AccountSharedData, String> {
+        if bytes.len() != self.len
+            || added::weights_leaf(&self.model, self.index, bytes) != self.leaf
+        {
+            return Err(format!(
+                "the bytes given for account {} of model {}'s weights aren't the ones the chain holds",
+                self.index, self.model
+            ));
+        }
+        Ok(added::weights_account(&self.model, bytes))
+    }
+}
+
+/// The accounts a transaction reads, with the weights' accounts it names put in front of the
+/// store the block runs on.
+struct WithWeights<'a, S> {
+    inner: &'a S,
+    weights: HashMap<Pubkey, AccountSharedData>,
+}
+
+impl<S: AccountStore> AccountStore for WithWeights<'_, S> {
+    fn get(&self, pubkey: &Pubkey) -> Option<AccountSharedData> {
+        match self.weights.get(pubkey) {
+            Some(account) => Some(account.clone()),
+            None => self.inner.get(pubkey),
+        }
+    }
+    fn store(&self, pubkey: Pubkey, account: AccountSharedData) {
+        // Nothing writes a weights' account (`refuse_writing_weights`).
+        debug_assert!(!self.weights.contains_key(&pubkey));
+        self.inner.store(pubkey, account)
+    }
+}
+
+impl<S: AccountStore> solana_svm_callback::InvokeContextCallback for WithWeights<'_, S> {}
+
+impl<S: AccountStore> solana_svm_callback::TransactionProcessingCallback for WithWeights<'_, S> {
+    fn get_account_shared_data(&self, pubkey: &Pubkey) -> Option<AccountSharedData> {
+        self.get(pubkey)
+    }
 }
 
 /// What a rollup is besides its accounts, at its latest block: with the accounts, everything
@@ -613,6 +678,10 @@ impl Rollup {
             answer_levels_from: None,
             ready: HashMap::new(),
             added: BTreeMap::new(),
+            weights: BTreeMap::new(),
+            files: BTreeMap::new(),
+            weights_source: None,
+            lent: HashMap::new(),
         };
         rollup.write_sysvars();
         rollup
@@ -768,15 +837,160 @@ impl Rollup {
         &self.added
     }
 
-    /// Store an added model's weights, and remember which accounts they are.
+    /// Put an added model's weights in the state, by their leaves, and remember which accounts
+    /// they are. Whatever was at their addresses before (only lamports can have been) goes, as it
+    /// always has.
     fn store_weights(&mut self, prepared: Prepared) {
-        let model = prepared.model();
-        let mut leaves = Vec::with_capacity(prepared.accounts());
-        for (key, account, leaf) in prepared.into_weights() {
-            self.accounts.store_hashed(key, account, leaf);
-            leaves.push((key, leaf));
+        let (model, file) = (prepared.model(), *prepared.file());
+        let length = file.length;
+        self.files.insert(model, file);
+        let leaves = prepared.into_weights();
+        for (index, &(account, leaf)) in leaves.iter().enumerate() {
+            self.accounts.store(account, AccountSharedData::default());
+            let (offset, len) = added::weights_range(length, index as u32);
+            let piece = WeightsPiece {
+                account,
+                model,
+                index: index as u32,
+                offset,
+                len,
+                leaf,
+            };
+            self.weights.insert(account, piece);
         }
         self.added.insert(model, leaves);
+    }
+
+    /// `model`'s outline: the facts of its file and the leaves of its weights, for a node that
+    /// doesn't keep the file. Of a model added, or handed over and waiting for its block.
+    pub fn model_outline(&self, model: &Pubkey) -> Option<Outline> {
+        if let Some(prepared) = self.ready.get(model) {
+            return Some(prepared.outline());
+        }
+        Some(Outline {
+            file: *self.files.get(model)?,
+            leaves: self
+                .added
+                .get(model)?
+                .iter()
+                .map(|(_, leaf)| *leaf)
+                .collect(),
+        })
+    }
+
+    /// Where the node reads the bytes of added models' weights when a transaction reads them.
+    pub fn set_weights_source(&mut self, source: Arc<dyn WeightsSource>) {
+        self.weights_source = Some(source);
+    }
+
+    /// `account`, if it is one of an added model's weights.
+    pub fn weights_piece(&self, account: &Pubkey) -> Option<WeightsPiece> {
+        self.weights.get(account).copied()
+    }
+
+    /// The weights' accounts `txs` name that this rollup doesn't have the bytes of for the next
+    /// block: each once, in the order named.
+    pub fn weights_named(&self, txs: &[Transaction]) -> Vec<WeightsPiece> {
+        if self.weights.is_empty() {
+            return Vec::new();
+        }
+        let mut seen = HashSet::new();
+        txs.iter()
+            .flat_map(|tx| &tx.message.account_keys)
+            .filter(|key| !self.lent.contains_key(*key) && seen.insert(**key))
+            .filter_map(|key| self.weights_piece(key))
+            .collect()
+    }
+
+    /// Hand over the bytes of a weights' account for the next block, as a node without the
+    /// model's file gets them. They must be the ones the state's leaf says.
+    pub fn lend_weights(&mut self, account: &Pubkey, bytes: &[u8]) -> Result<(), String> {
+        let piece = self
+            .weights_piece(account)
+            .ok_or_else(|| format!("{account} holds no model's weights"))?;
+        let account_data = piece.account_of(bytes)?;
+        self.lent.insert(*account, account_data);
+        Ok(())
+    }
+
+    /// A weights' account with its bytes: handed over, or read from the model's file and checked
+    /// against its leaf. `None`: `account` holds no model's weights.
+    pub fn read_weights(&self, account: &Pubkey) -> Option<Result<AccountSharedData, String>> {
+        let piece = self.weights_piece(account)?;
+        if let Some(lent) = self.lent.get(account) {
+            return Some(Ok(lent.clone()));
+        }
+        let source = match &self.weights_source {
+            Some(source) => source,
+            None => {
+                return Some(Err(format!(
+                    "this node has nowhere to read model {}'s weights from",
+                    piece.model
+                )))
+            }
+        };
+        Some(
+            source
+                .read(&piece.model, piece.offset, piece.len)
+                .and_then(|bytes| piece.account_of(&bytes)),
+        )
+    }
+
+    /// Read the weights' accounts `txs` name, ahead of the block they go in, and keep them for it.
+    /// `Err`: those that can't be read here, and why. A block of such transactions can't be run
+    /// until they are handed over (`lend_weights`).
+    pub fn gather_weights(
+        &mut self,
+        txs: &[Transaction],
+    ) -> Result<(), Vec<(WeightsPiece, String)>> {
+        let mut missing = Vec::new();
+        for piece in self.weights_named(txs) {
+            match self.read_weights(&piece.account) {
+                Some(Ok(account)) => {
+                    self.lent.insert(piece.account, account);
+                }
+                Some(Err(why)) => missing.push((piece, why)),
+                None => unreachable!("a weights' account"),
+            }
+        }
+        match missing.is_empty() {
+            true => Ok(()),
+            false => Err(missing),
+        }
+    }
+
+    /// The weights' accounts the admitted `txs` read, with their bytes. A block can't be run
+    /// without them, so one that can't be read is a fault of this node (`gather_weights` says so
+    /// beforehand).
+    fn weights_for(
+        &self,
+        txs: &[&SanitizedTransaction],
+    ) -> Result<HashMap<Pubkey, AccountSharedData>, String> {
+        let mut found = HashMap::new();
+        if self.weights.is_empty() {
+            return Ok(found);
+        }
+        for key in txs.iter().flat_map(|tx| tx.message().account_keys().iter()) {
+            if found.contains_key(key) {
+                continue;
+            }
+            if let Some(read) = self.read_weights(key) {
+                found.insert(*key, read?);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Lamports at `key`, a weights' account's among them.
+    fn lamports_at(&self, accounts: &impl AccountStore, key: &Pubkey) -> u64 {
+        match self.weights.contains_key(key) {
+            true => 1,
+            false => accounts.get(key).map(|a| a.lamports()).unwrap_or(0),
+        }
+    }
+
+    fn balances(&self, accounts: &impl AccountStore, keys: &[Pubkey]) -> Vec<u64> {
+        keys.iter().map(|k| self.lamports_at(accounts, k)).collect()
     }
 
     /// Add `model` in the block at `self.slot`.
@@ -890,8 +1104,7 @@ impl Rollup {
 
     fn compute_state_root(&self) -> [u8; 32] {
         state_root::merkle_root(
-            self.accounts
-                .state_leaves()
+            self.state_leaves()
                 .into_iter()
                 .map(|(_, leaf)| leaf)
                 .collect(),
@@ -920,18 +1133,37 @@ impl Rollup {
     pub fn last_block_timings(&self) -> BlockTimings {
         self.timings
     }
-    /// The current state root's leaves in tree order (for account proofs).
+    /// The current state root's leaves in tree order (for account proofs): every account's, the
+    /// added models' weights among them.
     pub fn state_leaves(&self) -> Vec<(Pubkey, [u8; 32])> {
-        self.accounts.state_leaves()
+        let accounts = self.accounts.state_leaves();
+        if self.weights.is_empty() {
+            return accounts;
+        }
+        let weights = self.weights.values().map(|p| (p.account, p.leaf));
+        let mut merged = Vec::with_capacity(accounts.len() + self.weights.len());
+        let (mut a, mut w) = (accounts.into_iter().peekable(), weights.peekable());
+        loop {
+            let next = match (a.peek(), w.peek()) {
+                (Some(x), Some(y)) if x.0 < y.0 => a.next(),
+                (Some(_), Some(_)) | (None, Some(_)) => w.next(),
+                (Some(_), None) => a.next(),
+                (None, None) => break,
+            };
+            merged.extend(next);
+        }
+        merged
     }
     pub fn latest_blockhash(&self) -> Hash {
         self.blockhash
     }
+    /// The account at `pubkey`. An added model's weights aren't read here: `read_weights` reads
+    /// them from the model's file.
     pub fn get_account(&self, pubkey: &Pubkey) -> Option<AccountSharedData> {
         self.accounts.get(pubkey)
     }
     pub fn balance(&self, pubkey: &Pubkey) -> u64 {
-        self.get_account(pubkey).map(|a| a.lamports()).unwrap_or(0)
+        self.lamports_at(&self.accounts, pubkey)
     }
     pub fn genesis_time(&self) -> UnixTimestamp {
         self.genesis_time
@@ -1081,7 +1313,7 @@ impl Rollup {
         if self.config.big_models {
             self.refuse_writing_big_accounts(&sanitized)?;
         }
-        if !self.added.is_empty() {
+        if !self.weights.is_empty() {
             self.refuse_writing_weights(&sanitized)?;
         }
         let refused = |refusal| match refusal {
@@ -1155,12 +1387,7 @@ impl Rollup {
     fn refuse_writing_weights(&self, sanitized: &Sanitized) -> Result<(), Rejection> {
         let message = sanitized.tx.message();
         for (i, key) in message.account_keys().iter().enumerate() {
-            if message.is_writable(i)
-                && self
-                    .accounts
-                    .get(key)
-                    .is_some_and(|a| self.added.contains_key(a.owner()))
-            {
+            if message.is_writable(i) && self.weights.contains_key(key) {
                 return Err(Rejection::with(
                     TransactionError::InvalidWritableAccount,
                     format!("{key} holds a model's weights: it can only be read"),
@@ -1177,17 +1404,30 @@ impl Rollup {
         let signature = tx.signatures.first().copied().unwrap_or_default();
         let keys = &tx.message.account_keys;
         let accounts = OverlayAccounts::new(&self.accounts);
-        let outcome = match self.admit(
-            tx.clone(),
-            &HashSet::new(),
-            Verify::all_or_nothing(verify_signatures),
-            self.slot + 1,
-        ) {
-            Err(rejection) => rejected(&accounts, signature, keys, rejection),
-            Ok(sanitized) => self
-                .execute(&accounts, vec![sanitized], false)
-                .pop()
-                .expect("one outcome per transaction"),
+        let admitted = self
+            .admit(
+                tx.clone(),
+                &HashSet::new(),
+                Verify::all_or_nothing(verify_signatures),
+                self.slot + 1,
+            )
+            .and_then(|sanitized| {
+                let weights = self
+                    .weights_for(&[&sanitized.tx])
+                    .map_err(|why| Rejection::with(TransactionError::AccountNotFound, why))?;
+                Ok((sanitized, weights))
+            });
+        let outcome = match admitted {
+            Err(rejection) => rejected(self.balances(&accounts, keys), signature, rejection),
+            Ok((sanitized, weights)) => {
+                let with = WithWeights {
+                    inner: &accounts,
+                    weights,
+                };
+                self.execute(&with, vec![sanitized], false)
+                    .pop()
+                    .expect("one outcome per transaction")
+            }
         };
         let post_accounts = keys.iter().map(|key| (*key, accounts.get(key))).collect();
         Simulation {
@@ -1498,9 +1738,11 @@ impl Rollup {
                     runnable.push((i, sanitized));
                     outcomes.push(None);
                 }
-                Err(rejection) => {
-                    outcomes.push(Some(rejected(&self.accounts, signature, &keys, rejection)))
-                }
+                Err(rejection) => outcomes.push(Some(rejected(
+                    self.balances(&self.accounts, &keys),
+                    signature,
+                    rejection,
+                ))),
             }
         }
 
@@ -1511,7 +1753,18 @@ impl Rollup {
                 .map(|s| (*s.tx.message().recent_blockhash(), s.seen_marker))
                 .collect();
             let started = Instant::now();
-            let executed = self.execute(&self.accounts, sanitized, true);
+            let named: Vec<&SanitizedTransaction> = sanitized.iter().map(|s| &s.tx).collect();
+            let weights = self.weights_for(&named).unwrap_or_else(|why| {
+                panic!(
+                    "block {}: {why} (Rollup::gather_weights says so before a block)",
+                    self.slot
+                )
+            });
+            let with = WithWeights {
+                inner: &self.accounts,
+                weights,
+            };
+            let executed = self.execute(&with, sanitized, true);
             self.timings.execute = started.elapsed();
             for ((index, (blockhash, seen_marker)), outcome) in
                 indices.into_iter().zip(remembered).zip(executed)
@@ -1530,6 +1783,7 @@ impl Rollup {
             .into_iter()
             .map(|o| o.expect("every tx has an outcome"))
             .collect();
+        self.lent.clear();
         let (lane, refused) = self.apply_lane(work);
 
         let started = Instant::now();
@@ -1740,7 +1994,7 @@ impl Rollup {
             let pre_balances = native_pre
                 .get(i)
                 .cloned()
-                .unwrap_or_else(|| balances(accounts, &keys));
+                .unwrap_or_else(|| self.balances(accounts, &keys));
             let mut outcome = match result {
                 Ok(ProcessedTransaction::Executed(executed)) => {
                     let details = &executed.execution_details;
@@ -1797,17 +2051,16 @@ impl Rollup {
                 }
                 // Not produced: `drop_noop_transactions` turns these into errors.
                 Ok(ProcessedTransaction::NoOp(no_op)) => rejected(
-                    accounts,
+                    self.balances(accounts, &keys),
                     signature,
-                    &keys,
                     no_op.validation_error.clone().into(),
                 ),
-                Err(e) => rejected(accounts, signature, &keys, e.into()),
+                Err(e) => rejected(self.balances(accounts, &keys), signature, e.into()),
             };
             outcome.post_balances = native_post
                 .get(i)
                 .cloned()
-                .unwrap_or_else(|| balances(accounts, &keys));
+                .unwrap_or_else(|| self.balances(accounts, &keys));
             outcomes.push(outcome);
         }
 
@@ -1849,21 +2102,9 @@ impl Rollup {
     }
 }
 
-fn balances(accounts: &impl AccountStore, keys: &[Pubkey]) -> Vec<u64> {
-    keys.iter()
-        .map(|k| accounts.get(k).map(|a| a.lamports()).unwrap_or(0))
-        .collect()
-}
-
 /// A transaction that never reached execution: nothing changed, nothing was charged.
 /// The rollup-specific reason, if any, is its one log line.
-fn rejected(
-    accounts: &impl AccountStore,
-    signature: Signature,
-    keys: &[Pubkey],
-    rejection: Rejection,
-) -> TxOutcome {
-    let balances = balances(accounts, keys);
+fn rejected(balances: Vec<u64>, signature: Signature, rejection: Rejection) -> TxOutcome {
     TxOutcome {
         signature,
         status: Err(rejection.error),

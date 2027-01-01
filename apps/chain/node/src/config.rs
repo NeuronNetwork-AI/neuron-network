@@ -129,6 +129,14 @@ pub struct LaneConfig {
     pub outside: Option<OutsideConfig>,
     #[serde(default)]
     pub oldest: Option<Oldest>,
+    /// The models added after genesis this node runs, by address, or `["none"]` for none of them.
+    /// Unset: every one. This node
+    /// takes the answers of any other as recorded, as `trust_answers` does for all of them, and
+    /// keeps only its outline (the facts of its file and the hashes of its pieces), not its file.
+    /// A node that makes blocks never writes or reads the answers of one it doesn't run: those
+    /// go to operators' machines (`[lane.outside]`).
+    #[serde(default)]
+    pub models: Option<Vec<String>>,
 }
 
 impl Default for LaneConfig {
@@ -146,11 +154,24 @@ impl Default for LaneConfig {
             proof_slots: default_lane_proof_slots(),
             outside: None,
             oldest: None,
+            models: None,
         }
     }
 }
 
 impl LaneConfig {
+    /// The models added after genesis this node runs, parsed.
+    pub fn chosen(&self) -> Result<crate::models::Chosen> {
+        let Some(models) = &self.models else {
+            return Ok(crate::models::Chosen::All);
+        };
+        let parsed = models.iter().filter(|m| *m != "none").map(|m| {
+            m.parse()
+                .map_err(|_| anyhow::anyhow!("lane.models: {m:?} isn't a model's address"))
+        });
+        Ok(crate::models::Chosen::These(parsed.collect::<Result<_>>()?))
+    }
+
     pub fn share(&self) -> Share {
         match self.trust_answers {
             true => Share::None,

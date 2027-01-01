@@ -48,7 +48,7 @@ These keys never go on the server: the one that can upgrade the programs on Sola
    | `PORT=8080` | Where the site looks for the server, on Railway's private network. `TERMINAL_FEED` on the `site` service names another address |
    | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` | A stop needs up to 25 seconds to save the chain. If it is cut short, the next start has up to 1,000 blocks to run again |
 
-3. Give it 2 GB of memory for the story alone, which needs about 1.5 GB. Give it more with the lane or another model. The lane holds the story's model twice, and every model added to it stays in memory too: reading Qwen3-4B took up to about 4 GB on a laptop.
+3. Give it 2 GB of memory for the story alone, which needs about 1.5 GB. Give it more with the lane or another model. The lane holds the story's model twice. A model added later takes memory only while this node runs it: reading Qwen3-4B took up to about 4 GB on a laptop. `LANE_MODELS` lists the added models this node runs, by address with commas between them, or `none`. Unset, it runs every one. Any other model is left to operators' machines, so the server needs neither its memory nor its file, only its outline (32 bytes for each 10 MiB). The story's model always runs here.
 4. [Deploy](#deploy).
 
 The image keeps the story and the chain on the volume (`TERMINAL_STATE`, `TERMINAL_WORK`). Anything kept elsewhere is gone at the next deploy.
