@@ -18,3 +18,5 @@ in API GET /feed/models added the required property `models/items/chat` to the r
 in API GET /feed/operators/list added the required property `list/items/linked` to the response with the `200` status
 in API GET /feed/operators/list added the required property `writers/anyOf[subschema #1]/items/models` to the response with the `200` status
 in API POST /feed/operators/mine added the new `checking the chain` enum value to the `machines/items/status` response property for the response status `200`
+in API POST /sync/upload/{model} added the new `file` enum value to the `error` response property for the response status `400`
+in API POST /sync/upload/{model} added the new `taken` enum value to the `error` response property for the response status `409`

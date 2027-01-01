@@ -84,7 +84,7 @@ test("a kept chain is started with its snapshots, its checkpoints to Solana and 
   const [operator, inviter] = ["7fZRpXZvfPGBLoQnAKuMjsrWRY2qVRKk71QkeC4XJ4ot", "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"];
   const run = recording(t, dir, {
     args: ["--keep-chain", "--lane"],
-    settings: { SNAPSHOT_EVERY_SLOTS: "50", SETTLEMENT_RPC_URL: "http://solana.test/?api-key=private", SETTLEMENT_CHAIN_ID: "9", SETTLEMENT_SEQUENCER_KEY: " [1,2] ", LANE_GPU: "1", LANE_FROM_SLOT: "11", LANE_AUTHORITY: inviter, LANE_MAX_POSITIONS: "2048", LANE_OPERATORS: operator, LANE_INVITE_KEY: inviter, LANE_WRITE_HERE: "0" },
+    settings: { SNAPSHOT_EVERY_SLOTS: "50", SETTLEMENT_RPC_URL: "http://solana.test/?api-key=private", SETTLEMENT_CHAIN_ID: "9", SETTLEMENT_SEQUENCER_KEY: " [1,2] ", LANE_GPU: "1", LANE_FROM_SLOT: "11", LANE_AUTHORITY: inviter, LANE_MAX_POSITIONS: "2048", LANE_OPERATORS: operator, LANE_INVITE_KEY: inviter, LANE_WRITE_HERE: "0", LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "5000000" },
   });
   assert.equal(await run.exited, 0, run.said());
 
@@ -94,7 +94,7 @@ test("a kept chain is started with its snapshots, its checkpoints to Solana and 
   assert.deepEqual(options["settlement"], { solana_rpc_url: "${SETTLEMENT_RPC_URL}", chain_id: 9, sequencer_keypair: path.join(dir, "neuron-sequencer.json"), every_blocks: 150 });
   assert.equal(options["sequencerKey"], "[1,2]");
   assert.equal(fs.statSync(path.join(dir, "neuron-sequencer.json")).mode & 0o777, 0o600);
-  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, oldest: null, models: null, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, site: null, keepPayer: true } });
+  assert.deepEqual(options["lane"], { gpu: true, authority: inviter, from: 11, maxPositions: 2048, oldest: null, models: null, biggerModels: { from: 5000000 }, operators: { keys: [operator], writeHere: false, inviteKey: inviter, gateKey: null, site: null, keepPayer: true } });
   assert.doesNotMatch(run.said(), /private/);
 });
 

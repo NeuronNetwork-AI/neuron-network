@@ -463,7 +463,7 @@ impl Upcoming {
                     info!("the announcement of model {key} was taken back");
                 }
                 // What was sent of its file has no more use (it goes by another name when whole).
-                let _ = std::fs::remove_file(crate::upload::partial(&self.data_dir, &key));
+                crate::upload::forget(&self.data_dir, &key);
                 matches!(e.status, Status::Held)
             }),
         }

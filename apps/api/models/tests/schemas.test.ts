@@ -80,9 +80,21 @@ test("the node's refusal of a piece in the wrong place says where the next one g
   assert.equal(PieceAnswers[409].parse({ error: "at", message: "The next piece goes at 7, not 0.", have: 7 }).have, 7);
 });
 
-test("a piece is written down as bytes, with where it goes and what signs it", async () => {
+test("every refusal the node gives a piece is one the answers name", () => {
+  const source = fs.readFileSync(NODE_SOURCE, "utf8");
+  const refusals = [...source.matchAll(/refuse\(\s*StatusCode::(\w+),\s*"(\w+)"/g)].map(([, status = "", error = ""]) => [status, error]);
+  const codes: Record<string, keyof typeof PieceAnswers> = { BAD_REQUEST: 400, FORBIDDEN: 403, NOT_FOUND: 404, REQUEST_TIMEOUT: 408, CONFLICT: 409, PAYLOAD_TOO_LARGE: 413, SERVICE_UNAVAILABLE: 503, INSUFFICIENT_STORAGE: 507 };
+
+  assert.ok(refusals.length >= 10, `${refusals.length}`);
+  for (const [status = "", error] of refusals) {
+    const answer = PieceAnswers[codes[status] ?? 500];
+    assert.ok(answer.safeParse({ error, message: "m" }).success, `${status} ${error}`);
+  }
+});
+
+test("a piece is written down as bytes, with where it goes and what signs it or who sends it", async () => {
   const document = (await documentOf([modelsRoutes({ allowed: () => true, nodeUrl: () => "", lane: true, list: null })])) as { paths: Record<string, { post?: { requestBody: { content: object }; parameters: { name: string }[] } }> };
   const { post } = document.paths["/sync/upload/{model}"] ?? {};
   assert.deepEqual(Object.keys(post?.requestBody.content ?? {}), ["application/octet-stream"]);
-  assert.deepEqual(post?.parameters.map(({ name }) => name).sort(), ["at", "model", "x-neuron-sha256", "x-neuron-signature"]);
+  assert.deepEqual(post?.parameters.map(({ name }) => name).sort(), ["at", "model", "x-neuron-sender", "x-neuron-sha256", "x-neuron-signature"]);
 });

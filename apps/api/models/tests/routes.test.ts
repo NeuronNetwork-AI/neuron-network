@@ -148,6 +148,16 @@ test("a piece goes to the node with its place, its length and its signature, and
   assert.deepEqual(Object.keys(headers).sort(), ["connection", "content-length", "host", "x-neuron-sha256", "x-neuron-signature"]);
 });
 
+test("a piece sent without the key goes to the node with its sender's name", async (t) => {
+  const { call, asked } = await served(t);
+  await call("POST", `${UPLOAD}?at=0`, { body: "abc", headers: { "content-length": 3, "x-neuron-sha256": "hash", "x-neuron-sender": "a-sender-of-32-letters-or-more-000", "x-real-ip": "10.0.0.1" } });
+  const [passedOn] = asked;
+  assert.ok(passedOn);
+  const { headers } = passedOn;
+  assert.equal(headers["x-neuron-sender"], "a-sender-of-32-letters-or-more-000");
+  assert.deepEqual(Object.keys(headers).sort(), ["connection", "content-length", "host", "x-neuron-sender", "x-neuron-sha256"]);
+});
+
 const PLACES = [["0", "0"], ["007", "007"], ["999999999999999", "999999999999999"], ["%37", "7"], ["1&at=2", "1"]] as const;
 for (const [asked, passed] of PLACES) {
   test(`a piece for ?at=${asked} goes to ${passed}`, async (t) => {

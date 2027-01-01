@@ -1,0 +1,40 @@
+[
+  {
+    "id": "smollm2",
+    "model": "smollm2-360m-instruct",
+    "name": "SmolLM2 360M",
+    "line": "360 million parameters, so it answers quickly."
+  },
+  {
+    "id": "qwen3-4b",
+    "model": "qwen3-4b-instruct-2507",
+    "name": "Qwen3 4B",
+    "line": "4 billion parameters.",
+    "address": "E9T9gvDvWRymqB4uXVNVDW1sbqqL5KGesfA6UXLNEkHy",
+    "holders": true
+  },
+  {
+    "id": "qwen3-8b",
+    "model": "qwen3-8b",
+    "name": "Qwen3 8B",
+    "line": "8 billion parameters.",
+    "address": "EcDjBcLHfDrpoLksrCw9WVkiRVjPRJ6yDKaaKtU8PqT2",
+    "holders": true
+  },
+  {
+    "id": "qwen3-14b",
+    "model": "qwen3-8b",
+    "name": "Qwen3 14B",
+    "line": "14 billion parameters.",
+    "address": "EUB7XHskXkZn6oVUdiiCnrBvAUep23W9XXS2r2skpE9g",
+    "holders": true
+  },
+  {
+    "id": "qwen3-32b",
+    "model": "qwen3-8b",
+    "name": "Qwen3 32B",
+    "line": "32 billion parameters.",
+    "address": "7YBPadNqq2zqEmiHJmyNt8fkxhskJ6hWpqGzkfZg2KyC",
+    "holders": true
+  }
+]

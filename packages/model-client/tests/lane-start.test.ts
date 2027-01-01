@@ -30,11 +30,18 @@ test("a kept chain takes the lane on from the slot asked for, and from its next 
   assert.deepStrictEqual(laneUpgrade({ from: 5000000 }), { model_lane: true, model_lane_from: 5000000 });
 });
 
+test("bigger models are asked for with the lane, from the slot given or from the next block", () => {
+  assert.deepStrictEqual(laneUpgrade({ biggerModels: null }), { model_lane: true });
+  assert.deepStrictEqual(laneUpgrade({ biggerModels: { from: null } }), { model_lane: true, bigger_models: true });
+  assert.deepStrictEqual(laneUpgrade({ from: 7, biggerModels: { from: 5000000 } }), { model_lane: true, model_lane_from: 7, bigger_models: true, bigger_models_from: 5000000 });
+});
+
 test("the config the driver writes names the slot the lane starts at, and no slot when none is asked for", async () => {
   assert.strictEqual((await configFor({ from: 5000000 })).upgrades.model_lane_from, 5000000);
   const without = (await configFor({ from: null })).upgrades;
   assert.strictEqual(without.model_lane, true);
   assert.ok(!("model_lane_from" in without));
+  assert.deepStrictEqual((await configFor({ biggerModels: { from: 5000000 } })).upgrades, { model_lane: true, bigger_models: true, bigger_models_from: 5000000 });
 });
 
 test("the story's key is kept on the node's own cards when asked, and nothing is kept otherwise", async () => {

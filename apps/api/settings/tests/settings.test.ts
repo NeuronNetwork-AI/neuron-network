@@ -111,16 +111,22 @@ test("checkpoints to Solana take the sequencer's key from a file or as it is, an
 });
 
 test("the lane is given its rules and the machines that may write on it", () => {
-  const plain = { gpu: false, authority: null, from: null, maxPositions: null, oldest: null, models: null, outside: null };
+  const plain = { gpu: false, authority: null, from: null, maxPositions: null, oldest: null, models: null, biggerModels: null, outside: null };
   const outside = { keys: [OPERATOR], inviteKey: INVITER, writeHere: false, gateKey: GATE_ADDRESS, site: "https://neuronnetwork.dev" };
 
   assert.deepEqual(read({ MODEL_LANE: "1" }).chain.lane, plain);
   assert.deepEqual(
-    read({ MODEL_LANE: "1", LANE_GPU: "1", LANE_AUTHORITY: INVITER, LANE_FROM_SLOT: "11", LANE_MAX_POSITIONS: "2048", LANE_OLDEST_VERSION: "0.2.0 from 2027-01-15", LANE_MODELS: ` ${OPERATOR},${INVITER} `, LANE_OPERATORS: `${OPERATOR}, ${OPERATOR}`, LANE_INVITE_KEY: INVITER, LANE_WRITE_HERE: "0", LANE_GATE_KEY: GATE_KEY }).chain.lane,
-    { gpu: true, authority: INVITER, from: 11, maxPositions: 2048, oldest: "0.2.0 from 2027-01-15", models: [OPERATOR, INVITER], outside },
+    read({ MODEL_LANE: "1", LANE_GPU: "1", LANE_AUTHORITY: INVITER, LANE_FROM_SLOT: "11", LANE_MAX_POSITIONS: "2048", LANE_OLDEST_VERSION: "0.2.0 from 2027-01-15", LANE_MODELS: ` ${OPERATOR},${INVITER} `, LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "5000000", LANE_OPERATORS: `${OPERATOR}, ${OPERATOR}`, LANE_INVITE_KEY: INVITER, LANE_WRITE_HERE: "0", LANE_GATE_KEY: GATE_KEY }).chain.lane,
+    { gpu: true, authority: INVITER, from: 11, maxPositions: 2048, oldest: "0.2.0 from 2027-01-15", models: [OPERATOR, INVITER], biggerModels: { from: 5000000 }, outside },
   );
   assert.deepEqual(read({ MODEL_LANE: "1", LANE_MODELS: "none" }).chain.lane?.models, []);
   assert.deepEqual(read({ MODEL_LANE: "1", LANE_INVITE_KEY: INVITER }).chain.lane?.outside, { keys: [], inviteKey: INVITER, writeHere: true, gateKey: null, site: null });
+});
+
+test("bigger models start with the next block unless a block is given, and only when asked for", () => {
+  const bigger = (env: Record<string, string>) => read({ MODEL_LANE: "1", ...env }).chain.lane?.biggerModels;
+
+  assert.deepEqual([bigger({ LANE_BIGGER_MODELS: "1" }), bigger({ LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "42" }), bigger({ LANE_BIGGER_MODELS: "0" }), bigger({})], [{ from: null }, { from: 42 }, null, null]);
 });
 
 test("the gate's word to the node goes out every 30 seconds unless told, and under the gate key", () => {
@@ -163,7 +169,7 @@ test("pages of other sites that may call are listed with commas, and the site's 
 });
 
 test("an empty variable is one that isn't set", () => {
-  const names = ["NEURON_MODEL", "PORT", "FEED_HOST", "TURN_PAUSE_MS", "SEASON_TURNS", "FEED_ORIGINS", "TERMINAL_STATE", "TERMINAL_ASKS", "TERMINAL_WORK", "TERMINAL_OPERATORS_MAX_MB", "TERMINAL_OPERATORS_ODD_AFTER", "SETTLEMENT_RPC_URL", "LANE_OPERATORS", "LANE_INVITE_KEY", "LANE_FROM_SLOT", "LANE_MAX_POSITIONS", "LANE_OLDEST_VERSION", "LANE_MODELS", "LANE_GATE_SECONDS", "LANE_GATE_KEY", "HOLDERS_PRICE_URL", "SITE_URL", "NEURON_FONTS"];
+  const names = ["NEURON_MODEL", "PORT", "FEED_HOST", "TURN_PAUSE_MS", "SEASON_TURNS", "FEED_ORIGINS", "TERMINAL_STATE", "TERMINAL_ASKS", "TERMINAL_WORK", "TERMINAL_OPERATORS_MAX_MB", "TERMINAL_OPERATORS_ODD_AFTER", "SETTLEMENT_RPC_URL", "LANE_OPERATORS", "LANE_INVITE_KEY", "LANE_FROM_SLOT", "LANE_MAX_POSITIONS", "LANE_OLDEST_VERSION", "LANE_MODELS", "LANE_BIGGER_MODELS", "LANE_BIGGER_MODELS_FROM", "LANE_GATE_SECONDS", "LANE_GATE_KEY", "HOLDERS_PRICE_URL", "SITE_URL", "NEURON_FONTS"];
   const { story, gate, ...empty } = read(Object.fromEntries(names.map((name) => [name, ""])));
   const { story: { seed: _seed, ...told }, gate: usual, ...plain } = read();
 
@@ -181,6 +187,7 @@ const TAKEN = [
   ["a port isn't looked at while recording", { PORT: "none" }, ["--record", "a.json"], (s: ReturnType<typeof read>) => s.story.record, "a.json"],
   ["numbers for a kept chain aren't looked at without one", { SNAPSHOT_EVERY_SLOTS: "often", SETTLEMENT_CHAIN_ID: "one" }, [], (s: ReturnType<typeof read>) => s.chain.storage, null],
   ["a key that adds models isn't looked at without the lane", { LANE_AUTHORITY: "someone" }, [], (s: ReturnType<typeof read>) => s.chain.lane, null],
+  ["bigger models aren't asked for without the lane", { LANE_BIGGER_MODELS: "1" }, [], (s: ReturnType<typeof read>) => s.chain.lane, null],
 ] as const;
 for (const [what, env, argv, told, value] of TAKEN) {
   test(`${what}, as it was`, () => {
@@ -216,6 +223,9 @@ const REFUSED = [
   [{ LANE_OLDEST_VERSION: "0.2.0 from 2027-13-01" }, [], /LANE_OLDEST_VERSION is the oldest neuron-node .*not 0\.2\.0 from 2027-13-01/],
   [{ LANE_WRITE_HERE: "0" }, [], /LANE_WRITE_HERE=0 leaves every answer to operators' machines/],
   [{ LANE_MODELS: "nine,ten" }, [], /LANE_MODELS is the addresses of the models .*nine isn't one/],
+  [{ LANE_BIGGER_MODELS_FROM: "5000000" }, [], /LANE_BIGGER_MODELS_FROM says when bigger models start: set LANE_BIGGER_MODELS=1 as well/],
+  [{ LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "0" }, [], /LANE_BIGGER_MODELS_FROM is the block bigger models start at, .*not 0/],
+  [{ LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "soon" }, [], /LANE_BIGGER_MODELS_FROM is the block bigger models start at, .*not soon/],
 ] as const;
 for (const [env, argv, message] of REFUSED) {
   test(`${JSON.stringify({ ...env, argv }).slice(0, 90)} is refused by name`, () => {

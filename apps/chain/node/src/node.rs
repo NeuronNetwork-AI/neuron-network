@@ -272,8 +272,8 @@ pub struct Node {
     runner: Option<Arc<Runner>>,
     /// The models announced on the chain and not live yet, on a chain with the lane.
     upcoming: Option<Arc<Upcoming>>,
-    /// Held while a piece of a model's file that was sent here is written (`crate::upload`).
-    pub(crate) uploads: tokio::sync::Mutex<()>,
+    /// The files of models being sent here (`crate::upload`).
+    pub(crate) uploads: crate::upload::Uploads,
     pub options: NodeOptions,
 }
 
@@ -624,7 +624,7 @@ impl Node {
             outside,
             runner,
             upcoming,
-            uploads: tokio::sync::Mutex::new(()),
+            uploads: crate::upload::Uploads::default(),
             options,
         })
         .inspect(|node| node.spawn_maintenance())

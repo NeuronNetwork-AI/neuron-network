@@ -55,10 +55,10 @@ export const UploadAnswers = {
 
 export const PieceAnswers = {
   ...UploadAnswers,
-  400: refusal(["query", "piece"]),
+  400: refusal(["query", "piece", "file"]),
   403: refusal(["follows", "signature"]),
   408: refusal(["slow"]),
-  409: refusal(["refused", "at"]).extend({ have: z.number().optional().meta({ description: "With 'at': where the next piece goes" }) }),
+  409: refusal(["refused", "at", "taken"]).extend({ have: z.number().optional().meta({ description: "With 'at': where the next piece goes" }) }),
   413: refusal(["size"]),
   507: refusal(["disk"]),
 };
@@ -68,5 +68,6 @@ export const PiecePlace = z.object({ at: z.unknown().optional().meta({ type: "st
 export const PieceHeaders = z.object({
   "x-neuron-sha256": z.string().optional().meta({ description: "The SHA-256 of the piece, in hex" }),
   "x-neuron-signature": z.string().optional().meta({ description: "The signature of the key that adds models, in base64" }),
+  "x-neuron-sender": z.string().optional().meta({ description: "Without a signature: the sender's own name, 32 to 128 letters, digits, - or _. The file is that sender's until 10 minutes after its last piece" }),
 });
 export const PieceBytes = z.unknown().meta({ type: "string", format: "binary", description: "The next 1 to 8,388,608 bytes of the file, with a Content-Length" });

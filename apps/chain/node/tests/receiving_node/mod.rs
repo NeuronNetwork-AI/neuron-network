@@ -19,6 +19,9 @@ pub struct Call {
     pub method: String,
     pub address: String,
     pub token: Option<String>,
+    /// The sender's name, for a piece sent without the key.
+    pub sender: Option<String>,
+    pub signed: bool,
     pub body: Vec<u8>,
 }
 
@@ -68,12 +71,17 @@ async fn answer(
     body: Bytes,
 ) -> (StatusCode, Json<Value>) {
     let mut script = script.lock().unwrap();
+    let text = |name: &str| {
+        headers
+            .get(name)
+            .map(|value| value.to_str().unwrap().to_string())
+    };
     script.calls.push(Call {
         method: method.to_string(),
         address: uri.to_string(),
-        token: headers
-            .get("authorization")
-            .map(|token| token.to_str().unwrap().to_string()),
+        token: text("authorization"),
+        sender: text("x-neuron-sender"),
+        signed: headers.contains_key("x-neuron-signature"),
         body: body.to_vec(),
     });
     let unscripted = (404, json!({"message": "the stand-in has no more answers"}));

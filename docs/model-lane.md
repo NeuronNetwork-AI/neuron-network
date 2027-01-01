@@ -136,7 +136,7 @@ The weights of a model are gigabytes, so they can't go through transactions (64 
 - **The block loop never waits.** A node prepares the file (checks it, cuts it into 10 MiB accounts and hashes each one) beside the block loop. The model goes live in the first block at or after its slot whose maker has it ready.
 - **The address comes from the hash,** and so do the addresses of the weights' accounts. The accounts belong to the model's own address, which no program or key can sign for, and a transaction that names one as writable is refused. So a live model can't be changed by anyone, the authority included.
 - **The block says so.** A block record gets a third list, `added`, applied before the expiries and answers. It is part of `laneRoot`.
-- **The key stays home.** Whoever holds the authority's key announces the model and sends its file over the chain's public address, from any computer. Each piece is signed by that key. The node that makes the blocks never holds it.
+- **The key stays home.** Whoever holds the authority's key announces the model, from any computer. The file goes over the chain's public address, with each piece signed by that key, or [without the key](#sending-a-file-without-the-key) from any machine that has the file. The node that makes the blocks never holds the key.
 - **Snapshots and followers.** A snapshot names the added models and leaves out their weights, which are in the files. A following node gets the files from the node it follows and checks them against the hashes in its own state.
 - **A node keeps only the models it runs.** The weights' accounts never change, so a node keeps the hash of each one (32 bytes for 10 MiB), not its bytes, and reads the bytes from the file when a transaction reads one. The state root is the one it always was, so every block made before this change replays to the same hashes, with no upgrade slot. A node runs every added model unless it is given a list (`--models`, or `models` under `[lane]`). It keeps the file of each model on the list and runs its answers again. For any other it keeps only the model's outline, `models/<address>.leaves`: the file's length, hash and shape, and the hash of each 10 MiB piece. A follower gets the outline from the node it follows, and the state root of the block that adds the model, or of the snapshot it starts from, shows whether it is right. It takes that model's answers as recorded, as `--trust-answers` does for all of them, and its report names the model under `answers.recorded`. If a transaction reads a piece of the weights, the follower gets that piece from the node it follows, checks it against its hash and keeps it, so a replay needs nobody. The node that makes the blocks can run without a big model too: its own cards never write or read that model's answers, and operators' machines do. A level 1 answer goes to another owner's machine and waits for one, however long. One a machine doubts is written again by another machine, and neither machine is counted wrong, since no card of this node can settle it.
 - **Who may do it.** One key to start with. It can be handed to a shared key or to a program later, or given up.
@@ -162,6 +162,25 @@ How a node handles a file, in the code ([`added.rs`](../apps/chain/sequencer/src
 - `neuron-node model show`, `place`, `announce` and `upload` map the file instead of reading it into memory, so the machine that sends a 33 GB file doesn't need 33 GB of memory for it. The file is only read. If it changes while it is sent, it has another hash, and the node that gets it refuses it.
 - `needs_bigger_models` says whether a file needs the rules for bigger models, from its header alone. [`announce.rs`](../apps/chain/node/src/announce.rs) picks the slot and words the warning for a file the chain's rules refuse there.
 - `Upcoming::due` gives the models the next block can add: the rollup holds their file, their slot has come, and the chain's rules at that slot take the file. It logs once when a model's slot has come without its file, and once when the file is ready but needs the rules for bigger models before they start.
+
+### Sending a file without the key
+
+Built on 2027-01-01. Once the authority has announced a model, its file can be sent from any machine that has it, with no key: `neuron-node model upload model.nllm --to URL` without `--authority`. A 33 GB file then goes from the machine where it was made, and the computer with the key only announces it.
+
+What the node that makes the blocks takes without the key:
+
+- **Only the file of a model announced and not live yet,** and never more bytes than the announced length. A piece that would go past it is refused.
+- **One sender at a time.** Each piece carries a name the sender gives itself (`X-Neuron-Sender`). `neuron-node` makes it from the chain, the model and the first 64 MiB of the file, so a run that was cut off carries on where it stopped, from the same machine or another with the same file. The node keeps the SHA-256 of that name beside what has arrived, as `models/<address>.nllm.sender`. A piece under another name is refused before any of it is read. Once nothing has arrived for 10 minutes, the next sender starts the file again from the beginning.
+- **Only the announced file.** The node hashes the file as it arrives. If the last piece would make a file whose SHA-256 isn't the announced one, the node throws away everything that arrived, and nothing takes the model's place.
+- **The key comes first.** A piece signed by the authority takes over a file sent without it, which starts again from the beginning. Pieces without the key are then refused until the key's file is whole.
+- **Limits.** One piece without the key is read at a time, and 8 MiB at most. It is taken only while the disk has room for the rest of every announced file and 2 GiB more for the chain's blocks, so what strangers send never takes more than the announced files' lengths. The site's server counts each piece as 5 of the sender's calls, as it does a signed one. A signed file keeps the limits it had.
+
+What a stranger can still do:
+
+- **Hold an upload up.** Whoever sends first after the announcement has the file for as long as a piece arrives at least every 10 minutes, and a piece may be a single byte. Meanwhile nobody else can send it without the key. The authority can always take it over with a signed upload.
+- **Make the node write and hash up to the announced length, again and again.** A wrong file is thrown away at its end, and the same stranger can start again. Each try costs them as much sending as it costs the node writing.
+- **Spoil an upload by someone with the same file.** The sender's name comes from the start of the file, so anyone with the same file, such as a public model converted the same way, can work the name out, send a wrong piece under it, and the file is then thrown away at its end.
+- **Nothing a stranger sends goes live.** A file that isn't the announced one never takes the model's place, so the chain and its models are as safe as with the key.
 
 ## Bigger models
 
@@ -192,7 +211,7 @@ What limits a big model, worked out for Qwen3-32B at about 33 GB:
 | The longest file that can be announced: 64 GiB (`MAX_MODEL_LEN`) | fits |
 | The accounts its weights take, 10 MiB each | about 3,150 |
 | Its outline, and what every node keeps of it: 32 bytes an account | about 100 KB |
-| Pieces `neuron-node model upload` sends: at most 8 MiB each, each one signed | about 3,930 |
+| Pieces `neuron-node model upload` sends: at most 8 MiB each, each one signed or under the sender's name | about 3,930 |
 | Room on the node that gets the file: the file and 2 GiB more | about 35 GB |
 | Transactions: the weights never go through one, only the 64-byte announcement | fits |
 | What a node that follows the chain downloads: `--max-download-mb`, 8,192 by default | too little: start it with more, put the file in its data dir, or leave the model out with `--models` |

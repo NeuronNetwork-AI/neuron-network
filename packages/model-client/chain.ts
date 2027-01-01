@@ -48,7 +48,7 @@ export type LlmModel = Partial<Pick<ConvertedModel, "parts" | "sha256" | "finger
 export type NodeStorage = { snapshot_every_slots: number; snapshots_keep: number; archive_max_bytes: number };
 export type NodeSettlement = { solana_rpc_url: string; chain_id: number; sequencer_keypair: string; every_blocks: number };
 export type NodeOperators = { keys: string[]; writeHere?: boolean; inviteKey?: string | null; gateKey?: string | null; site?: string | null; keepPayer?: boolean };
-export type NodeLane = { gpu?: boolean; authority?: string | null; from?: number | null; maxPositions?: number | null; oldest?: string | null; models?: string[] | null; operators?: NodeOperators | null };
+export type NodeLane = { gpu?: boolean; authority?: string | null; from?: number | null; maxPositions?: number | null; oldest?: string | null; models?: string[] | null; biggerModels?: { from: number | null } | null; operators?: NodeOperators | null };
 export type NodeOptions = {
   work: string;
   programSo: string;
@@ -255,7 +255,9 @@ async function chainMismatch(work: string, programSo: string, models: { path: st
  * `{ authority }` (an address) names the key that may add models to the running chain and
  * `{ maxPositions }` how many words (read plus written) one block's answers may hold, which no
  * model's context can be longer than (the node's default: 4,096). Both are read once, when the
- * lane starts. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
+ * lane starts. `{ biggerModels: { from } }` has the chain take the files of bigger models
+ * (`[upgrades] bigger_models`): a new chain from genesis, a kept one from the slot `from` (its
+ * next block when null), which is then part of it for good. `{ operators: { keys, writeHere, inviteKey } }` has the node give requests to the machines
  * that hold those keys (addresses; `[lane.outside]`), `inviteKey` names the key that
  * changes that list on the running node (`neuron-node invite`), and with `writeHere: false`
  * write none itself; it is read at each start. With `keepPayer: true` the payer's own
@@ -411,8 +413,12 @@ export function laneSlot(raw: string | null | undefined): number | null {
   return slot;
 }
 
-export function laneUpgrade(lane: NodeLane | null): { model_lane?: true; model_lane_from?: number } {
-  return lane ? { model_lane: true, ...(lane.from != null ? { model_lane_from: lane.from } : {}) } : {};
+type LaneUpgrade = { model_lane?: true; model_lane_from?: number; bigger_models?: true; bigger_models_from?: number };
+
+export function laneUpgrade(lane: NodeLane | null): LaneUpgrade {
+  if (!lane) return {};
+  const bigger = lane.biggerModels;
+  return { model_lane: true, ...(lane.from != null ? { model_lane_from: lane.from } : {}), ...(bigger ? { bigger_models: true, ...(bigger.from != null ? { bigger_models_from: bigger.from } : {}) } : {}) };
 }
 
 /** What an RPC node answered when it wouldn't take a transaction, on one line. */

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { readerModels } from "../model-list.ts";
 
 const SMALL = { id: "small", model: "smol", name: "Small", line: "Quick." };
@@ -45,4 +46,12 @@ test("an address that can't be one is refused at the start, before it could hide
 test("whether a model is gated is never guessed from a word", (t) => {
   assert.throws(() => listed(t, [{ ...SMALL, holders: "yes" }]), /"holders" is true or false \(small\)/);
   assert.equal(listed(t, [{ ...SMALL, holders: false }])[0]?.holders, false);
+});
+
+test("the live and staging lists in the image are read as the server reads them, and staging's has live's and more", () => {
+  const read = (name: string) => readerModels({ file: fileURLToPath(new URL(`../../deploy/${name}`, import.meta.url)), model: "first", name: "First" });
+  const [live, staging] = [read("chat-models.json"), read("chat-models-staging.json")];
+
+  assert.deepEqual(staging.slice(0, live.length), live);
+  assert.deepEqual(staging.slice(live.length).map(({ id, model }) => [id, model]), [["qwen3-8b", "qwen3-8b"], ["qwen3-14b", "qwen3-8b"], ["qwen3-32b", "qwen3-8b"]]);
 });

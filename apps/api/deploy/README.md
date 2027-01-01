@@ -29,8 +29,8 @@ One container runs a Neuron Network node and `apps/api/server.ts`, which tells t
 Read this before you deploy, go back a version or change a setting.
 
 - **Another program or story model makes a new chain, and the server deletes the old one, its keys included.** That happens when the image's `neuron_llm_rollup.so` or the story's model (`NEURON_MODEL`) differs from the one the chain was made with, or when the service's start command has lost `--keep-chain`. Going back a version across such a change does the same. A chain that reports to Solana is safe from it: the server then refuses to start. It also refuses when that chain's files are missing, as on an empty volume.
-- **`MODEL_LANE=1` and `POST_QUANTUM_KEYS=1` change a kept chain for good.** Removing the setting later doesn't take them off. Never set one to try it out: [staging](../../../deploy/README.md#staging) has a chain of its own for that.
-- **After either change, an older version can't open the chain.** The way back is a backup of the volume from before it.
+- **`MODEL_LANE=1`, `POST_QUANTUM_KEYS=1` and `LANE_BIGGER_MODELS=1` change a kept chain for good.** Removing the setting later doesn't take them off. Never set one to try it out: [staging](../../../deploy/README.md#staging) has a chain of its own for that.
+- **After any of these changes, an older version can't open the chain.** The way back is a backup of the volume from before it.
 - **`LANE_AUTHORITY`, `LANE_MAX_POSITIONS` and `LANE_FROM_SLOT` are read once,** when the chain takes the lane on. Without `LANE_AUTHORITY`, no model can ever be added.
 - **`/data/chain/keys/story.pq.json` can't be replaced** on a chain with post-quantum keys. Without it the story can never write on that chain again.
 - **A character's name stays.** One that gets past the word list is in the story, on the page and on the chain for good.
@@ -191,7 +191,7 @@ Rehearse both on staging first. Deleting a file while the server runs has no eff
 **A new chain.** The old chain and its keys are gone for good, and with them the models added to it and the list of operators' machines and their links.
 
 1. [Back up the volume](#back-up). Never wipe the volume instead: that deletes its backups.
-2. Unset `LANE_FROM_SLOT`. The node refuses to make a new chain with it.
+2. Unset `LANE_FROM_SLOT` and `LANE_BIGGER_MODELS_FROM`. The node refuses to make a new chain with either.
 3. If the chain reports to Solana, unset `SETTLEMENT_RPC_URL`. The server never makes or deletes a chain while it is set.
 4. Delete `/data/chain` and `/data/terminal-state.json` as [Open the files on the volume](#open-the-files-on-the-volume) says.
 5. Once the new chain runs, [register it](#checkpoints-on-solana) under a number that nobody has registered. Set `SETTLEMENT_CHAIN_ID` to that number, change it on the Operators page too, and set `SETTLEMENT_RPC_URL` again. From then on the server refuses to replace this chain.
@@ -282,7 +282,7 @@ It is on by itself. Every line since it was switched on is in `story.jsonl`, abo
 
 `READER_TERMINAL=1`. A reader talks with a model in a conversation of their own. Every word is on the chain, as public as the story, and the page says so before the first message.
 
-`TERMINAL_CHAT_MODELS` names the file that lists the models a reader can choose. The live list is in the image, at `/app/apps/api/deploy/chat-models.json`, and is used once the setting names it. Without a file, readers get the story's model. A model is offered when it is on the list and live on the chain. The Models page lists every model live on the chain, and takes only its name and line from this file: one that isn't in it shows under a name made from its address, without a way to try it in the Terminal. To add one, see [Adding a model](#adding-a-model).
+`TERMINAL_CHAT_MODELS` names the file that lists the models a reader can choose. The live list is in the image, at `/app/apps/api/deploy/chat-models.json`, and is used once the setting names it. Staging's is beside it, `chat-models-staging.json`: the live list and Qwen3-8B, 14B and 32B, which use Qwen3-8B's tokenizer. Without a file, readers get the story's model. A model is offered when it is on the list and live on the chain. The Models page lists every model live on the chain, and takes only its name and line from this file: one that isn't in it shows under a name made from its address, without a way to try it in the Terminal. To add one, see [Adding a model](#adding-a-model).
 
 Who may use a gated model, the rule and its settings are in the next part, [Models for NEURON holders](#models-for-neuron-holders).
 
@@ -377,9 +377,20 @@ To have another chain take it on, **which can't be undone**:
 
 Railway's log then says `model lane: since block …` with the chain's rules at every start. It also says when `LANE_AUTHORITY` or `LANE_MAX_POSITIONS` does nothing, because the chain has other rules already. `LANE_GPU=1` writes the answers on a graphics card, with a node built for it.
 
+### Bigger models
+
+Qwen3-8B, 14B and 32B need the chain's [rules for bigger models](../../chain/README.md#bigger-models). `LANE_BIGGER_MODELS=1` gives the chain those rules, **for good**. It needs the lane. A new chain has them from its first block. A kept chain has them from the block `LANE_BIGGER_MODELS_FROM` names, or from its next block when that is unset. Blocks before it stay as they were, and the server runs as before until then.
+
+1. [Back up the volume](#back-up).
+2. Pick a block a day or so ahead. `getSlot` on `/rpc` gives the block now, and a day is about 216,000 blocks. A block that has passed by the time the server starts stops the server, and the log says so.
+3. Tell operators on the Operators page that they need a `neuron-node` with bigger models, started with `--accept-upgrades`, before that block. Any other stops there.
+4. Set `LANE_BIGGER_MODELS=1` and `LANE_BIGGER_MODELS_FROM` to that block, and deploy.
+
+The log says `bigger models start with the block at slot …` at that start, and at every later start when they start or that the chain has them. After that first start `LANE_BIGGER_MODELS_FROM` does nothing. `LANE_BIGGER_MODELS_FROM` without `LANE_BIGGER_MODELS=1` stops the server. A model announced for an earlier block waits for this one, and `neuron-node model announce` says so before it sends.
+
 ### Adding a model
 
-Do this from the computer that holds the key `LANE_AUTHORITY` names, with a `neuron-node` built there. **The key never goes on the service.**
+Announce the model from the computer that holds the key `LANE_AUTHORITY` names, with a `neuron-node` built there. **The key never goes on the service.** The file can then be sent from any machine that has it.
 
 1. Check that the volume has room for the file and 2 GiB more, and the service has memory for the model.
 2. Announce it, then send the file:
@@ -388,6 +399,8 @@ Do this from the computer that holds the key `LANE_AUTHORITY` names, with a `neu
    neuron-node model announce model.nllm --authority key.json --rpc https://neuronnetwork.dev/rpc
    neuron-node model upload model.nllm --authority key.json --to https://neuronnetwork.dev
    ```
+
+   Without `--authority`, the upload runs from any machine with the file, once the model is announced: a 33 GB file needn't be downloaded to the computer with the key. The node takes one such sender at a time, and throws the file away unless the whole of it is the announced one ([what a stranger can still do](../../../docs/model-lane.md#sending-a-file-without-the-key)).
 
    The announce command picks the slot the model goes live from, far enough ahead for operators to download it: twice the time the file takes at 10 MB/s, and at least an hour. It prints the slot and about when that is in UTC before it sends anything. It also says so first if the chain's rules at that slot refuse the file, as they do a file that needs [bigger models](../../chain/README.md#bigger-models) before the chain takes them on. `--from-slot S` sets the slot by hand instead, and is needed when the chain's pace can't be read.
 

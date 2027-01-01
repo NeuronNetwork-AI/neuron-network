@@ -3,7 +3,7 @@ import type { IncomingMessage, OutgoingHttpHeaders } from "node:http";
 const UPLOAD = /^\/sync\/upload\/[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const PLACE = /^\d{1,15}$/;
 const PIECE_MAX_BYTES = 8 * 1024 * 1024;
-const SIGNED_HEADERS = ["x-neuron-sha256", "x-neuron-signature"];
+const PIECE_HEADERS = ["x-neuron-sha256", "x-neuron-signature", "x-neuron-sender"];
 
 const REFUSALS = {
   query: { status: 400, error: "query", message: "Say where the piece goes: ?at=<offset>." },
@@ -22,6 +22,6 @@ export function askedOfNode({ method = "", url = "", headers }: IncomingMessage)
   const bytes = Number(headers["content-length"] ?? NaN);
   if (!PLACE.test(place)) return { refused: REFUSALS.query };
   if (!(bytes >= 1 && bytes <= PIECE_MAX_BYTES)) return { refused: REFUSALS.size };
-  const signed = SIGNED_HEADERS.flatMap((name) => (headers[name] ? [[name, headers[name]]] : []));
-  return { path: `${address}?at=${place}`, headers: { "Content-Length": bytes, ...Object.fromEntries(signed) } };
+  const sent = PIECE_HEADERS.flatMap((name) => (headers[name] ? [[name, headers[name]]] : []));
+  return { path: `${address}?at=${place}`, headers: { "Content-Length": bytes, ...Object.fromEntries(sent) } };
 }

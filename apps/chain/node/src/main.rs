@@ -157,12 +157,15 @@ enum ModelCommand {
         send: SendArgs,
     },
     /// Send an announced model's file to the node that makes the blocks, over the web: for a node on
-    /// a machine you can't put it on with `place`. Run again, it carries on where it stopped.
+    /// a machine you can't put it on with `place`. Run again, from this machine or another, it
+    /// carries on where it stopped.
     Upload {
         file: PathBuf,
-        /// The lane's authority keypair, which signs each piece. It stays on this machine.
+        /// The lane's authority keypair, which signs each piece. It stays on this machine. Without
+        /// it the file goes unsigned, which the node takes only for a model announced and not live
+        /// yet, and only if the whole file is the one announced.
         #[arg(long)]
-        authority: PathBuf,
+        authority: Option<PathBuf>,
         /// The node's RPC address, or a site that passes /sync on to it (https://neuronnetwork.dev).
         /// An RPC token goes in the environment, as NEURON_FOLLOW_TOKEN.
         #[arg(long)]
@@ -1008,7 +1011,9 @@ fn model(command: ModelCommand) -> Result<()> {
             authority,
             to,
         } => {
-            let authority = read_keypair(&authority).context("--authority")?;
+            let authority = authority
+                .map(|key| read_keypair(&key).context("--authority"))
+                .transpose()?;
             let (file, seen, blob) = models::read(&file)?;
             show(&file, &seen);
             let token = std::env::var("NEURON_FOLLOW_TOKEN")
@@ -1020,7 +1025,7 @@ fn model(command: ModelCommand) -> Result<()> {
             let there = runtime.block_on(upload::send(
                 &to,
                 token,
-                &authority,
+                authority.as_ref(),
                 &file,
                 &blob,
                 upload::MAX_PIECE,

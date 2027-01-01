@@ -31,3 +31,9 @@ test("an invite key and LANE_FROM_SLOT set together give the node both, and the 
   assert.equal(config.upgrades.model_lane_from, 5000000);
   assert.deepEqual(config.lane.outside, { keys: [], write_here: true, invite_key: inviteKey, keep_owners: [storyKey] });
 });
+
+test("LANE_BIGGER_MODELS and LANE_BIGGER_MODELS_FROM give the node bigger models from that slot", { skip: skipWithout(...needs), timeout: 40_000 }, async (t) => {
+  const { config } = await configTheDriverWrites(t, { LANE_BIGGER_MODELS: "1", LANE_BIGGER_MODELS_FROM: "5000000" });
+
+  assert.deepEqual([config.upgrades.model_lane, config.upgrades.bigger_models, config.upgrades.bigger_models_from], [true, true, 5000000]);
+});
