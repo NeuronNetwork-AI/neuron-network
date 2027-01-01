@@ -1,10 +1,11 @@
 import type { ChainModel } from "./chainModels.ts";
-import { isWorking, jobOf, keyOf, machineOf } from "./listRows.ts";
+import { isUnlinked, isWorking, jobOf, keyOf, machineOf } from "./listRows.ts";
 import type { Row } from "./listRows.ts";
 import { JOB_NAMES } from "./jobNames.ts";
 import { OlderVersion } from "./OlderVersion.tsx";
 import { ResultMark } from "./ResultMark.tsx";
 import { markOf, workOf } from "./rowCells.ts";
+import { modelsOfRow } from "./rowModels.ts";
 import { shortKey } from "./wording.ts";
 
 type OperatorRowProps = {
@@ -21,6 +22,7 @@ function toneOf(row: Row): string | undefined {
 export function OperatorRow({ row, models, onOpen }: OperatorRowProps) {
   const key = keyOf(row);
   const work = workOf(row, models);
+  const shownModels = modelsOfRow(row, models);
   return (
     <tr className={toneOf(row)} onClick={() => onOpen(row)}>
       <td data-label="Operator">
@@ -29,7 +31,11 @@ export function OperatorRow({ row, models, onOpen }: OperatorRowProps) {
         </button>
         <OlderVersion machine={machineOf(row)} />
       </td>
-      <td data-label="Job">{JOB_NAMES[jobOf(row)]}</td>
+      <td data-label="Job">
+        {JOB_NAMES[jobOf(row)]}
+        {shownModels && <span className="job__models">{shownModels}</span>}
+        {isUnlinked(row) && <span className="job__link">Not linked to a wallet</span>}
+      </td>
       <td data-label="Work" className="num">
         {work && <span className="">{work.total}</span>}
         {work?.lines.map((line) => (

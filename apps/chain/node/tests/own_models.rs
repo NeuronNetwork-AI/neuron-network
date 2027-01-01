@@ -340,6 +340,7 @@ async fn a_node_keeps_only_the_models_it_runs_and_the_same_chain() {
     assert!(late.state.from > 0);
     assert!(!models::path(&fresh, &model).exists());
     assert!(models::outline_path(&fresh, &model).exists());
+    assert_eq!(late.answers().unwrap().recorded, vec![model.to_string()]);
     follow_to(&mut late, node.chain().slot()).await;
     assert_eq!(tip_of(&late.node.chain()), tip_of(&node.chain()));
     // It can't give the bytes it doesn't have, and says so.

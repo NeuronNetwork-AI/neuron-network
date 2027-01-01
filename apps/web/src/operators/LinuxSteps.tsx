@@ -13,6 +13,8 @@ const WRITE = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/
 const FOLLOW =
   "./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain";
 
+const WRITE_KEY = "~/neuron-operator/operator-key.json";
+
 function GetTheProgram() {
   return (
     <>
@@ -37,7 +39,7 @@ export function LinuxSteps({ pick }: { readonly pick: ModelPick }) {
   return (
     <div className="os" data-os="linux">
       <GetTheProgram />
-      <RunCommands pick={pick} write={WRITE} follow={FOLLOW}>
+      <RunCommands pick={pick} write={WRITE} follow={FOLLOW} writeKey={WRITE_KEY}>
         <p>
           It prints your machine&apos;s address on its first start. With Docker instead, see{" "}
           <a href={OPERATOR_PACKAGE}>the operator package</a>.

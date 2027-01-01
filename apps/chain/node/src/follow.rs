@@ -1316,6 +1316,7 @@ impl Follower {
         if let Some(slot) = given.filter(|&slot| node.chain().slot() < slot) {
             bail!("the snapshot at slot {slot} from the followed node didn't restore: its accounts don't hash to its state root");
         }
+        node.chain().leave_out_unrun();
         // Whether the answers are run again can change from one start to the next: what this
         // data dir can say of them is kept with it.
         let expects = node.chain().expects_lane();

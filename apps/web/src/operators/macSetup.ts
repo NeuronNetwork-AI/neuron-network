@@ -8,6 +8,7 @@ export const MAC: ComputerSetup = {
   unpack: "`tar -xzf <the archive>`",
   program: "./neuron-node",
   writeDir: "~/neuron-operator",
+  writeKey: "~/neuron-operator/operator-key.json",
   checkDir: "~/neuron-chain",
   card: "an Apple chip (the download is for Apple chips only)",
   build: [

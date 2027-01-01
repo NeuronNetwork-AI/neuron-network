@@ -22,7 +22,7 @@ use {
         store, upload,
         util::{read_keypair, Redactor},
         version_news,
-        write::{list_models, NoneChosen, Pace, WriteOptions, Writer},
+        write::{list_models, Asked, Job, NoneChosen, Pace, WriteOptions, Writer},
         Node, NodeOptions,
     },
     neuron_sequencer::{
@@ -74,7 +74,7 @@ enum Command {
     /// to list this machine's key first (`[lane.outside] keys`). Needs no copy of the chain.
     Write(WriteArgs),
     #[command(
-        about = "Show the chain's models, with what each needs on this machine, and choose the ones it writes answers with"
+        about = "Test this machine: its cards, their memory, its memory and whether it is sealed, then the chain's models with what each needs here and whether it can write answers and check the chain with each; and choose the ones it writes answers with or checks"
     )]
     Models(ModelsArgs),
     /// Let operators' machines in, or take them out, on a running node, with no restart. Signed
@@ -356,9 +356,15 @@ struct ModelsArgs {
         long,
         value_delimiter = ',',
         value_name = "LIST",
-        help = "Choose these models, as addresses separated by commas, in place of the ones chosen before. The machine takes it on at its next start"
+        help = "Choose these models, as addresses separated by commas, in place of the ones chosen for writing before. The machine takes it on at its next start. A machine that only checks the chain is given its models with `follow --models`"
     )]
     choose: Option<Vec<String>>,
+    #[arg(
+        long,
+        value_parser = ["write", "check", "both"],
+        help = "Show only the models this machine can run for this job: `write` answers, `check` the chain, or `both`"
+    )]
+    job: Option<String>,
 }
 
 #[derive(Args)]
@@ -780,7 +786,9 @@ fn link(args: LinkArgs) -> Result<()> {
     let path = match (args.key, args.data_dir) {
         (Some(key), _) => key,
         (None, Some(dir)) => dir.join(neuron_node::follow::KEY_FILE),
-        (None, None) => anyhow::bail!("say which key this machine writes with: --key, or --data-dir where its operator-key.json is"),
+        (None, None) => anyhow::bail!(
+            "say which key this machine uses: --key, or --data-dir where its operator-key.json is"
+        ),
     };
     let key = read_keypair(&path)?;
     let token = std::env::var("NEURON_FOLLOW_TOKEN")
@@ -836,19 +844,29 @@ fn writer_options(node: &str, data_dir: PathBuf, cards: Option<String>) -> Write
     }
 }
 
-async fn print_models(options: &WriteOptions) -> Result<()> {
-    for listed in list_models(options).await? {
-        println!("{}", listed.lines().join("\n"));
-    }
+async fn print_models(options: &WriteOptions, asked: &Asked) -> Result<()> {
+    println!("{}", list_models(options, asked).await?.lines().join("\n"));
     Ok(())
 }
 
+fn jobs_named(job: Option<&str>) -> Vec<Job> {
+    match job {
+        Some("write") => vec![Job::Write],
+        Some("check") => vec![Job::Check],
+        Some("both") => vec![Job::Write, Job::Check],
+        _ => Vec::new(),
+    }
+}
+
 fn show_models(args: ModelsArgs) -> Result<()> {
-    let mut options = writer_options(&args.node, args.data_dir, args.cards);
-    options.models = args.choose.as_deref().map(model_addresses).transpose()?;
+    let options = writer_options(&args.node, args.data_dir, args.cards);
+    let asked = Asked {
+        jobs: jobs_named(args.job.as_deref()),
+        choose: args.choose.as_deref().map(model_addresses).transpose()?,
+    };
     let runtime = tokio::runtime::Runtime::new()?;
-    runtime.block_on(print_models(&options))?;
-    if options.models.is_some() {
+    runtime.block_on(print_models(&options, &asked))?;
+    if asked.choose.is_some() {
         println!("Kept. The machine takes it on at its next start, unless the command that starts it has --models, which replaces this choice.");
     }
     Ok(())
@@ -866,7 +884,7 @@ fn write(args: WriteArgs) -> Result<()> {
         .enable_all()
         .build()?;
     if args.list_models {
-        return runtime.block_on(print_models(&listing));
+        return runtime.block_on(print_models(&listing, &Asked::default()));
     }
     let (pace, paced) = tokio::sync::watch::channel(Pace::Write);
     // The first signal finishes what is in hand, and a second one leaves at once.
@@ -888,7 +906,7 @@ fn write(args: WriteArgs) -> Result<()> {
             _ = stopped.wait_for(|p| *p != Pace::Write) => return Ok(()),
         };
         if writer.as_ref().is_err_and(|e| e.is::<NoneChosen>()) {
-            print_models(&listing).await?;
+            print_models(&listing, &Asked::default()).await?;
         }
         writer?.run(paced).await
     });

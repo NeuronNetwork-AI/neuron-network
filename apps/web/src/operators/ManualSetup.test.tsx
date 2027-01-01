@@ -35,9 +35,12 @@ const details = () => screen.getByText("Set it up by hand").closest("details");
 test("on your own computer every command to run follows your own chain", async () => {
   await opened();
 
-  expect(commands()).toHaveLength(6);
+  expect(commands()).toHaveLength(9);
   expect(commands()).toContain(`${WRITE} --models SmallAddress,LargeAddress`);
-  expect(commands()).toContain(FOLLOW);
+  expect(commands()).toContain(`${FOLLOW} --models SmallAddress,LargeAddress`);
+  expect(commands()).toContain(
+    `${FOLLOW} --key ~/neuron-operator/operator-key.json --models SmallAddress,LargeAddress`,
+  );
   expect(commands().filter((text) => /neuronnetwork\.dev|--chain-id/.test(text))).toEqual([]);
 });
 
@@ -46,7 +49,7 @@ test("on the live site every command to run names the live site", async () => {
 
   await opened();
 
-  expect(commands()).toHaveLength(6);
+  expect(commands()).toHaveLength(9);
   expect(commands().filter((text) => !text.includes(" https://neuronnetwork.dev "))).toEqual([]);
 });
 
@@ -59,21 +62,33 @@ test("each model shows the memory it needs, and nothing when its size isn't know
   expect(model("Qwen3 4B").closest("label")?.textContent).toBe("Qwen3 4B");
 });
 
-test("unpicking a model leaves only the others in every write command", async () => {
+test("unpicking a model leaves only the others in every command that runs models", async () => {
   const reader = await opened();
 
   await reader.click(model("Qwen3 4B"));
 
   const named = commands().filter((text) => text.endsWith(" --models SmallAddress"));
-  expect(named).toHaveLength(3);
-  expect(commands()).toContain(FOLLOW);
+  expect(named).toHaveLength(9);
+  expect(commands()).toContain(`${FOLLOW} --models SmallAddress`);
 });
 
-test("with every model picked, every write command names them all", async () => {
+test("with every model picked, every command that runs models names them all", async () => {
   await opened();
 
   const all = commands().filter((text) => text.endsWith(" --models SmallAddress,LargeAddress"));
-  expect(all).toHaveLength(3);
+  expect(all).toHaveLength(9);
+});
+
+test("each computer's steps test the machine first, in the folder it writes from", async () => {
+  await opened();
+
+  const tests = [...document.querySelectorAll("code")].filter((code) =>
+    / models --for /.test(code.textContent ?? ""),
+  );
+  expect(tests).toHaveLength(3);
+  expect(tests.map((code) => code.textContent)).toContain(
+    `./neuron-node models --for ${OWN} --data-dir ~/neuron-operator`,
+  );
 });
 
 test("picking a model again puts it back in the command", async () => {

@@ -9,6 +9,7 @@ export const WINDOWS: ComputerSetup = {
   unpack: "`Expand-Archive <the zip>`",
   program: ".\\neuron-node.exe",
   writeDir: '"$HOME\\neuron-operator"',
+  writeKey: '"$HOME\\neuron-operator\\operator-key.json"',
   checkDir: '"$HOME\\neuron-chain"',
   card: "the graphics card's current driver",
   build: [

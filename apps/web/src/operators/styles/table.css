@@ -73,7 +73,9 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.older {
+.older,
+.job__models,
+.job__link {
   display: block;
   font-size: var(--text-sm);
   color: var(--color-text-faint);

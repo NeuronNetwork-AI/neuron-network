@@ -13,6 +13,8 @@ const WRITE = "./neuron-node write --for https://neuronnetwork.dev --data-dir ~/
 const FOLLOW =
   "./neuron-node follow --from https://neuronnetwork.dev --chain-id 1 --accept-upgrades --data-dir ~/neuron-chain";
 
+const WRITE_KEY = "~/neuron-operator/operator-key.json";
+
 function GetTheProgram() {
   return (
     <>
@@ -38,7 +40,7 @@ export function MacSteps({ pick }: { readonly pick: ModelPick }) {
   return (
     <div className="os" data-os="mac">
       <GetTheProgram />
-      <RunCommands pick={pick} write={WRITE} follow={FOLLOW}>
+      <RunCommands pick={pick} write={WRITE} follow={FOLLOW} writeKey={WRITE_KEY}>
         <p>Leave the window open. It prints your Mac&apos;s address on its first start.</p>
       </RunCommands>
     </div>
