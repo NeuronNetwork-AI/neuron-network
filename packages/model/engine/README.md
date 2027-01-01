@@ -46,6 +46,9 @@ Writing goes a word at a time, but a finished answer can go through the model in
 
 It runs through Metal on a Mac and Vulkan on Linux, and through CUDA on NVIDIA cards in a build with `--features cuda` ([Through CUDA](#through-cuda)). A card needs 64-bit integers in its shaders. Apple's M-series chips and NVIDIA cards under Vulkan have them, and are the cards it has run on. A conversation can be at most 2,048 positions long on a card, and a model's heads at most 128 wide.
 
+- **A model the kernels can't run is refused** when the engine is made for the card, with the reason: heads wider than 128 or not a multiple of four, a product's weights bigger than one buffer the card binds, or more workgroups than the card starts in one direction ([`src/gpu/reach.rs`](src/gpu/reach.rs)).
+- **Any number of heads.** After the q, k and v product, a row's 64 threads share its heads, query heads first: thread t takes heads t, t + 64, t + 128 and so on. Each head is rescaled to Q16, normed when the model has query and key norms, then turned by its position. Qwen3-32B has 64 query heads and 8 key heads. Up to 64 heads in all, each thread takes one head, as it always did. `tests/many_heads.rs` runs 64, 72 and 136 heads on any card and compares the bytes with the Step path's.
+
 - **Several cards** each hold a full copy, and a free one takes the next conversations. They can be of different makes.
 - **A card that fails** is left out from then on, and its conversations run again on another. If the second card's words differ from ones already sent, the run is an error, because the first card was writing wrong words.
 - **Work goes to a card in pieces of about a tenth of a second,** because Windows resets a card that is busy for more than two. `tests/short_pieces.rs` gives a card almost no time, so that every layer and every word is a piece of its own, and compares the bytes with the Step path's.
