@@ -382,12 +382,14 @@ Railway's log then says `model lane: since block …` with the chain's rules at 
 Do this from the computer that holds the key `LANE_AUTHORITY` names, with a `neuron-node` built there. **The key never goes on the service.**
 
 1. Check that the volume has room for the file and 2 GiB more, and the service has memory for the model.
-2. Announce it, then send the file. Choose a slot `S` that leaves operators time to download it:
+2. Announce it, then send the file:
 
    ```bash
-   neuron-node model announce model.nllm --from-slot S --authority key.json --rpc https://neuronnetwork.dev/rpc
+   neuron-node model announce model.nllm --authority key.json --rpc https://neuronnetwork.dev/rpc
    neuron-node model upload model.nllm --authority key.json --to https://neuronnetwork.dev
    ```
+
+   The announce command picks the slot the model goes live from, far enough ahead for operators to download it: twice the time the file takes at 10 MB/s, and at least an hour. It prints the slot and about when that is in UTC before it sends anything. It also says so first if the chain's rules at that slot refuse the file, as they do a file that needs [bigger models](../../chain/README.md#bigger-models) before the chain takes them on. `--from-slot S` sets the slot by hand instead, and is needed when the chain's pace can't be read.
 
    If the upload is cut off, run it again: it goes on from there.
 3. To offer it to readers, put its tokenizer and config in the image unless they are there already (the [Dockerfile](../../../deploy/terminal/Dockerfile) fetches Qwen3-4B's).

@@ -1839,8 +1839,6 @@ fn get_lane_hosts(node: &Node) -> RpcResult {
     }))
 }
 
-/// `getLaneModels`: the models on the lane, which a conversation can be opened with, and those
-/// announced and not live yet; with the key that may add models (null: none can be added).
 fn get_lane_models(node: &Node) -> RpcResult {
     let _permit = node
         .heavy_permit()
@@ -1850,8 +1848,6 @@ fn get_lane_models(node: &Node) -> RpcResult {
     let Some(from) = chain.genesis.upgrades.model_lane else {
         return Err(no_lane());
     };
-    // Every account of the lane's is small; a model's weights belong to the model's address. The
-    // accounts are locked while they are scanned, so nothing else of them is read until after.
     let (mut terms, mut records, mut rules) = (Vec::new(), HashMap::new(), None);
     chain.rollup.scan_accounts(|key, account| {
         if *account.owner() != lane::PROGRAM_ID {
@@ -1875,7 +1871,6 @@ fn get_lane_models(node: &Node) -> RpcResult {
             "bos": t.bos,
             "context": t.context,
             "liveSlot": added.map_or(from, |r| r.live_slot),
-            // A model placed at genesis has its file's hash in the genesis file.
             "sha256": added.map(|r| hex::encode(r.sha256)),
             "length": added.map(|r| r.length),
         })
@@ -1901,6 +1896,7 @@ fn get_lane_models(node: &Node) -> RpcResult {
             "live": live,
             "announced": announced,
             "authority": rules.and_then(|r| r.authority).map(|a| a.to_string()),
+            "biggerModelsFrom": chain.genesis.upgrades.bigger_models,
         },
     }))
 }

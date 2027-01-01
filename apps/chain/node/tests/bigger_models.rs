@@ -3,12 +3,7 @@ mod common;
 use {
     common::*,
     neuron_llm_core::{
-        host::{
-            convert::convert,
-            generate_int,
-            llama2c::{Checkpoint, Shape},
-            tokenizer::TextTokenizer,
-        },
+        host::generate_int,
         layout::{Model, Rules, Sampling as CoreSampling, OWN_CLASSIFIER},
         matmul::Reference,
     },
@@ -41,71 +36,6 @@ use {
 
 const CAPACITY: u32 = 64;
 const BIGGER_FROM: u64 = 12;
-
-struct Numbered;
-
-impl TextTokenizer for Numbered {
-    fn encode(&self, _: &str, _: bool) -> Vec<u32> {
-        unimplemented!("tokens are given as ids")
-    }
-    fn decoded_piece(&self, tok: u32) -> Vec<u8> {
-        format!("<{tok}>").into_bytes()
-    }
-}
-
-fn with_its_own_classifier() -> Vec<u8> {
-    let shape = Shape {
-        dim: 64,
-        hidden: 128,
-        n_layers: 2,
-        n_heads: 4,
-        n_kv_heads: 2,
-        vocab: 300,
-        seq_len: 64,
-        head_dim: 0,
-    };
-    let mut x = 0x0B16_6E55u64;
-    let mut rnd = |n: usize, scale: f32, base: f32| -> Vec<f32> {
-        (0..n)
-            .map(|_| {
-                x ^= x << 13;
-                x ^= x >> 7;
-                x ^= x << 17;
-                base + ((x >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * scale
-            })
-            .collect()
-    };
-    let (d, h, l, v, q, kv) = (
-        shape.dim,
-        shape.hidden,
-        shape.n_layers,
-        shape.vocab,
-        shape.q_dim(),
-        shape.n_kv_heads * shape.head_size(),
-    );
-    let ck = Checkpoint {
-        shape,
-        token_embedding: rnd(v * d, 0.4, 0.0),
-        rms_att: rnd(l * d, 0.2, 1.0),
-        wq: rnd(l * d * q, 0.4, 0.0),
-        wk: rnd(l * d * kv, 0.4, 0.0),
-        wv: rnd(l * d * kv, 0.4, 0.0),
-        wo: rnd(l * q * d, 0.4, 0.0),
-        rms_ffn: rnd(l * d, 0.2, 1.0),
-        w1: rnd(l * d * h, 0.4, 0.0),
-        w2: rnd(l * h * d, 0.4, 0.0),
-        w3: rnd(l * d * h, 0.4, 0.0),
-        rms_final: rnd(d, 0.2, 1.0),
-        wcls: rnd(v * d, 0.4, 0.0),
-        rope_theta: 10_000.0,
-        bos: 1,
-        eos: 2,
-        q_norm: vec![],
-        k_norm: vec![],
-        eps: 1e-5,
-    };
-    convert(&ck, &Numbered)
-}
 
 fn lane_without_models(dir: &PathBuf) -> GenesisConfig {
     GenesisConfig {

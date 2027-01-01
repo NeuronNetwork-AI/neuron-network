@@ -3,6 +3,7 @@
 //! bridge's deposit relayer, following another node block by block, and writing
 //! answers for another node's model lane.
 
+pub mod announce;
 pub mod bridge;
 pub mod card_reports;
 pub mod chain;

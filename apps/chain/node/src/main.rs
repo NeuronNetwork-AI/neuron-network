@@ -6,7 +6,7 @@ use {
     clap::{Args, Parser, Subcommand},
     log::{error, info},
     neuron_node::{
-        bridge,
+        announce, bridge,
         chain::ProofSnapshotOptions,
         chain::{replay_data_dir_checking, replay_data_dir_from_checking},
         check_answer::{self, CheckError, CheckOptions, Settled},
@@ -26,14 +26,13 @@ use {
         Node, NodeOptions,
     },
     neuron_sequencer::{
-        added::{Announcement, Inspected},
+        added::{needs_bigger_models, Announcement, Inspected},
         lane::{instruction, rules_address, Rules},
     },
     solana_hash::Hash,
     solana_instruction::Instruction,
     solana_pubkey::Pubkey,
     solana_rpc_client::nonblocking::rpc_client::RpcClient,
-    solana_rpc_client_api::client_error::Error as ClientError,
     solana_signer::Signer,
     solana_transaction::Transaction,
     std::{
@@ -132,19 +131,28 @@ enum ModelCommand {
         #[arg(long)]
         data_dir: PathBuf,
     },
-    /// Announce a model: from the given slot it goes live in the first block of a node that has
-    /// its file. Signed by the lane's authority key, which pays the fee.
+    #[command(
+        about = "Announce a model: from a slot far enough ahead for operators to download its file, it goes live in the first block of a node that has the file. Signed by the lane's authority key, which pays the fee"
+    )]
     Announce {
         file: PathBuf,
-        /// Lamports for each word a conversation with it reads.
-        #[arg(long, default_value_t = neuron_node::config::DEFAULT_READ_PRICE)]
+        #[arg(
+            long,
+            default_value_t = neuron_node::config::DEFAULT_READ_PRICE,
+            help = "Lamports for each word a conversation with it reads"
+        )]
         read_price: u64,
-        /// Lamports for each word it writes.
-        #[arg(long, default_value_t = neuron_node::config::DEFAULT_WRITE_PRICE)]
+        #[arg(
+            long,
+            default_value_t = neuron_node::config::DEFAULT_WRITE_PRICE,
+            help = "Lamports for each word it writes"
+        )]
         write_price: u64,
-        /// The slot it may go live from. Leave those who follow the chain time to get the file.
-        #[arg(long)]
-        from_slot: u64,
+        #[arg(
+            long,
+            help = "The slot it may go live from. Default: picked from the chain's pace, at least an hour ahead, or longer for a big file: twice the time it takes to download at 10 MB/s"
+        )]
+        from_slot: Option<u64>,
         #[command(flatten)]
         send: SendArgs,
     },
@@ -971,8 +979,19 @@ fn model(command: ModelCommand) -> Result<()> {
             from_slot,
             send,
         } => {
-            let (file, seen, _) = models::read(&file)?;
+            let (file, seen, blob) = models::read(&file)?;
             show(&file, &seen);
+            let connected = send.connect(Some(&seen))?;
+            let from_slot = match from_slot {
+                Some(given) => given,
+                None => picked_slot(&connected, file.length)?,
+            };
+            if needs_bigger_models(&blob) {
+                let bigger = connected.ask(announce::read_bigger_models(&connected.client))?;
+                if let Some(why) = announce::refused_at(bigger, from_slot) {
+                    println!("warning     {why}");
+                }
+            }
             let announcement = Announcement {
                 sha256: file.sha256,
                 length: file.length,
@@ -980,9 +999,7 @@ fn model(command: ModelCommand) -> Result<()> {
                 write_price,
                 from_slot,
             };
-            send.send(Some(&seen), |authority| {
-                instruction::announce(authority, &announcement)
-            })?;
+            connected.send(|authority| instruction::announce(authority, &announcement))?;
             println!("announced   from slot {from_slot}, at {read_price} lamports a word read and {write_price} a word written");
             Ok(())
         }
@@ -1021,45 +1038,80 @@ fn model(command: ModelCommand) -> Result<()> {
         ModelCommand::Retract { model, send } => {
             let model = Pubkey::from_str(&model)
                 .map_err(|_| anyhow::anyhow!("{model} isn't an address"))?;
-            send.send(None, |authority| instruction::retract(authority, &model))?;
+            send.connect(None)?
+                .send(|authority| instruction::retract(authority, &model))?;
             println!("taken back  {model}");
             Ok(())
         }
     }
 }
 
+fn picked_slot(connected: &Connected, length: u64) -> Result<u64> {
+    let pace = connected
+        .ask(announce::read_pace(&connected.client))
+        .map_err(|why| {
+            anyhow::anyhow!("can't tell how fast that chain makes blocks, so no slot was picked: {why:#}. Give one with --from-slot")
+        })?;
+    let picked = pace.pick(length);
+    let mut at = neuron_node::date::utc(picked.at);
+    at.truncate("YYYY-MM-DD HH:MM".len());
+    println!(
+        "goes live   from slot {}, about {at} UTC: {} from now at {:.2} slots a second",
+        picked.slot,
+        announce::lead_in_words(picked.lead),
+        pace.slots_a_second
+    );
+    Ok(picked.slot)
+}
+
+struct Connected {
+    client: RpcClient,
+    authority: solana_keypair::Keypair,
+    redactor: Redactor,
+    runtime: tokio::runtime::Runtime,
+}
+
 impl SendArgs {
-    /// Sign and send one of the authority's instructions, and wait for the block it is in. `adds`:
-    /// the model it brings, which has to fit the chain's rules.
-    fn send(&self, adds: Option<&Inspected>, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
-        let authority = read_keypair(&self.authority).context("--authority")?;
-        // The address may carry a key, as a provider's does.
-        let redactor = Redactor::new([self.rpc.as_str()], []);
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()?;
-        let signature = runtime.block_on(async {
-            let client = RpcClient::new(self.rpc.clone());
-            let rules = client
+    fn connect(&self, adds: Option<&Inspected>) -> Result<Connected> {
+        let connected = Connected {
+            authority: read_keypair(&self.authority).context("--authority")?,
+            client: RpcClient::new(self.rpc.clone()),
+            redactor: Redactor::new([self.rpc.as_str()], []),
+            runtime: tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?,
+        };
+        let rules = connected.ask(async {
+            let client = &connected.client;
+            let account = client
                 .get_account_with_commitment(&rules_address(), client.commitment())
-                .await?
-                .value
-                .map(|a| Rules::of(&a.into()));
-            if let Err(why) = may_send(rules, &authority.pubkey(), adds) {
-                return Ok(Err(why));
-            }
-            let blockhash = client.get_latest_blockhash().await?;
+                .await?;
+            Ok(account.value.map(|a| Rules::of(&a.into())))
+        })?;
+        may_send(rules, &connected.authority.pubkey(), adds).map_err(anyhow::Error::msg)?;
+        Ok(connected)
+    }
+}
+
+impl Connected {
+    fn ask<T>(&self, asking: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+        self.runtime
+            .block_on(asking)
+            .map_err(|e| anyhow::anyhow!(self.redactor.redact(&format!("{e:#}"))))
+    }
+
+    fn send(&self, ix: impl Fn(&Pubkey) -> Instruction) -> Result<()> {
+        let authority = &self.authority;
+        let signature = self.ask(async {
+            let blockhash = self.client.get_latest_blockhash().await?;
             let tx = Transaction::new_signed_with_payer(
                 &[ix(&authority.pubkey())],
                 Some(&authority.pubkey()),
-                &[&authority],
+                &[authority],
                 blockhash,
             );
-            client.send_and_confirm_transaction(&tx).await.map(Ok)
-        });
-        let signature = signature
-            .map_err(|e: ClientError| anyhow::anyhow!(redactor.redact(&format!("{e}"))))?
-            .map_err(|why| anyhow::anyhow!(why))?;
+            Ok(self.client.send_and_confirm_transaction(&tx).await?)
+        })?;
         println!("signature   {signature}");
         Ok(())
     }
