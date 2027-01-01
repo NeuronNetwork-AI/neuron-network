@@ -40,9 +40,9 @@ cargo build --release --locked -p neuron-node        # add --features gpu to use
 
 Read this before you change `[upgrades]` in a chain's config.
 
-- **A rule that is switched on stays on:** `post_quantum_keys`, `model_lane` and `answer_levels`. The node writes it to `genesis.json` at its next start. Taking it out of the config later changes nothing.
+- **A rule that is switched on stays on:** `post_quantum_keys`, `model_lane`, `answer_levels` and `bigger_models`. The node writes it to `genesis.json` at its next start. Taking it out of the config later changes nothing.
 - **An older `neuron-node` then refuses the data dir.** The way back is a copy of the data dir from before.
-- **`post_quantum_keys` starts with the very next block.** The other two can wait for a slot you name, and should: everyone who follows the chain has to take the change on before it.
+- **`post_quantum_keys` starts with the very next block.** The others can wait for a slot you name, and should: everyone who follows the chain has to take the change on before it.
 - **`big_models` and `wide_models` are set when a chain is made.**
 - **The lane's rules and prices are read once,** on the start that switches the lane on. With no `authority`, no model can ever be added. `max_positions` caps the context of every model added later.
 - **A live model can't be changed, repriced or removed** by anyone.
@@ -335,9 +335,22 @@ neuron-node model retract ADDRESS --authority KEY.json --rpc URL     # take it b
 3. **Send the file.** If the upload is cut off, run it again: it goes on from there. The node needs room for the file and 2 GiB more. A node with an `rpc_auth_token` needs it in `NEURON_FOLLOW_TOKEN`.
 4. The model goes live in the first block from slot `S` on for which the node has the file ready. If the file is late, the model waits and the chain doesn't.
 
-Following nodes download the file by themselves. The same file has the same address on every chain. A file can be up to 64 GiB, and this `neuron-node`'s engine has to know the model's shape: the biggest it knows is Qwen3-4B. A node keeps a model's file only if it runs the model (`--models`), and no node keeps its weights in memory for the chain. Added models are asked through the lane, and programs can't run them step by step.
+Following nodes download the file by themselves, up to `--max-download-mb` (8,192 by default). The same file has the same address on every chain. A file can be up to 64 GiB, and the chain's rules at the slot have to take its shape: before [bigger models](#bigger-models) start, the biggest they take is Qwen3-4B. A node keeps a model's file only if it runs the model (`--models`), and no node keeps its weights in memory for the chain. Added models are asked through the lane, and programs can't run them step by step.
 
 The authority can be handed to another key, or given up for good, with instruction 9 of the lane's program.
+
+### Bigger models
+
+Qwen3-8B, 14B and 32B are past the sizes the chain took at first, and have an output layer of their own. A chain takes them from a slot you name, and every block before it stays what it was ([docs/model-lane.md](../../docs/model-lane.md#bigger-models)).
+
+```toml
+[upgrades]
+model_lane = true
+bigger_models = true
+bigger_models_from = 5000000   # a later slot than the chain's newest block
+```
+
+Without a slot it is the next block. [It can't be undone](#what-cant-be-undone), and following nodes need `--accept-upgrades` before that slot. Set it on staging first, then on the live chain with a slot of its own. A model announced for an earlier slot waits for this one, and the node's log says so.
 
 ## The chain's rules
 

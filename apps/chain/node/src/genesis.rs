@@ -178,6 +178,8 @@ pub struct Upgrades {
     /// is what it was, and that account appears in that slot's block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer_levels: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bigger_models: Option<u64>,
 }
 
 impl Upgrades {
@@ -193,6 +195,7 @@ impl Upgrades {
             wide_models: config.wide_models.then_some(0),
             model_lane: config.model_lane.then_some(0),
             answer_levels: config.answer_levels.then_some(0),
+            bigger_models: config.bigger_models.then_some(0),
         }
     }
 
@@ -419,6 +422,9 @@ impl Genesis {
         }
         if let Some(slot) = upgrades.answer_levels_from {
             bail!("[upgrades] answer_levels_from = {slot} is for a chain that exists already: a new one has the levels from genesis");
+        }
+        if let Some(slot) = upgrades.bigger_models_from {
+            bail!("[upgrades] bigger_models_from = {slot} is for a chain that exists already: a new one has bigger models from genesis");
         }
         let lane = match upgrades.model_lane {
             true => Some(LaneRecord::new(&config.lane.clone().unwrap_or_default())?),
@@ -665,6 +671,20 @@ impl Genesis {
         Ok(genesis)
     }
 
+    pub fn with_bigger_models_from(&self, data_dir: &Path, slot: u64) -> Result<Genesis> {
+        if let Some(at) = self.upgrades.bigger_models {
+            bail!("this chain already has bigger models from slot {at}");
+        }
+        if slot == 0 {
+            bail!("only a new chain can have bigger models from genesis");
+        }
+        let mut genesis = self.clone();
+        genesis.upgrades.bigger_models = Some(slot);
+        genesis.version = genesis.version_for_upgrades();
+        genesis.write(data_dir)?;
+        Ok(genesis)
+    }
+
     /// What the lane starts with: its rules, and the terms of each genesis model. `None`
     /// without the lane.
     pub fn lane_start(
@@ -718,6 +738,7 @@ impl Genesis {
             ("wide models", mine.wide_models, new.wide_models),
             ("the model lane", mine.model_lane, new.model_lane),
             ("answer levels", mine.answer_levels, new.answer_levels),
+            ("bigger models", mine.bigger_models, new.bigger_models),
         ] {
             match (mine, new) {
                 (a, b) if a == b => {}
@@ -825,8 +846,6 @@ impl Genesis {
         Ok(rollup)
     }
 
-    /// The slot-0 rollup, checked against the recorded genesis blockhash and state root, with
-    /// the rule changes that start later scheduled.
     pub fn rollup(&self, data_dir: &Path) -> Result<Rollup> {
         let mut rollup = self.build(data_dir)?;
         let (hash, root) = (
@@ -851,6 +870,11 @@ impl Genesis {
         if let Some(slot) = self.upgrades.answer_levels.filter(|&slot| slot > 0) {
             rollup
                 .schedule_answer_levels(slot)
+                .map_err(|e| anyhow::anyhow!(e))?;
+        }
+        if let Some(slot) = self.upgrades.bigger_models {
+            rollup
+                .schedule_bigger_models(slot)
                 .map_err(|e| anyhow::anyhow!(e))?;
         }
         Ok(rollup)

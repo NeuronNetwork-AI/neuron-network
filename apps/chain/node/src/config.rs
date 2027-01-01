@@ -344,6 +344,10 @@ pub struct UpgradesConfig {
     /// Unset: the next block.
     #[serde(default)]
     pub answer_levels_from: Option<u64>,
+    #[serde(default)]
+    pub bigger_models: bool,
+    #[serde(default)]
+    pub bigger_models_from: Option<u64>,
 }
 
 /// How a long-running chain keeps restarts quick and its disk bounded. Every
@@ -658,6 +662,13 @@ impl Config {
             }
         } else if !self.upgrades.model_lane {
             bail!("[upgrades] answer_levels needs model_lane = true as well");
+        }
+        if !self.upgrades.bigger_models {
+            if self.upgrades.bigger_models_from.is_some() {
+                bail!("[upgrades] bigger_models_from says when bigger models start: add bigger_models = true as well");
+            }
+        } else if !self.upgrades.model_lane {
+            bail!("[upgrades] bigger_models needs model_lane = true as well");
         }
         if !self.upgrades.model_lane {
             if self.upgrades.model_lane_from.is_some() {
