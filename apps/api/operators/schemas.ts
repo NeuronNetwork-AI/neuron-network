@@ -81,6 +81,7 @@ const Writer = z.strictObject({
   reconnecting: Reconnecting,
   software: SaidSoftware,
   old: Old,
+  models: z.array(z.string()).meta({ description: "The models it writes with: those its cards last passed their check with, as the machine says" }),
 });
 
 const Pending = z.union([

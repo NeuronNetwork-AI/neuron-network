@@ -46,13 +46,44 @@ test("writing alone asks for the card and a wallet link, and doesn't check the c
   expect(text).toContain("Leave it running in its window.");
 });
 
-test("writing starts only once the owner has chosen the models to host", () => {
+test("writing starts only once the machine is tested and the owner has chosen from what it can run", () => {
   const text = choosing();
-  const [list, start] = [text.indexOf(" --list-models"), text.indexOf(" --models ADDRESSES")];
+  const [test, list, start] = [
+    text.indexOf(" models --for https://neuronnetwork.dev --data-dir ~/neuron-operator\n"),
+    text.indexOf(" --job write"),
+    text.indexOf(
+      " write --for https://neuronnetwork.dev --data-dir ~/neuron-operator --models ADDRESSES",
+    ),
+  ];
+
+  expect(test).toBeGreaterThan(0);
+  expect(list).toBeGreaterThan(test);
+  expect(start).toBeGreaterThan(list);
+  expect(text).toContain("ask me which ones to use");
+});
+
+test("checking lists the models the machine can check, and starts with the ones chosen", () => {
+  const text = choosing({ write: false, check: true });
+  const [list, start] = [
+    text.indexOf(" --data-dir ~/neuron-chain --job check"),
+    text.indexOf(" --data-dir ~/neuron-chain --models ADDRESSES"),
+  ];
 
   expect(list).toBeGreaterThan(0);
   expect(start).toBeGreaterThan(list);
-  expect(text).toContain("ask me which ones to host");
+  expect(text).toContain("takes the others' answers as they were recorded");
+});
+
+test("both jobs choose from the models the machine can run for both", () => {
+  expect(choosing({ check: true })).toContain(" --job both");
+});
+
+test("private questions come up only when the test says the machine is sealed", () => {
+  const text = choosing();
+
+  expect(text).toContain("whether it is sealed");
+  expect(text).toContain("Only if the test said this Linux machine is sealed");
+  expect(text).toContain("don't bring up private questions otherwise");
 });
 
 test("checking alone asks for no card and no wallet", () => {

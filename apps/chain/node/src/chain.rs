@@ -30,9 +30,10 @@ use {
     log::{info, warn},
     neuron_sequencer::{
         added::ModelRecord,
-        lane::{lane_root, Conversation, LaneWork, Refused},
+        lane::{lane_root, Conversation, LaneWork, ModelTerms, Refused},
         transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES,
     },
+    solana_account::ReadableAccount,
     solana_clock::Slot,
     solana_hash::Hash,
     solana_pubkey::Pubkey,
@@ -480,6 +481,22 @@ impl Chain {
         match &self.answers {
             Some(Answers::Run(runner) | Answers::Pick { runner, .. }) => runner.taken_as_recorded(),
             _ => Vec::new(),
+        }
+    }
+
+    pub fn lane_models(&self) -> Vec<Pubkey> {
+        let mut models = Vec::new();
+        self.rollup.scan_accounts(|key, account| {
+            if let Some(terms) = ModelTerms::at(key, account.owner(), account.data()) {
+                models.push(terms.model);
+            }
+        });
+        models
+    }
+
+    pub fn leave_out_unchecked(&self, models: &[Pubkey]) {
+        if let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers {
+            runner.leave_out_unchecked(models);
         }
     }
 

@@ -2,6 +2,7 @@ import { typed } from "../contract/index.ts";
 import type { Feature } from "../contract/index.ts";
 import { clientOf } from "../http/index.ts";
 import type { Allowed } from "../http/index.ts";
+import { machineModels } from "./cards/machine-models.ts";
 import { cardsRoute } from "./cards/routes.ts";
 import type { LastAsked } from "./lending/last-asked.ts";
 import { joining } from "./lending/machines.ts";
@@ -33,9 +34,9 @@ export type OperatorsParts = {
   log?: (line: string) => void;
 };
 
-type ListParts = Omit<OperatorsParts, "nodeUrl" | "lane" | "lending" | "log"> & { log: (line: string) => void; versions: () => Promise<Versions> };
+type ListParts = Omit<OperatorsParts, "nodeUrl" | "lane" | "lending" | "log"> & { log: (line: string) => void; versions: () => Promise<Versions>; models: () => (key: string) => string[] };
 
-function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, log }: ListParts): Feature {
+function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, models, log }: ListParts): Feature {
   const machinesJoining = (): JoiningMachine[] => {
     if (!lists) return [];
     try {
@@ -51,6 +52,7 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
       if (!reports) return reply.code(404).send(NO_REPORTS);
       if (!allowed(clientOf(raw), READ_CALLS)) return reply.code(429).send(TOO_MANY);
       const { ofMachine, ofReport } = await versions();
+      const modelsOf = models();
       const now = Date.now();
       const list = reports.list();
       const { operators, active, reports: count } = reports.info();
@@ -61,7 +63,7 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
         reports: count,
         at: new Date(now).toISOString(),
         list: list.slice(0, LIST_MAX).map((checker) => ({ ...checker, old: ofReport(checker.software).old })),
-        writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }).map((writer) => ({ ...writer, ...ofMachine(writer.key) })) : null,
+        writers: lists ? withReconnecting(writers({ ...lists, log }), { startedAt, now, lastAsked: lastAskedBy }).map((writer) => ({ ...writer, ...ofMachine(writer.key), models: modelsOf(writer.key) })) : null,
         pending: [...machinesJoining(), ...reports.pending().slice(0, LIST_MAX)],
       };
     });
@@ -71,9 +73,10 @@ function listRoute({ allowed, lists, startedAt, lastAsked, reports, versions, lo
 export function operatorsRoutes({ log = console.error, ...parts }: OperatorsParts): Feature {
   const { allowed, nodeUrl, lane, lists, lastAsked, reports, lending } = parts;
   const versions = versionsOf({ nodeUrl, dataDir: lists && lists.dataDir, log });
+  const models = machineModels({ dataDir: lists && lists.dataDir, log });
   return async (app) => {
     app.register(reportsRoutes({ allowed, reports, log }));
-    app.register(listRoute({ ...parts, versions, log }));
+    app.register(listRoute({ ...parts, versions, models, log }));
     app.register(cardsRoute({ allowed, lists }));
     app.register(lendingRoutes({ allowed, lists, lending, versions, log }));
     app.register(downloadRoutes({ allowed, nodeUrl, isOpen: reports !== null }));

@@ -26,7 +26,9 @@ mod card_telling;
 mod choice;
 mod downloads;
 mod listing;
+mod machine;
 mod on_chain;
+mod site_list;
 
 use {
     self::card_telling::{report_of, tell_once, CardTelling},
@@ -76,8 +78,8 @@ use {
 };
 
 pub use self::{
-    choice::NoneChosen,
-    listing::{list_models, ListedModel},
+    choice::{choose as choose_models, kept as kept_models, Job, NoneChosen},
+    listing::{list_models, Asked, ListedModel, Listing},
     on_chain::ChainModel,
 };
 

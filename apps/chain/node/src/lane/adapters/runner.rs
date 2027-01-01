@@ -15,12 +15,12 @@ use {
         memory,
     },
     anyhow::Result,
-    log::warn,
+    log::{info, warn},
     neuron_llm_core::{host::decode, layout::Model},
     neuron_llm_engine::{card_check::RunsModel, reference::Reference},
     solana_pubkey::Pubkey,
     std::{
-        collections::BTreeMap,
+        collections::{BTreeMap, BTreeSet},
         path::Path,
         sync::{
             atomic::{AtomicU64, Ordering::Relaxed},
@@ -44,6 +44,7 @@ pub struct Runner {
     /// For each model whose recorded answers were to be run again here, whether this machine
     /// had room for it: decided once, the first time, and kept until the node starts again.
     room: Mutex<BTreeMap<Pubkey, bool>>,
+    checked: Option<BTreeSet<Pubkey>>,
     #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
     #[cfg(feature = "test-hooks")]
@@ -62,6 +63,10 @@ impl Runner {
             check_wait: std::time::Duration::from_millis(config.check_wait_ms),
             served: Served::default(),
             room: Mutex::default(),
+            checked: config
+                .checked_models
+                .as_ref()
+                .map(|models| models.iter().copied().collect()),
             #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
@@ -161,10 +166,27 @@ impl Runner {
             .collect()
     }
 
+    fn is_checked(&self, model: &Pubkey) -> bool {
+        self.checked
+            .as_ref()
+            .is_none_or(|checked| checked.contains(model))
+    }
+
+    pub fn leave_out_unchecked(&self, models: &[Pubkey]) {
+        let mut room = lock(&self.room);
+        for model in models.iter().filter(|model| !self.is_checked(model)) {
+            room.insert(*model, false);
+        }
+    }
+
     pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
         let mut room = lock(&self.room);
         if let Some(&fits) = room.get(model) {
             return fits;
+        }
+        if !self.is_checked(model) {
+            info!("model {model} isn't one this machine checks; its answers are taken as recorded, not run again. `neuron-node follow --models` chooses the ones it checks");
+            return *room.entry(*model).or_insert(false);
         }
         let lacks = match self.copies.model_in_memory(model) {
             Some(_) => None,
@@ -180,7 +202,6 @@ impl Runner {
         *room.entry(*model).or_insert(lacks.is_none())
     }
 
-    /// The models whose recorded answers are taken as recorded here, for want of room.
     pub fn taken_as_recorded(&self) -> Vec<Pubkey> {
         let room = lock(&self.room);
         room.iter()

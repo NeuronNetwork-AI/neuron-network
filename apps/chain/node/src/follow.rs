@@ -43,7 +43,7 @@ use {
     self::refused::Refused,
     crate::{
         chain::{AnswersRun, Chain, NotReplayed},
-        config::{SettlementConfig, StorageConfig},
+        config::{LaneConfig, SettlementConfig, StorageConfig},
         date,
         difference::{in_words, Difference, Told},
         fault::{Fault, ToldFault},
@@ -57,6 +57,7 @@ use {
         store::{self, blocks_path, list_archives, BlockRecord},
         sync::{self, genesis_files, Info},
         util::{b64, now_unix, read_keypair, unb64},
+        write::{self, Job},
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{info, warn},
@@ -1224,12 +1225,20 @@ impl Follower {
                 .unwrap_or_else(|| data_dir.join(KEY_FILE)),
         )?;
 
+        let named = options.lane.checked_models.clone();
+        let checked_models = match &named {
+            Some(named) => Some(named.clone()),
+            None => write::kept_models(&data_dir, Job::Check)?,
+        };
         let node_options = NodeOptions {
             data_dir: data_dir.clone(),
             tx_history_slots: options.tx_history_slots,
             storage: Some(options.storage.clone()),
             follows: true,
-            lane: options.lane.clone(),
+            lane: LaneConfig {
+                checked_models,
+                ..options.lane.clone()
+            },
             rpc: options.rpc.clone(),
             ..NodeOptions::default()
         };
@@ -1238,6 +1247,11 @@ impl Follower {
         if let Some(slot) = given.filter(|&slot| node.chain().slot() < slot) {
             bail!("the snapshot at slot {slot} from the followed node didn't restore: its accounts don't hash to its state root");
         }
+        let lane_models = node.chain().lane_models();
+        if let Some(named) = &named {
+            write::choose_models(&data_dir, Job::Check, &lane_models, named)?;
+        }
+        node.chain().leave_out_unchecked(&lane_models);
         // Whether the answers are run again can change from one start to the next: what this
         // data dir can say of them is kept with it.
         let expects = node.chain().expects_lane();

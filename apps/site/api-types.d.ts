@@ -1665,6 +1665,8 @@ export interface paths {
                                 software: string | null;
                                 /** @description The network runs a newer version */
                                 old: boolean;
+                                /** @description The models it writes with: those its cards last passed their check with, as the machine says */
+                                models: string[];
                             }[] | null;
                             pending: ({
                                 /** @description The machine's address */

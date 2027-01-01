@@ -3,9 +3,10 @@ export function ManualFacts() {
     <ul className="facts">
       <li>
         <b>Your models.</b> A machine that writes answers downloads and hosts the models picked
-        above, and no others. A model the chain adds later waits until you choose it: stop the
-        machine and start it with a new <code>--models</code>. <code>--list-models</code> shows the
-        chain&apos;s models, with the memory each needs and whether it fits this machine.
+        above, and no others. One that checks the chain runs again the answers of those models, and
+        takes the others&apos; answers as they were recorded. A model the chain adds later waits
+        until you choose it: stop the machine and start it with a new <code>--models</code>. The
+        machine test shows the memory each model needs and whether it fits this machine.
       </li>
       <li>
         <b>Checking the chain.</b> The first start downloads the chain&apos;s programs, the model

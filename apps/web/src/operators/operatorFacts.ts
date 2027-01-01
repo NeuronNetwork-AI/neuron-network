@@ -5,6 +5,7 @@ import type { Row } from "./listRows.ts";
 import { answersText, modelsText } from "./modelAnswers.ts";
 import type { Pending } from "./operatorList.ts";
 import { oddText, resultOf } from "./reportResult.ts";
+import { writtenModels } from "./rowModels.ts";
 import { grouped } from "./wording.ts";
 import { versionFact } from "./version.ts";
 import type { Writer } from "./writer.ts";
@@ -35,9 +36,10 @@ function writerStatus({ reconnecting, out }: Writer): string {
   return out ? "Out after three wrong answers" : "Taking work";
 }
 
-function writerFacts(writer: Writer): readonly Fact[] {
+function writerFacts(writer: Writer, { models }: FactSources): readonly Fact[] {
   return [
     ...factIfKnown("GPUs", writer.cards ? cardsFact(writer) : null),
+    ...factIfKnown("Writes with", writtenModels(writer, models)),
     ["Answers written", grouped(writer.written)],
     ["Late", grouped(writer.late)],
     ["Wrong", grouped(writer.wrong)],
@@ -67,8 +69,14 @@ function checkerFacts(checker: Checker, { models }: FactSources): readonly Fact[
   ];
 }
 
+function bothFacts(row: Extract<Row, { kind: "both" }>, sources: FactSources): readonly Fact[] {
+  const checking = checkerFacts(row.checker, sources).filter(([name]) => name !== "Version");
+  return [...writerFacts(row.writer, sources), ...checking];
+}
+
 export function factsOf(row: Row, sources: FactSources): readonly Fact[] {
   if (row.kind === "pending") return pendingFacts(row.pending);
-  if (row.kind === "writer") return writerFacts(row.writer);
+  if (row.kind === "writer") return writerFacts(row.writer, sources);
+  if (row.kind === "both") return bothFacts(row, sources);
   return checkerFacts(row.checker, sources);
 }

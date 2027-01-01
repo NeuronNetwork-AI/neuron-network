@@ -25,6 +25,7 @@ pub mod node;
 pub mod outside;
 pub mod proof;
 pub mod rpc;
+pub mod sealed;
 pub mod server;
 pub mod settlement;
 pub mod snapshot;

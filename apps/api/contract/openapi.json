@@ -3529,6 +3529,13 @@
                               "old": {
                                 "type": "boolean",
                                 "description": "The network runs a newer version"
+                              },
+                              "models": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "The models it writes with: those its cards last passed their check with, as the machine says"
                               }
                             },
                             "required": [
@@ -3540,7 +3547,8 @@
                               "cards",
                               "reconnecting",
                               "software",
-                              "old"
+                              "old",
+                              "models"
                             ],
                             "additionalProperties": false
                           }

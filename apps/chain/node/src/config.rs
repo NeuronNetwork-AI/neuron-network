@@ -129,6 +129,8 @@ pub struct LaneConfig {
     pub outside: Option<OutsideConfig>,
     #[serde(default)]
     pub oldest: Option<Oldest>,
+    #[serde(skip)]
+    pub checked_models: Option<Vec<solana_pubkey::Pubkey>>,
 }
 
 impl Default for LaneConfig {
@@ -146,6 +148,7 @@ impl Default for LaneConfig {
             proof_slots: default_lane_proof_slots(),
             outside: None,
             oldest: None,
+            checked_models: None,
         }
     }
 }

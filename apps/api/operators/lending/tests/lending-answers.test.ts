@@ -54,8 +54,8 @@ test("the list shows the machines that write from the files the node keeps, thos
   const { body } = await ask("GET", "/feed/operators/list");
 
   assert.deepEqual(body.writers, [
-    { key: WRITING, written: 120, late: 2, wrong: 1, out: false, cards: 2, reconnecting: false, software: null, old: false },
-    { key: SHARED, written: 7, late: 0, wrong: 3, out: true, cards: 1, cardBytes: 25_769_803_776, shared: true, reconnecting: false, software: null, old: false },
+    { key: WRITING, written: 120, late: 2, wrong: 1, out: false, cards: 2, reconnecting: false, software: null, old: false, models: [] },
+    { key: SHARED, written: 7, late: 0, wrong: 3, out: true, cards: 1, cardBytes: 25_769_803_776, shared: true, reconnecting: false, software: null, old: false, models: [] },
   ]);
   assert.deepEqual(body.pending, [
     { key: LINKED, job: "writes", since: "2026-12-11T14:40:00.000Z", step: "linked" },
