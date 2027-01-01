@@ -10,10 +10,17 @@
 //! - `/sync/genesis.json`: the genesis file.
 //! - `/sync/file/<path>`: a program or model the genesis file names, by the path it gives, or a
 //!   model announced or added since (`models/<address>.nllm`), once this node has its file.
+//! - `/sync/model/<address>/outline`: the outline of a model added since genesis
+//!   (`neuron_sequencer::added::Outline`): the facts of its file and the hash of each 10 MiB piece
+//!   of it, as the chain's state has them. A node that doesn't run the model needs only this.
+//! - `/sync/model/<address>/piece/<index>`: one piece of an added model's file, once this node has
+//!   the file, checked against the chain's hash of it. A node without the file asks for the pieces
+//!   a block's transactions read.
 //! - `/sync/check/<model>`: the card check's right answers for a model of the chain
 //!   (`crate::lane::card_reference`), which a writer holds its cards to before it offers the
 //!   model. The first call for a model starts working them out on this node's processor: until
-//!   they are ready the answer is 202 with `{"state": "working"}`, and the writer asks again.
+//!   they are ready the answer is 202 with `{"state": "working"}`, and the writer asks again. A
+//!   node that doesn't run the model answers 404, and the writer works them out itself.
 //! - `/sync/snapshot/<slot>`: a snapshot (`crate::snapshot`).
 //! - `/sync/blocks?after=<slot>[&limit=<n>][&wait=<ms>]`: the block records after `slot`, in
 //!   order, one JSON object a line, as in the block log. At most `limit` (200 by default,
@@ -129,6 +136,8 @@ pub fn routes() -> Router<Arc<Node>> {
         .route("/sync/genesis.json", get(genesis))
         .route("/sync/file/{*path}", get(file))
         .route("/sync/check/{model}", get(check_answers))
+        .route("/sync/model/{model}/outline", get(model_outline))
+        .route("/sync/model/{model}/piece/{index}", get(model_piece))
         .route("/sync/snapshot/{slot}", get(snapshot_file))
         .route("/sync/blocks", get(blocks))
 }
@@ -313,6 +322,13 @@ async fn check_answers(
     let Some(runner) = node.lane_runner().cloned() else {
         return refuse(StatusCode::NOT_FOUND, "none", "This node runs no models.");
     };
+    if !runner.runs(&model) {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This node doesn't run that model.",
+        );
+    }
     let asked_at = Instant::now();
     loop {
         match runner.answers_for_writers(&model) {
@@ -338,6 +354,80 @@ async fn check_answers(
                 )
             }
         }
+    }
+}
+
+fn octets(bytes: Vec<u8>) -> Response {
+    let mut response = Response::new(Body::from(bytes));
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// The model added since genesis `address` names, spelled as the chain spells it.
+fn added_model(address: &str) -> Option<Pubkey> {
+    Pubkey::from_str(address)
+        .ok()
+        .filter(|m| m.to_string() == address)
+}
+
+async fn model_outline(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    UrlPath(address): UrlPath<String>,
+) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    let outline = added_model(&address).and_then(|m| node.chain().rollup.model_outline(&m));
+    match outline {
+        Some(outline) => octets(outline.to_bytes()),
+        None => refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "This node has no such model added, nor its file ready to add.",
+        ),
+    }
+}
+
+async fn model_piece(
+    State(node): State<Arc<Node>>,
+    headers: HeaderMap,
+    uri: Uri,
+    UrlPath((address, index)): UrlPath<(String, u32)>,
+) -> Response {
+    if !authorized(&node, &headers, &uri) {
+        return unauthorized();
+    }
+    let piece = added_model(&address)
+        .map(|model| neuron_sequencer::added::weights_address(&model, index))
+        .filter(|account| node.chain().rollup.weights_piece(account).is_some());
+    let Some(account) = piece else {
+        return refuse(
+            StatusCode::NOT_FOUND,
+            "none",
+            "The chain has no such piece of an added model.",
+        );
+    };
+    let node = node.clone();
+    let read =
+        tokio::task::spawn_blocking(move || node.chain().rollup.read_weights(&account)).await;
+    match read {
+        Ok(Some(Ok(account))) => {
+            use solana_account::ReadableAccount;
+            octets(account.data().to_vec())
+        }
+        Ok(Some(Err(why))) => refuse(StatusCode::NOT_FOUND, "none", why),
+        _ => refuse(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "busy",
+            "That piece can't be read right now.",
+        ),
     }
 }
 

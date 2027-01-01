@@ -28,6 +28,9 @@ pub enum Next {
     Read,
     Ready,
     Offer(Instant),
+    /// Offered to other machines only, until the time, and offered again for as long each time
+    /// none reads it: for a model this node doesn't run, whose answers no card of its own reads.
+    OfferToOthers(Instant, Duration),
 }
 
 pub struct CheckJob {
@@ -39,11 +42,16 @@ pub struct CheckJob {
 pub enum Checked {
     Right(By),
     Doubted,
+    /// Doubted, for a model this node doesn't run: the request is written again by another
+    /// machine, and neither the writer nor the doubter is counted wrong.
+    WrittenAgain,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Lapsed {
     pub checker: Option<Pubkey>,
+    /// It is offered to other machines again (`Next::OfferToOthers`).
+    pub again: bool,
 }
 
 enum Status {
@@ -108,6 +116,8 @@ pub struct Entry {
     spent: Vec<Pubkey>,
     skipped: Vec<Pubkey>,
     held_until: Option<Instant>,
+    /// Its answer is read by other machines only, offered for this long each time.
+    others_only: Option<Duration>,
 }
 
 impl Entry {
@@ -119,6 +129,7 @@ impl Entry {
             spent: Vec::new(),
             skipped: Vec::new(),
             held_until: None,
+            others_only: None,
         }
     }
 
@@ -186,6 +197,19 @@ impl Entry {
         if !self.is_lent_to(key) {
             return None;
         }
+        if !is_right && self.others_only.take().is_some() {
+            if let Status::Lent { by, checker, .. } = &self.status {
+                self.spent.extend(match by {
+                    By::Machine(writer) => Some(*writer),
+                    By::Card(_) => None,
+                });
+                self.skipped.push(*checker);
+            }
+            return self.change(|status| match status {
+                Status::Lent { state, .. } => (Status::Queued(state), Some(Checked::WrittenAgain)),
+                other => (other, None),
+            });
+        }
         self.change(|status| match status {
             Status::Lent {
                 state, answer, by, ..
@@ -204,15 +228,39 @@ impl Entry {
         if self.check_deadline().is_none_or(|until| until > now) {
             return None;
         }
-        self.lapse_now()
+        self.lapse_now(now)
     }
 
-    fn lapse_now(&mut self) -> Option<Lapsed> {
+    fn lapse_now(&mut self, now: Instant) -> Option<Lapsed> {
         let checker = match &self.status {
             Status::Lent { checker, .. } => Some(*checker),
             _ => None,
         };
         self.skipped.extend(checker);
+        if let Some(wait) = self.others_only {
+            self.change(|status| match status {
+                Status::Offered {
+                    state, answer, by, ..
+                }
+                | Status::Lent {
+                    state, answer, by, ..
+                } => {
+                    let until = now + wait;
+                    let offered = Status::Offered {
+                        state,
+                        answer,
+                        by,
+                        until,
+                    };
+                    (offered, ())
+                }
+                other => (other, ()),
+            });
+            return Some(Lapsed {
+                checker,
+                again: true,
+            });
+        }
         self.change(|status| match status {
             Status::Offered {
                 state, answer, by, ..
@@ -222,14 +270,17 @@ impl Entry {
             } => (fall_back(state, answer, by), ()),
             other => (other, ()),
         });
-        Some(Lapsed { checker })
+        Some(Lapsed {
+            checker,
+            again: false,
+        })
     }
 
     pub fn recall_check(&mut self, key: &Pubkey) -> bool {
         if !self.is_lent_to(key) {
             return false;
         }
-        self.lapse_now().is_some()
+        self.lapse_now(Instant::now()).is_some()
     }
 
     pub fn finish_writing_offered(
@@ -427,11 +478,26 @@ impl Entry {
     }
 
     pub fn accept(&mut self, answer: Answer, next: Next) {
+        if let Next::OfferToOthers(_, wait) = next {
+            self.others_only = Some(wait);
+        }
         self.change(|status| match status {
             Status::Out { state, key, .. } => match next {
                 Next::Read => (Status::Sent { state, answer, key }, ()),
                 Next::Ready => (Status::Ready(answer), ()),
                 Next::Offer(until) => {
+                    let by = By::Machine(key);
+                    (
+                        Status::Offered {
+                            state,
+                            answer,
+                            by,
+                            until,
+                        },
+                        (),
+                    )
+                }
+                Next::OfferToOthers(until, _) => {
                     let by = By::Machine(key);
                     (
                         Status::Offered {

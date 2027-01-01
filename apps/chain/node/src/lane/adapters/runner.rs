@@ -13,9 +13,10 @@ use {
             lock::lock,
         },
         memory,
+        models::Chosen,
     },
     anyhow::Result,
-    log::warn,
+    log::{info, warn},
     neuron_llm_core::{host::decode, layout::Model},
     neuron_llm_engine::{card_check::RunsModel, reference::Reference},
     solana_pubkey::Pubkey,
@@ -44,6 +45,8 @@ pub struct Runner {
     /// For each model whose recorded answers were to be run again here, whether this machine
     /// had room for it: decided once, the first time, and kept until the node starts again.
     room: Mutex<BTreeMap<Pubkey, bool>>,
+    /// The models added after genesis this node runs (`--models`).
+    chosen: Chosen,
     #[cfg(feature = "test-hooks")]
     faulty: Mutex<Option<(usize, u32)>>,
     #[cfg(feature = "test-hooks")]
@@ -62,6 +65,7 @@ impl Runner {
             check_wait: std::time::Duration::from_millis(config.check_wait_ms),
             served: Served::default(),
             room: Mutex::default(),
+            chosen: config.chosen()?,
             #[cfg(feature = "test-hooks")]
             faulty: Mutex::new(None),
             #[cfg(feature = "test-hooks")]
@@ -161,10 +165,20 @@ impl Runner {
             .collect()
     }
 
+    /// Whether this node runs `model`: one of the genesis, or an added one it was told to run.
+    pub fn runs(&self, model: &Pubkey) -> bool {
+        self.copies.is_genesis(model) || self.chosen.runs(model)
+    }
+
     pub fn has_room_to_check(&self, model: &Pubkey) -> bool {
         let mut room = lock(&self.room);
         if let Some(&fits) = room.get(model) {
             return fits;
+        }
+        if !self.runs(model) {
+            info!("model {model} isn't one of the models this node runs (--models): its answers are taken as recorded, not run again");
+            room.insert(*model, false);
+            return false;
         }
         let lacks = match self.copies.model_in_memory(model) {
             Some(_) => None,
@@ -180,7 +194,8 @@ impl Runner {
         *room.entry(*model).or_insert(lacks.is_none())
     }
 
-    /// The models whose recorded answers are taken as recorded here, for want of room.
+    /// The models whose recorded answers are taken as recorded here: for want of room, or because
+    /// this node doesn't run them.
     pub fn taken_as_recorded(&self) -> Vec<Pubkey> {
         let room = lock(&self.room);
         room.iter()

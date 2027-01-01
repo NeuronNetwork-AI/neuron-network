@@ -55,7 +55,13 @@ fn hand_out(queue: &mut Queue, key: &Pubkey, now: Instant) -> usize {
 }
 
 fn write_batch(queue: &mut Queue, idle_cards: usize) -> Vec<Request> {
-    queue.take_batch(idle_cards, Instant::now(), Duration::ZERO, &|_| false)
+    queue.take_batch(
+        idle_cards,
+        Instant::now(),
+        Duration::ZERO,
+        &|_| false,
+        &|_| true,
+    )
 }
 
 fn send_for_reading(queue: &mut Queue, slot: u64) -> (RequestKey, SentAnswer) {
@@ -342,11 +348,13 @@ fn ask_again((conversation, slot): RequestKey, queue: &mut Queue) {
 }
 
 fn cards_take(queue: &mut Queue, now: Instant) -> usize {
-    queue.take_batch(1, now, FOLLOW, &|_| false).len()
+    queue
+        .take_batch(1, now, FOLLOW, &|_| false, &|_| true)
+        .len()
 }
 
 fn cards_take_lending(queue: &mut Queue, now: Instant) -> usize {
-    queue.take_batch(1, now, FOLLOW, &|_| true).len()
+    queue.take_batch(1, now, FOLLOW, &|_| true, &|_| true).len()
 }
 
 fn story_owner() -> Pubkey {
@@ -843,4 +851,95 @@ fn a_machine_taken_out_gives_back_the_answers_it_was_to_read() {
     lend_to(&mut queue, &operator(2), now);
     queue.take_back(&operator(2));
     assert_eq!(statuses(&queue), [("reading", 5)]);
+}
+
+// ----- a model this node doesn't run -----
+
+fn offered_to_others(queue: &mut Queue, slot: u64, now: Instant) -> RequestKey {
+    let request = ask(queue, slot);
+    hand_out(queue, &operator(1), now);
+    let mut next = Some(Next::OfferToOthers(now + WAIT, WAIT));
+    queue
+        .take_answer_by(&operator(1), answer(request, 3), &mut |_| {
+            next.take().unwrap()
+        })
+        .unwrap();
+    request
+}
+
+#[test]
+fn the_cards_never_write_a_model_this_node_does_not_run() {
+    let mut queue = Queue::default();
+    ask(&mut queue, 1);
+    let batch = queue.take_batch(1, Instant::now(), Duration::ZERO, &|_| false, &|_| false);
+    assert!(batch.is_empty());
+    assert_eq!(statuses(&queue), [("queued", 7)]);
+    assert_eq!(
+        hand_out(&mut queue, &operator(1), Instant::now()),
+        1,
+        "a machine still may"
+    );
+}
+
+#[test]
+fn an_answer_no_card_here_can_read_is_offered_again_to_others_until_one_reads_it() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered_to_others(&mut queue, 1, now);
+    let lapsed = queue.lapse_checks(now + WAIT);
+    assert_eq!(
+        lapsed[0].1,
+        Lapsed {
+            checker: None,
+            again: true
+        }
+    );
+    assert_eq!(statuses(&queue), [("checking", 5)]);
+    assert!(
+        queue.take_sent().is_empty(),
+        "no card of this node's reads it"
+    );
+
+    // One that is lent and runs late is skipped, and the answer offered to the next.
+    lend_to(&mut queue, &operator(2), now + WAIT);
+    let lapsed = queue.lapse_checks(now + WAIT + JOB);
+    assert_eq!(lapsed[0].1.checker, Some(operator(2)));
+    assert!(checks_for(&mut queue, &operator(2), now + WAIT + JOB).is_empty());
+    assert_eq!(
+        checks_for(&mut queue, &operator(3), now + WAIT + JOB),
+        [(request, 3)]
+    );
+    assert!(matches!(
+        queue.take_check(&operator(3), request, true),
+        Some(Checked::Right(By::Machine(writer))) if writer == operator(1)
+    ));
+    assert_eq!(statuses(&queue), [("ready", 5)]);
+}
+
+#[test]
+fn a_doubted_answer_no_card_here_can_read_is_written_again_by_another_machine() {
+    let mut queue = Queue::default();
+    let now = Instant::now();
+    let request = offered_to_others(&mut queue, 1, now);
+    checks_for(&mut queue, &operator(2), now);
+    assert!(matches!(
+        queue.take_check(&operator(2), request, false),
+        Some(Checked::WrittenAgain)
+    ));
+    assert_eq!(statuses(&queue), [("queued", 7)]);
+    assert_eq!(
+        hand_out(&mut queue, &operator(1), now),
+        0,
+        "not to its writer"
+    );
+    assert_eq!(hand_out(&mut queue, &operator(3), now), 1);
+    // Its next answer is offered to others afresh, the doubter among them no more.
+    let mut next = Some(Next::OfferToOthers(now + WAIT, WAIT));
+    queue
+        .take_answer_by(&operator(3), answer(request, 3), &mut |_| {
+            next.take().unwrap()
+        })
+        .unwrap();
+    assert!(checks_for(&mut queue, &operator(2), now).is_empty());
+    assert_eq!(checks_for(&mut queue, &operator(4), now), [(request, 3)]);
 }

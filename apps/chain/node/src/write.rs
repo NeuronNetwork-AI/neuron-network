@@ -215,7 +215,7 @@ async fn answers_from_node(
             }
             reqwest::StatusCode::NOT_FOUND => {
                 return Err(
-                    "the node doesn't serve the card check's answers (an older neuron-node)".into(),
+                    "the node doesn't serve the card check's answers for it (it doesn't run the model, or it is an older neuron-node)".into(),
                 )
             }
             status => {

@@ -223,10 +223,16 @@ struct LaneArgs {
     /// `0+1` splits a model over two.
     #[arg(long, value_name = "LIST")]
     lane_cards: Option<String>,
+    /// Run only these models added since genesis, by address, with commas between them, or
+    /// `none`: their answers are run again and their files kept. The answers of any other are
+    /// taken as recorded, and only its outline is kept. Default: every one.
+    #[arg(long, value_name = "ADDRESSES", value_delimiter = ',')]
+    models: Option<Vec<String>>,
 }
 
 impl LaneArgs {
     fn apply(self, mut config: LaneConfig) -> LaneConfig {
+        config.models = self.models.or(config.models);
         config.trust_answers |= self.trust_answers;
         config.check_answers = self.check_answers.unwrap_or(config.check_answers);
         config.gpu |= self.lane_gpu;
@@ -1078,8 +1084,8 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
     let mut count = 0u64;
     // The model lane's work: answers, the positions they read and wrote, the time their blocks
     // took, and the slowest of those blocks.
-    let (mut answers, mut positions, mut answer_time, mut slowest) =
-        (0usize, 0u64, Duration::ZERO, (Duration::ZERO, 0u64, 0u64));
+    let (mut answers, mut answer_time, mut slowest) =
+        (0usize, Duration::ZERO, (Duration::ZERO, 0u64, 0u64));
     let mut last = Instant::now();
     let progress = |block: &neuron_sequencer::Block| {
         count += 1;
@@ -1088,7 +1094,6 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
         if !block.lane.answers.is_empty() {
             let p: u64 = block.lane.answers.iter().map(|a| a.positions()).sum();
             answers += block.lane.answers.len();
-            positions += p;
             answer_time += took;
             if took > slowest.0 {
                 slowest = (took, block.slot, p);
@@ -1111,6 +1116,10 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
         None => None,
     };
     let checked = matches!(checking, Some(Answers::Run(_)));
+    let runner = match &checking {
+        Some(Answers::Run(runner)) => Some(runner.clone()),
+        _ => None,
+    };
     // From genesis while the log has every block; once old blocks were pruned, from the
     // oldest snapshot (its accounts must hash to its state root) and every block after it.
     let first_logged = store::list_archives(&data_dir)?.first().map(|a| a.first);
@@ -1138,13 +1147,27 @@ fn replay(data_dir: PathBuf, lane: LaneArgs) -> Result<()> {
                 started.elapsed()
             );
             if genesis.upgrades.model_lane.is_some() {
+                let taken = runner.map(|r| r.taken_as_recorded()).unwrap_or_default();
+                let run = replayed.chain.answers_run();
                 match checked {
                     true => println!(
-                        "{answers} answers ({positions} positions read and written) were run again and every one matches: \
+                        "{} answers ({} positions read and written) were run again and every one matches: \
                          {:.2?} in their blocks, the slowest slot {} ({} positions) in {:.2?}",
-                        answer_time, slowest.1, slowest.2, slowest.0
+                        answers as u64 - run.taken,
+                        run.positions,
+                        answer_time,
+                        slowest.1,
+                        slowest.2,
+                        slowest.0
                     ),
                     false => println!("{answers} answers were applied as recorded, NOT run again (--trust-answers)"),
+                }
+                if checked && !taken.is_empty() {
+                    println!(
+                        "{} of those answers were applied as recorded, NOT run again: they are of {}, which this machine doesn't run or has no room for",
+                        run.taken,
+                        taken.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(", ")
+                    );
                 }
             }
             println!(
