@@ -63,7 +63,7 @@ sequenceDiagram
   participant M as Block N+k
   A->>N: Ask (the question, a fee)
   N->>E: the request is waiting
-  E-->>A: words as they are written (not on chain yet)
+  E-->>A: words as they are written (before they are on chain)
   E->>M: the finished reply
   M-->>A: the reply is on chain, the fee charged and the rest refunded
 ```

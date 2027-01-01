@@ -15,7 +15,7 @@
 use crate::pool::Room;
 use neuron_llm_core::{
     fixed::{rd_i32, LOG2E_Q16},
-    layout::{MatView, Model, SessionLayout},
+    layout::{Config, MatView, Model, SessionLayout},
 };
 use rayon::prelude::*;
 use std::{
@@ -28,6 +28,11 @@ use std::{
 use wgpu::util::DeviceExt;
 
 const PRELUDE: &str = include_str!("gpu/prelude.wgsl");
+
+#[cfg(feature = "cuda")]
+mod cuda;
+mod path;
+pub use path::Gpu;
 
 /// A graphics card on this machine. Its index in [`cards`] is what [`crate::Engine::new_card`]
 /// takes.
@@ -185,6 +190,10 @@ fn adapters() -> Vec<(wgpu::Adapter, Card)> {
 
 /// The graphics cards on this machine, each once, in an order that stays the same.
 pub fn cards() -> Vec<Card> {
+    #[cfg(feature = "cuda")]
+    if cuda::is_taken() {
+        return cuda::cards();
+    }
     adapters().into_iter().map(|(_, c)| c).collect()
 }
 
@@ -392,7 +401,7 @@ struct RunState {
     cls: Option<ClsRun>,
 }
 
-pub struct Gpu {
+pub struct Wgpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     /// The adapter's name, for reports.
@@ -649,7 +658,85 @@ pub fn shares(n_layers: usize, extra: usize, k: usize) -> Vec<Range<usize>> {
         .collect()
 }
 
-impl Gpu {
+fn dims(c: &Config) -> Result<Dims, String> {
+    let (dim, hs, hid) = (c.dim, c.head_size(), c.hidden);
+    let (qd, kvd) = (c.q_dim(), c.kv_dim());
+    if hs % 4 != 0 || hs > MAX_HEAD {
+        return Err(format!(
+            "a head of {hs} values: the GPU engine takes multiples of 4 up to {MAX_HEAD}"
+        ));
+    }
+    let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), qd.div_ceil(4), hid.div_ceil(4));
+    let nq = qd + 2 * kvd;
+    Ok(Dims {
+        dim,
+        nh: c.n_heads,
+        nkv: c.n_kv_heads,
+        vocab: c.vocab,
+        eps: u32::try_from(c.eps()).map_err(|_| "epsilon over 32 bits".to_string())?,
+        attn2: i32::try_from((c.attn_mult as i64 * LOG2E_Q16) >> 16)
+            .map_err(|_| "attention scale over 32 bits".to_string())?,
+        qkn: c.qk_norm(),
+        qw: kw_dim.max(kw_qd).max(kw_hid),
+        acs: nq.max(2 * hid).max(dim),
+        w_wo: kw_dim * p4(nq),
+        w_w13: kw_dim * p4(nq) + kw_qd * p4(dim),
+        w_w2: kw_dim * p4(nq) + kw_qd * p4(dim) + kw_dim * p4(2 * hid),
+        m_wo: nq,
+        m_w13: nq + dim,
+        m_w2: nq + dim + 2 * hid,
+        n_att: nq + dim + 2 * hid + dim,
+        n_ffn: nq + dim + 2 * hid + dim + dim,
+        n_q: nq + dim + 2 * hid + dim + 2 * dim,
+        n_k: nq + dim + 2 * hid + dim + 2 * dim + hs,
+    })
+}
+
+fn layer_weights(model: &Model, l: usize, qkn: bool) -> (Vec<u32>, Vec<i32>) {
+    let (lay, dim, hs) = (&model.lay, model.cfg.dim, model.cfg.head_size());
+    let ll = lay.layer;
+    let base = lay.layer_base(l);
+    let mat = |m| model.mat(base, m);
+    let products: [&[MatView]; 4] = [
+        &[mat(ll.wq), mat(ll.wk), mat(ll.wv)],
+        &[mat(ll.wo)],
+        &[mat(ll.w1), mat(ll.w3)],
+        &[mat(ll.w2)],
+    ];
+    let mut w = Vec::new();
+    let mut m = Vec::new();
+    for views in products {
+        pack(views, &mut w);
+        multipliers(views, &mut m);
+    }
+    m.extend(i32s(model.bytes(base + ll.rms_att, dim * 4)));
+    m.extend(i32s(model.bytes(base + ll.rms_ffn, dim * 4)));
+    if qkn {
+        m.extend(i32s(model.bytes(base + ll.q_norm, hs * 4)));
+        m.extend(i32s(model.bytes(base + ll.k_norm, hs * 4)));
+    } else {
+        m.extend(std::iter::repeat_n(0, 2 * hs));
+    }
+    (w, m)
+}
+
+fn classifier_weights(model: &Model) -> Result<(Vec<u32>, Vec<i32>), String> {
+    let lay = &model.lay;
+    let blocks: Vec<_> = (0..lay.n_emb)
+        .map(|b| model.mat(0, lay.emb_block(b)))
+        .collect();
+    let mut cw = Vec::new();
+    pack(&blocks, &mut cw);
+    let mut cm = Vec::new();
+    multipliers(&blocks, &mut cm);
+    if cm.len() != model.cfg.vocab {
+        return Err("the classifier's blocks don't cover the vocabulary".into());
+    }
+    cm.extend(i32s(model.bytes(lay.rms_final, model.cfg.dim * 4)));
+    Ok((cw, cm))
+}
+
+impl Wgpu {
     /// The card, the kernels for this model's shape, and the weights of the layers in `share`
     /// uploaded, with the classifier's if it holds the last one. `card` is an index in
     /// [`cards`]; `None` takes the one the system prefers.
@@ -658,10 +745,9 @@ impl Gpu {
         max_rows: usize,
         card: Option<usize>,
         share: Range<usize>,
-    ) -> Result<Gpu, String> {
+    ) -> Result<Wgpu, String> {
         let c = model.cfg;
         let lay = &model.lay;
-        let ll = lay.layer;
         let (dim, hs, nh, nkv, hid, vocab) = (
             c.dim,
             c.head_size(),
@@ -671,11 +757,7 @@ impl Gpu {
             c.vocab,
         );
         let (qd, kvd) = (c.q_dim(), c.kv_dim());
-        if hs % 4 != 0 || hs > MAX_HEAD {
-            return Err(format!(
-                "a head of {hs} values: the GPU engine takes multiples of 4 up to {MAX_HEAD}"
-            ));
-        }
+        let d = dims(&c)?;
         let adapter = match card {
             None => {
                 let instance =
@@ -710,28 +792,6 @@ impl Gpu {
 
         let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), qd.div_ceil(4), hid.div_ceil(4));
         let nq = qd + 2 * kvd;
-        let d = Dims {
-            dim,
-            nh,
-            nkv,
-            vocab,
-            eps: u32::try_from(c.eps()).map_err(|_| "epsilon over 32 bits".to_string())?,
-            attn2: i32::try_from((c.attn_mult as i64 * LOG2E_Q16) >> 16)
-                .map_err(|_| "attention scale over 32 bits".to_string())?,
-            qkn: c.qk_norm(),
-            qw: kw_dim.max(kw_qd).max(kw_hid),
-            acs: nq.max(2 * hid).max(dim),
-            w_wo: kw_dim * p4(nq),
-            w_w13: kw_dim * p4(nq) + kw_qd * p4(dim),
-            w_w2: kw_dim * p4(nq) + kw_qd * p4(dim) + kw_dim * p4(2 * hid),
-            m_wo: nq,
-            m_w13: nq + dim,
-            m_w2: nq + dim + 2 * hid,
-            n_att: nq + dim + 2 * hid + dim,
-            n_ffn: nq + dim + 2 * hid + dim + dim,
-            n_q: nq + dim + 2 * hid + dim + 2 * dim,
-            n_k: nq + dim + 2 * hid + dim + 2 * dim + hs,
-        };
 
         let lay_ = Layouts {
             rows: bgl(
@@ -1011,33 +1071,8 @@ impl Gpu {
         let mut weight_bytes = 0;
         let mut layers = Vec::with_capacity(share.len());
         for l in share.clone() {
-            let base = lay.layer_base(l);
-            let mat = |m| model.mat(base, m);
-            let (qkv, wo, w13, w2) = (
-                [mat(ll.wq), mat(ll.wk), mat(ll.wv)],
-                [mat(ll.wo)],
-                [mat(ll.w1), mat(ll.w3)],
-                [mat(ll.w2)],
-            );
-            let mut w = Vec::new();
-            pack(&qkv, &mut w);
-            pack(&wo, &mut w);
-            pack(&w13, &mut w);
-            pack(&w2, &mut w);
+            let (w, m) = layer_weights(model, l, d.qkn);
             debug_assert_eq!(w.len(), d.w_w2 + kw_hid * p4(dim));
-            let mut m = Vec::new();
-            multipliers(&qkv, &mut m);
-            multipliers(&wo, &mut m);
-            multipliers(&w13, &mut m);
-            multipliers(&w2, &mut m);
-            m.extend(i32s(model.bytes(base + ll.rms_att, dim * 4)));
-            m.extend(i32s(model.bytes(base + ll.rms_ffn, dim * 4)));
-            if d.qkn {
-                m.extend(i32s(model.bytes(base + ll.q_norm, hs * 4)));
-                m.extend(i32s(model.bytes(base + ll.k_norm, hs * 4)));
-            } else {
-                m.extend(std::iter::repeat_n(0, 2 * hs));
-            }
             weight_bytes += w.len() * 4 + m.len() * 4;
             let wb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: None,
@@ -1081,17 +1116,7 @@ impl Gpu {
         }
         let mut cls = None;
         if share.end == c.n_layers {
-            let blocks: Vec<_> = (0..lay.n_emb)
-                .map(|b| model.mat(0, lay.emb_block(b)))
-                .collect();
-            let mut cw = Vec::new();
-            pack(&blocks, &mut cw);
-            let mut cm = Vec::new();
-            multipliers(&blocks, &mut cm);
-            if cm.len() != vocab {
-                return Err("the classifier's blocks don't cover the vocabulary".into());
-            }
-            cm.extend(i32s(model.bytes(lay.rms_final, dim * 4)));
+            let (cw, cm) = classifier_weights(model)?;
             weight_bytes += cw.len() * 4 + cm.len() * 4;
             let cls_w = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: None,
@@ -1111,7 +1136,7 @@ impl Gpu {
                 weight_bytes as f64 / 1e9
             ));
         }
-        Ok(Gpu {
+        Ok(Wgpu {
             device,
             queue,
             name,
