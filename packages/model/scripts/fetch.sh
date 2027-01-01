@@ -3,7 +3,7 @@
 # NEURON_FETCH_SMOLLM2=1 also SmolLM2-360M-Instruct, with NEURON_FETCH_SMOLLM2_1_7B=1
 # SmolLM2-1.7B-Instruct, with NEURON_FETCH_QWEN3_1_7B=1 Qwen3-1.7B and with
 # NEURON_FETCH_QWEN3_4B=1 Qwen3-4B-Instruct-2507, all Apache-2.0), their
-# tokenizers, and the scorecard's held-out stories, and checks each SHA-256 so everyone converts
+# tokenizers (with NEURON_FETCH_QWEN3_8B=tokenizer Qwen3-8B's alone), and the scorecard's held-out stories, and checks each SHA-256 so everyone converts
 # and scores the exact same files.
 #
 # stories15M's 32,000-token vocabulary (tokenizer.bin, from karpathy/llama2.c) is the
@@ -90,6 +90,20 @@ if [ "${NEURON_FETCH_QWEN3_4B:-0}" = "1" ] || [ "${NEURON_FETCH_QWEN3_4B:-0}" = 
     fetch qwen3-4b-instruct-2507/model-00002-of-00003.safetensors 0b48adbb1f60e901153d91907ba11ce63bd4b8b584482e730f48808d055dfba1 "$hf/model-00002-of-00003.safetensors" 3600
     fetch qwen3-4b-instruct-2507/model-00003-of-00003.safetensors 7dd39ccca5e4de123c74c14af44c9bf2eb75df33b4614382af0134528e060d5d "$hf/model-00003-of-00003.safetensors" 3600
   fi
+fi
+# Qwen3-8B's tokenizer and config (Qwen, Apache-2.0; its LICENSE comes with it) at a pinned
+# revision, with NEURON_FETCH_QWEN3_8B=tokenizer: what the terminal's driver needs to talk to
+# Qwen3-8B, 14B or 32B once the chain holds it. The three have the same tokenizer and chat
+# format (tokenizer.json and tokenizer_config.json are the same bytes), so this one serves all of
+# them. Their weights aren't fetched here.
+if [ "${NEURON_FETCH_QWEN3_8B:-0}" = "tokenizer" ]; then
+  hf="https://huggingface.co/Qwen/Qwen3-8B/resolve/b968826d9c46dd6066d109eabc6255188de91218"
+  mkdir -p "$dir/qwen3-8b"
+  fetch qwen3-8b/LICENSE 832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e "$hf/LICENSE"
+  fetch qwen3-8b/config.json f7c4eadfbbf522470667b797a3c89be2524832d2d599797248dc304fff447c30 "$hf/config.json"
+  fetch qwen3-8b/generation_config.json 2325da0f15bb848e018c5ae071b7943332e9f871d6b60e2ed22ca97d4cb993d2 "$hf/generation_config.json"
+  fetch qwen3-8b/tokenizer.json aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4 "$hf/tokenizer.json"
+  fetch qwen3-8b/tokenizer_config.json d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101 "$hf/tokenizer_config.json"
 fi
 # Satoshi (Indian Type Foundry), the site's typeface, for the pictures of readers' characters
 # (apps/api/profile/picture-files.ts): only with NEURON_FETCH_FONTS=1 (the terminal's image sets it). The site

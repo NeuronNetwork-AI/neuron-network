@@ -19,7 +19,7 @@ export type ModelsParts = { allowed: Allowed; nodeUrl: () => string; lane: boole
 const LIST = { summary: "The models live on the chain, with their machines and file sizes. Costs 2 calls", response: ListAnswers };
 const PROGRESS = { summary: "How much of an announced model's file the node has. Costs 5 calls", params: UploadedModel, response: UploadAnswers };
 const PIECE = {
-  summary: "The next piece of a model's file, from the key that adds models. Costs 5 calls",
+  summary: "The next piece of an announced model's file, signed by the key that adds models or sent under a sender's name. Costs 5 calls",
   consumes: ["application/octet-stream"],
   params: UploadedModel,
   querystring: PiecePlace,

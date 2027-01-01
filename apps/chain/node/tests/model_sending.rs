@@ -40,17 +40,22 @@ fn refusal(status: u16, error: &str, message: &str) -> Reply {
     (status, json!({"error": error, "message": message}))
 }
 
+const FILE_OF: ModelFile = ModelFile {
+    model: MODEL,
+    sha256: [7; 32],
+    length: 10,
+};
+
 async fn send_to(address: &str, token: Option<&str>) -> Sent {
-    let file = ModelFile {
-        model: MODEL,
-        sha256: [7; 32],
-        length: 10,
-    };
     let authority = Keypair::new_from_array([62; 32]);
+    sent_by(address, token, Some(&authority)).await
+}
+
+async fn sent_by(address: &str, token: Option<&str>, authority: Option<&Keypair>) -> Sent {
     let token = token.map(str::to_string);
     let mut said = Vec::new();
     let say = |line: &str| said.push(line.to_string());
-    let sending = upload::send(address, token, &authority, &file, FILE, PIECE, say);
+    let sending = upload::send(address, token, authority, &FILE_OF, FILE, PIECE, say);
     let ended = tokio::time::timeout(TIME_TO_END, sending).await;
     let ended = ended
         .expect("the sending went on")
@@ -235,4 +240,41 @@ async fn every_call_carries_the_nodes_token() {
             ("GET".into(), path, token),
         ]
     );
+}
+
+#[tokio::test]
+async fn without_the_key_each_piece_carries_a_name_made_from_the_file_and_waits_while_another_sends(
+) {
+    let node = ReceivingNode::that_answers([
+        progress("no file", 0),
+        refusal(409, "taken", "Another sender is sending this file."),
+        progress("no file", 5),
+        progress("ready", 10),
+        progress("ready", 10),
+    ])
+    .await;
+
+    let sent = sent_by(&node.url, None, None).await;
+
+    assert_eq!(sent.ended.unwrap().status, "ready");
+    assert!(
+        sent.said[0].ends_with("Another sender is sending this file.; trying again in 2s"),
+        "{:?}",
+        sent.said
+    );
+    let name = upload::sender_name("the chain", &MODEL, FILE);
+    let posts: Vec<_> = node
+        .calls()
+        .into_iter()
+        .filter(|c| c.method == "POST")
+        .collect();
+    assert_eq!(posts.len(), 3);
+    for call in posts {
+        assert_eq!(
+            (call.sender.as_deref(), call.signed),
+            (Some(name.as_str()), false)
+        );
+    }
+    assert_eq!(name, upload::sender_name("the chain", &MODEL, FILE));
+    assert_ne!(name, upload::sender_name("another chain", &MODEL, FILE));
 }

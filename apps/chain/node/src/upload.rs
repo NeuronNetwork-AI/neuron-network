@@ -3,20 +3,31 @@
 //! machine it runs on. `neuron-node model upload` is the sending end ([`send`]).
 //!
 //! The chain has to say the model is coming first (an announcement, `neuron_sequencer::added`): that
-//! gives the file's hash and length. Each piece is signed by the lane's authority, the key that
-//! signed the announcement, over the chain, the model, where the piece goes and the piece's own
-//! hash ([`message`]). The signature is checked before any of the piece is read, so nobody else can
-//! make a node store or hash anything.
+//! gives the file's hash and length, and no piece is taken for a model that isn't announced, is live
+//! already, or past that length. A piece comes one of two ways:
+//!
+//! - **Signed** by the lane's authority, the key that signed the announcement, over the chain, the
+//!   model, where the piece goes and the piece's own hash ([`message`]). The signature is checked
+//!   before any of the piece is read. Whole, the file takes the model's place, and the node checks
+//!   it against the announced hash like any other (`crate::models`).
+//! - **Without the key**, from a sender that gives a name of its own in `X-Neuron-Sender`
+//!   ([`sender_name`]), so a file can be sent from any machine that has it. The file is then its
+//!   sender's until `HELD_FOR` after its last piece: another name's pieces are refused before any of
+//!   them is read, and after that another may start the file again from the beginning. One such
+//!   piece is read at a time, and only while the disk keeps room for the rest of every announced
+//!   file and the chain's reserve. The node hashes the file as it arrives, and checks the whole
+//!   before its last piece goes in: one that isn't the announced file is thrown away. A signed piece
+//!   always takes over a file sent without the key, which starts again from the beginning.
 //!
 //! - `GET /sync/upload/<model>`: how much of the file is here and what came of it ([`Progress`]).
 //! - `POST /sync/upload/<model>?at=<offset>`: the next piece, `MAX_PIECE` bytes at most, with its
-//!   SHA-256 in `X-Neuron-Sha256` (hex) and the signature in `X-Neuron-Signature` (base64). Pieces
-//!   go in order. One for another place gets 409 and `have`, where the next one goes, which is how
-//!   a sender that was cut off finds its place again.
+//!   SHA-256 in `X-Neuron-Sha256` (hex), and the signature in `X-Neuron-Signature` (base64) or the
+//!   sender's name in `X-Neuron-Sender`. Pieces go in order. One for another place gets 409 and
+//!   `have`, where the next one goes, which is how a sender that was cut off finds its place again.
 //!
-//! What has arrived is kept in `models/<address>.nllm.upload`, across restarts too. Whole, it takes
-//! the place of the model's file, which the node then checks against the announced hash like any
-//! other (`crate::models`).
+//! What has arrived is kept in `models/<address>.nllm.upload`, across restarts too, and the name of
+//! a sender without the key in `models/<address>.nllm.sender`. Whole, it takes the place of the
+//! model's file.
 
 // What went wrong is the answer the sender gets, as it is.
 #![allow(clippy::result_large_err)]
@@ -40,7 +51,7 @@ use {
         Json, Router,
     },
     base64::{engine::general_purpose::STANDARD, Engine},
-    log::info,
+    log::{info, warn},
     neuron_sequencer::{
         added::ModelRecord,
         lane::{self, Rules},
@@ -53,12 +64,13 @@ use {
     solana_signature::Signature,
     solana_signer::Signer,
     std::{
+        collections::HashMap,
         fs::OpenOptions,
-        io::Write,
+        io::{Read, Write},
         path::{Path, PathBuf},
         str::FromStr,
         sync::Arc,
-        time::{Duration, Instant},
+        time::{Duration, Instant, SystemTime},
     },
 };
 
@@ -71,11 +83,32 @@ const PIECE_TIMEOUT: Duration = Duration::from_secs(300);
 pub const HEADING: &str = "Neuron Network: a piece of a model's file";
 pub const SHA_HEADER: &str = "x-neuron-sha256";
 pub const SIGNATURE_HEADER: &str = "x-neuron-signature";
+pub const SENDER_HEADER: &str = "x-neuron-sender";
 const EXTENSION: &str = "nllm.upload";
+const SENDER_EXTENSION: &str = "nllm.sender";
+/// How long a file sent without the key stays its sender's after its last piece.
+pub const HELD_FOR: Duration = Duration::from_secs(600);
+/// How long a sender's name may be, in letters, digits, `-` and `_`.
+const NAME_LENGTHS: std::ops::RangeInclusive<usize> = 32..=128;
+/// How much of the file `sender_name` reads.
+const NAMED_FROM: usize = 64 << 20;
+/// The first line of what a sender's name is made from.
+const NAME_HEADING: &str = "Neuron Network: who sends a model's file";
+const READ_AT_ONCE: usize = 1 << 20;
 
 /// What the authority signs to send the piece with this SHA-256 (hex), which goes at `at`.
 pub fn message(genesis: &str, model: &Pubkey, at: u64, sha256: &str) -> String {
     format!("{HEADING}\n{genesis}\n{model}\n{at}\n{sha256}")
+}
+
+/// The name `neuron-node model upload` gives when it sends without the key. It is made from the
+/// file's first 64 MiB, so the same file sent again, from any machine, carries on where it
+/// stopped, and a sender without the file can't tell it.
+pub fn sender_name(genesis: &str, model: &Pubkey, blob: &[u8]) -> String {
+    let mut name = Sha256::new();
+    name.update(format!("{NAME_HEADING}\n{genesis}\n{model}\n"));
+    name.update(&blob[..blob.len().min(NAMED_FROM)]);
+    hex::encode(name.finalize())
 }
 
 /// How far a model's file is on a node.
@@ -102,6 +135,18 @@ pub fn partial(data_dir: &Path, model: &Pubkey) -> PathBuf {
     models::path(data_dir, model).with_extension(EXTENSION)
 }
 
+/// Where the name of the sender without the key whose file is arriving is kept: the SHA-256 of
+/// the name it gave.
+pub fn sender_path(data_dir: &Path, model: &Pubkey) -> PathBuf {
+    models::path(data_dir, model).with_extension(SENDER_EXTENSION)
+}
+
+/// Removes what had arrived of a model's file, and who sent it.
+pub fn forget(data_dir: &Path, model: &Pubkey) {
+    let _ = std::fs::remove_file(partial(data_dir, model));
+    let _ = std::fs::remove_file(sender_path(data_dir, model));
+}
+
 /// For a node that starts: puts a file that had arrived whole in its place, and removes what arrived
 /// of models that no longer wait for one. `waiting`: the length of a model's file, if it does.
 pub fn tidy(data_dir: &Path, waiting: impl Fn(&Pubkey) -> Option<u64>) {
@@ -125,6 +170,23 @@ pub fn tidy(data_dir: &Path, waiting: impl Fn(&Pubkey) -> Option<u64>) {
             }
             _ => std::fs::remove_file(entry.path()),
         };
+    }
+    // Who sends a file that has stopped arriving, or has arrived.
+    let Ok(entries) = std::fs::read_dir(data_dir.join(MODELS_DIR)) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name.strip_suffix(SENDER_EXTENSION) else {
+            continue;
+        };
+        if !entry
+            .path()
+            .with_file_name(format!("{stem}{EXTENSION}"))
+            .exists()
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -255,9 +317,140 @@ async fn progress(
     }
 }
 
+/// What a node keeps of the files being sent to it (`Node::uploads`).
+pub struct Uploads {
+    /// Held while a piece is written: two senders would write over each other.
+    writing: tokio::sync::Mutex<()>,
+    /// Held while a piece sent without the key arrives, so that only one at a time is read.
+    reading: tokio::sync::Semaphore,
+    /// The SHA-256 so far of each file arriving without the key, and how far it is.
+    sums: std::sync::Mutex<HashMap<Pubkey, (u64, Sha256)>>,
+}
+
+impl Default for Uploads {
+    fn default() -> Uploads {
+        Uploads {
+            writing: tokio::sync::Mutex::new(()),
+            reading: tokio::sync::Semaphore::new(1),
+            sums: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+}
+
+impl Uploads {
+    fn sums(&self) -> std::sync::MutexGuard<'_, HashMap<Pubkey, (u64, Sha256)>> {
+        self.sums.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The SHA-256 of the first `have` bytes of `tmp`: as it was kept, or read again (after a
+    /// restart).
+    fn sum(&self, model: &Pubkey, tmp: &Path, have: u64) -> std::io::Result<Sha256> {
+        let mut sum = Sha256::new();
+        if have == 0 {
+            return Ok(sum);
+        }
+        if let Some((_, kept)) = self.sums().get(model).filter(|(at, _)| *at == have) {
+            return Ok(kept.clone());
+        }
+        let mut file = std::fs::File::open(tmp)?.take(have);
+        let mut buffer = vec![0; READ_AT_ONCE];
+        loop {
+            match file.read(&mut buffer)? {
+                0 => return Ok(sum),
+                n => sum.update(&buffer[..n]),
+            }
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct PieceQuery {
     at: u64,
+}
+
+/// Who sends a piece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Sender {
+    /// The key that adds models: it signed the piece.
+    Key,
+    /// Anyone, by the SHA-256 (hex) of the name it gave.
+    Named(String),
+}
+
+const BY_KEY: &str = "The key that adds models is sending this file. Send it again once that is done, if it isn't live by then.";
+const BY_ANOTHER: &str = "Another sender is sending this file. It is taken from the beginning again once nothing of it has arrived for 10 minutes.";
+
+/// Whose the file arriving for a model is, to `sender`.
+enum Standing {
+    /// `sender`'s own: it carries on where it is.
+    Theirs,
+    /// Nothing is here, or what is may go: `sender` starts the file from the beginning.
+    Free,
+    /// Another sender's.
+    Taken(&'static str),
+}
+
+fn standing(data_dir: &Path, model: &Pubkey, sender: &Sender) -> Standing {
+    let (tmp, named) = (partial(data_dir, model), sender_path(data_dir, model));
+    let holder = std::fs::read_to_string(&named).ok();
+    if !tmp.exists() && holder.is_none() {
+        return Standing::Free;
+    }
+    let quiet = [&tmp, &named]
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+        .max()
+        .and_then(|last| SystemTime::now().duration_since(last).ok())
+        .unwrap_or(Duration::ZERO);
+    match (sender, holder) {
+        (Sender::Key, None) => Standing::Theirs,
+        (Sender::Key, Some(_)) => Standing::Free,
+        (Sender::Named(_), None) => Standing::Taken(BY_KEY),
+        (Sender::Named(me), Some(them)) if *me == them => Standing::Theirs,
+        (Sender::Named(_), Some(_)) if quiet >= HELD_FOR => Standing::Free,
+        (Sender::Named(_), Some(_)) => Standing::Taken(BY_ANOTHER),
+    }
+}
+
+/// `sender` starts `model`'s file from the beginning: what was here goes.
+fn start(node: &Node, model: &Pubkey, sender: &Sender) -> std::io::Result<()> {
+    forget(node.data_dir(), model);
+    node.uploads.sums().remove(model);
+    match sender {
+        Sender::Key => Ok(()),
+        Sender::Named(who) => std::fs::write(sender_path(node.data_dir(), model), who),
+    }
+}
+
+/// Who sent the piece `headers` come with, or why it can't be taken.
+fn sender_of(a: &Asked, at: u64, sha256: &str, headers: &HeaderMap) -> Result<Sender, Response> {
+    let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if let Some(signed) = text(SIGNATURE_HEADER) {
+        let signature = STANDARD
+            .decode(signed)
+            .ok()
+            .and_then(|b| Signature::try_from(b.as_slice()).ok());
+        let signed = a.authority.zip(signature).is_some_and(|(key, s)| {
+            s.verify(
+                key.as_ref(),
+                message(&a.progress.genesis, &a.file.model, at, sha256).as_bytes(),
+            )
+        });
+        return match signed {
+            true => Ok(Sender::Key),
+            false => Err(refuse(StatusCode::FORBIDDEN, "signature", "Only the key that adds models to this chain can sign their files' pieces, and this isn't signed by it.")),
+        };
+    }
+    let named = text(SENDER_HEADER).filter(|name| {
+        NAME_LENGTHS.contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    });
+    match named {
+        Some(name) => Ok(Sender::Named(hex::encode(Sha256::digest(name)))),
+        None => Err(refuse(StatusCode::FORBIDDEN, "signature", "A piece is signed by the key that adds models to this chain, or comes with its sender's name in X-Neuron-Sender: 32 to 128 letters, digits, - or _.")),
+    }
 }
 
 async fn receive(
@@ -284,30 +477,39 @@ async fn receive(
         Ok(Err(refused)) => return refused,
         Err(_) => return busy(),
     };
-    let text = |name: &str| {
-        head.headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_string()
+    let sha256 = head
+        .headers
+        .get(SHA_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let sender = match sender_of(&a, at, &sha256, &head.headers) {
+        Ok(sender) => sender,
+        Err(refused) => return refused,
     };
-    let sha256 = text(SHA_HEADER);
-    let signature = STANDARD
-        .decode(text(SIGNATURE_HEADER))
-        .ok()
-        .and_then(|b| Signature::try_from(b.as_slice()).ok());
-    let signed = a.authority.zip(signature).is_some_and(|(key, s)| {
-        s.verify(
-            key.as_ref(),
-            message(&a.progress.genesis, &a.file.model, at, &sha256).as_bytes(),
-        )
-    });
-    if !signed {
-        return refuse(StatusCode::FORBIDDEN, "signature", "Only the key that adds models to this chain can send their files, and this isn't signed by it.");
-    }
     if a.progress.status != "no file" || a.progress.have == a.file.length {
         return Json(a.progress).into_response();
     }
+    let _reading = match &sender {
+        Sender::Key => None,
+        Sender::Named(_) => {
+            let (looks, who, key) = (node.clone(), sender.clone(), a.file.model);
+            let now = tokio::task::spawn_blocking(move || standing(looks.data_dir(), &key, &who));
+            if let Ok(Standing::Taken(why)) = now.await {
+                return refuse(StatusCode::CONFLICT, "taken", why);
+            }
+            match node.uploads.reading.try_acquire() {
+                Ok(permit) => Some(permit),
+                Err(_) => {
+                    return refuse(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "busy",
+                        "Another piece sent without the key is arriving. Send it again.",
+                    )
+                }
+            }
+        }
+    };
     let room = (a.file.length - at.min(a.file.length)).min(MAX_PIECE as u64) as usize;
     let piece = match tokio::time::timeout(PIECE_TIMEOUT, to_bytes(body, room)).await {
         Ok(Ok(piece)) if !piece.is_empty() => piece,
@@ -326,11 +528,15 @@ async fn receive(
             )
         }
     };
-    // One at a time from here: two senders would write over each other.
-    let _one = node.uploads.lock().await;
+    let _one = node.uploads.writing.lock().await;
     let writes = node.clone();
+    let piece = Piece {
+        at,
+        sha256,
+        bytes: piece,
+    };
     match tokio::task::spawn_blocking(move || {
-        store(&writes, &a.file, at, &sha256, &piece).and_then(|()| asked(&writes, &model))
+        store(&writes, &a.file, &piece, &sender).and_then(|()| asked(&writes, &model))
     })
     .await
     {
@@ -340,20 +546,49 @@ async fn receive(
     }
 }
 
-/// Puts `piece` at the end of what is here of `file`, which has to be `at`. With the last one the
-/// file is whole and takes its place.
-fn store(
-    node: &Node,
-    file: &ModelFile,
+/// A piece that has arrived: where it goes, the SHA-256 its sender gave, and its bytes.
+struct Piece {
     at: u64,
-    sha256: &str,
-    piece: &Bytes,
-) -> Result<(), Response> {
-    if hex::encode(Sha256::digest(piece)) != sha256 {
+    sha256: String,
+    bytes: Bytes,
+}
+
+/// How much of the files announced and not here yet is still to arrive, with `file` at `have`.
+fn left_to_arrive(node: &Node, file: &ModelFile, have: u64) -> u64 {
+    let Some(upcoming) = node.upcoming() else {
+        return file.length.saturating_sub(have);
+    };
+    let length = |path: PathBuf| std::fs::metadata(path).map_or(0, |m| m.len());
+    let left = |m: &models::UpcomingModel| match m.file.model == file.model {
+        true => file.length.saturating_sub(have),
+        // Whole and in its place, and the node hasn't got to it yet.
+        false
+            if m.why.is_none()
+                && length(models::path(node.data_dir(), &m.file.model)) == m.file.length =>
+        {
+            0
+        }
+        false => m
+            .file
+            .length
+            .saturating_sub(length(partial(node.data_dir(), &m.file.model))),
+    };
+    let waiting = upcoming
+        .list()
+        .into_iter()
+        .filter(|m| m.status == "no file");
+    waiting.map(|m| left(&m)).sum()
+}
+
+/// Puts `piece` at the end of what is here of `file`, which has to be where it goes. With the
+/// last one the file is whole and takes its place. A file sent without the key is hashed as it
+/// arrives, and thrown away before its last piece goes in unless it is the announced one.
+fn store(node: &Node, file: &ModelFile, piece: &Piece, sender: &Sender) -> Result<(), Response> {
+    if hex::encode(Sha256::digest(&piece.bytes)) != piece.sha256 {
         return Err(refuse(
             StatusCode::BAD_REQUEST,
             "piece",
-            "The piece doesn't have the SHA-256 it was signed with. Send it again.",
+            "The piece doesn't have the SHA-256 it was sent with. Send it again.",
         ));
     }
     let failed = |e: std::io::Error| {
@@ -370,19 +605,49 @@ fn store(
     );
     let dir = dest.parent().expect("a file in a folder");
     std::fs::create_dir_all(dir).map_err(failed)?;
+    match standing(data_dir, &file.model, sender) {
+        Standing::Taken(why) => return Err(refuse(StatusCode::CONFLICT, "taken", why)),
+        Standing::Free => start(node, &file.model, sender).map_err(failed)?,
+        Standing::Theirs => {}
+    }
     let have = std::fs::metadata(&tmp).map_or(0, |m| m.len());
-    if at != have {
-        let body = json!({"error": "at", "message": format!("The next piece goes at {have}, not {at}."), "have": have});
+    if piece.at != have {
+        let body = json!({"error": "at", "message": format!("The next piece goes at {have}, not {}.", piece.at), "have": have});
         return Err((StatusCode::CONFLICT, Json(body)).into_response());
     }
-    if let Some(why) = no_room(disk::free(dir), file.length.saturating_sub(have)) {
+    let left = match sender {
+        Sender::Key => file.length.saturating_sub(have),
+        Sender::Named(_) => left_to_arrive(node, file, have),
+    };
+    if let Some(why) = no_room(disk::free(dir), left) {
         return Err(refuse(StatusCode::INSUFFICIENT_STORAGE, "disk", why));
     }
+    let whole = have + piece.bytes.len() as u64 == file.length;
+    let sum = match sender {
+        Sender::Key => None,
+        Sender::Named(_) => {
+            let mut sum = node.uploads.sum(&file.model, &tmp, have).map_err(failed)?;
+            sum.update(&piece.bytes);
+            let hashed: [u8; 32] = sum.clone().finalize().into();
+            if whole && hashed != file.sha256 {
+                forget(data_dir, &file.model);
+                node.uploads.sums().remove(&file.model);
+                warn!("model {}: a file sent without the key isn't the one announced, and was thrown away", file.model);
+                return Err(refuse(StatusCode::BAD_REQUEST, "file", "The whole file doesn't have the SHA-256 the chain announced for it, so what had arrived was thrown away."));
+            }
+            Some(sum)
+        }
+    };
     if have == 0 {
         info!(
-            "model {}: its file is being sent here, {:.1} MB",
+            "model {}: its file is being sent here, {:.1} MB{}",
             file.model,
-            file.length as f64 / 1e6
+            file.length as f64 / 1e6,
+            if sum.is_some() {
+                ", without the key"
+            } else {
+                ""
+            }
         );
     }
     let mut out = OpenOptions::new()
@@ -398,18 +663,25 @@ fn store(
             .open(&tmp)
             .and_then(|f| f.set_len(have));
     };
-    if let Err(e) = out.write_all(piece).and_then(|()| out.sync_data()) {
+    if let Err(e) = out.write_all(&piece.bytes).and_then(|()| out.sync_data()) {
         drop(out);
         cut_back();
         return Err(failed(e));
     }
     drop(out);
-    if have + piece.len() as u64 == file.length {
+    if let Some(sum) = sum {
+        node.uploads
+            .sums()
+            .insert(file.model, (have + piece.bytes.len() as u64, sum));
+    }
+    if whole {
         if let Err(e) = std::fs::rename(&tmp, &dest) {
             // Without its last piece it is asked for again.
             cut_back();
             return Err(failed(e));
         }
+        let _ = std::fs::remove_file(sender_path(data_dir, &file.model));
+        node.uploads.sums().remove(&file.model);
         let _ = sync_dir(dir);
         info!(
             "model {}: its whole file has arrived, at {}",
@@ -474,11 +746,13 @@ impl Receiver {
             Some(m) => format!("{} answered: {m}", self.base),
             None => format!("{} answered {status}", self.base),
         };
-        // A full disk stays full; the rest of these pass.
+        // A full disk stays full; the rest of these pass, and a file another sender has is free
+        // again once it stops.
         let passes = status.as_u16() == 429
             || status.as_u16() == 408
             || (status.is_server_error() && status.as_u16() != 507)
-            || said["error"] == "piece";
+            || said["error"] == "piece"
+            || said["error"] == "taken";
         if passes {
             return Ok(Said::Later(why));
         }
@@ -508,11 +782,12 @@ impl Patience {
 
 /// Sends `blob`, the file of the announced model `file`, to the node at `to` (its RPC address, or a
 /// site that passes /sync on to it), carrying on where an earlier try stopped, and waits until the
-/// node has checked it. `say` is told how it goes.
+/// node has checked it. Each piece is signed by `authority`, or without it sent under the name
+/// [`sender_name`] makes from the file. `say` is told how it goes.
 pub async fn send(
     to: &str,
     token: Option<String>,
-    authority: &Keypair,
+    authority: Option<&Keypair>,
     file: &ModelFile,
     blob: &[u8],
     piece: usize,
@@ -551,6 +826,7 @@ pub async fn send(
     }
     let (started, first) = (Instant::now(), progress.have);
     let mut told = Instant::now();
+    let mut name = None;
     while progress.status == "no file" && progress.have < file.length {
         let at = progress.have;
         let end = (at + piece.clamp(1, MAX_PIECE) as u64).min(file.length);
@@ -558,16 +834,23 @@ pub async fn send(
             .get(at as usize..end as usize)
             .context("the file is shorter than the chain says")?;
         let sha256 = hex::encode(Sha256::digest(bytes));
-        let signature = STANDARD.encode(
-            authority
-                .sign_message(message(&progress.genesis, &file.model, at, &sha256).as_bytes())
-                .as_ref(),
-        );
+        let (header, value) = match authority {
+            Some(key) => {
+                let signed = message(&progress.genesis, &file.model, at, &sha256);
+                let signature = key.sign_message(signed.as_bytes());
+                (SIGNATURE_HEADER, STANDARD.encode(signature.as_ref()))
+            }
+            None => (
+                SENDER_HEADER,
+                name.get_or_insert_with(|| sender_name(&progress.genesis, &file.model, blob))
+                    .clone(),
+            ),
+        };
         let request = node
             .http
             .post(format!("{path}?at={at}"))
             .header(SHA_HEADER, &sha256)
-            .header(SIGNATURE_HEADER, signature)
+            .header(header, value)
             .body(bytes.to_vec());
         match node.ask(request).await? {
             Said::Progress(p) => {

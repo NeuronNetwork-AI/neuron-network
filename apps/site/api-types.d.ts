@@ -1026,7 +1026,7 @@ export interface paths {
             };
         };
         put?: never;
-        /** The next piece of a model's file, from the key that adds models. Costs 5 calls */
+        /** The next piece of an announced model's file, signed by the key that adds models or sent under a sender's name. Costs 5 calls */
         post: {
             parameters: {
                 query?: {
@@ -1038,6 +1038,8 @@ export interface paths {
                     "x-neuron-sha256"?: string;
                     /** @description The signature of the key that adds models, in base64 */
                     "x-neuron-signature"?: string;
+                    /** @description Without a signature: the sender's own name, 32 to 128 letters, digits, - or _. The file is that sender's until 10 minutes after its last piece */
+                    "x-neuron-sender"?: string;
                 };
                 path: {
                     /** @description An account on the chain, in base58 */
@@ -1087,7 +1089,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "query" | "piece";
+                            error: "query" | "piece" | "file";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */
@@ -1163,7 +1165,7 @@ export interface paths {
                              * @description What went wrong, for the page
                              * @enum {string}
                              */
-                            error: "refused" | "at";
+                            error: "refused" | "at" | "taken";
                             /** @description What to tell the reader */
                             message: string;
                             /** @description Seconds until it is worth trying again */

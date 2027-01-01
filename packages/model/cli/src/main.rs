@@ -1040,14 +1040,27 @@ fn chat_info(a: &Args) {
             path.display()
         )
     });
-    let blob = read(&path);
-    let model = Model::parse_for(&blob, Rules::Machine).expect("a model blob");
+    // Mapped rather than read: a big model's file is tens of GB, more than the machine that asks
+    // has memory for, and only reading it through once for its hashes is needed here. The file
+    // is only read.
+    let opened = std::fs::File::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mapped = unsafe { memmap2::Mmap::map(&opened) }
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let blob: &[u8] = &mapped;
+    let model = Model::parse_for(blob, Rules::Machine).expect("a model blob");
     let (cfg, lay) = (model.cfg, model.lay);
     // As genesis stores it: in accounts of at most 10 MiB if every unit fits one, otherwise
     // the way a chain with room for big models does, each oversized layer in its own account.
-    let lens = genesis_part_lens(&blob)
-        .or_else(|_| genesis_part_lens_big(&blob))
-        .expect("the model fits in parts");
+    // A model that only the model lane takes, such as Qwen3-8B under the rules for bigger
+    // models, is in the lane's 10 MiB accounts, and no program runs it.
+    let lens = genesis_part_lens(blob)
+        .or_else(|_| genesis_part_lens_big(blob))
+        .unwrap_or_else(|_| {
+            let starts = (0..blob.len()).step_by(MAX_ACCOUNT);
+            starts
+                .map(|at| (blob.len() - at).min(MAX_ACCOUNT))
+                .collect()
+        });
     let big_models = needs_big_accounts(&lens);
     // Parts no program can be handed (over 10 MiB): a Step lists them and they are read in place.
     let in_place: Vec<usize> = (1..lens.len())
@@ -1140,9 +1153,9 @@ fn chat_info(a: &Args) {
         json(dir.trim_end_matches('/')),
         json(&path.display().to_string()),
         blob.len(),
-        sha256_hex(&blob),
+        sha256_hex(blob),
         list(&lens),
-        fingerprint_hex(&blob, lens.len()),
+        fingerprint_hex(blob, lens.len()),
         cfg.bos,
         cfg.eos,
         cfg.n_layers,

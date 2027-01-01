@@ -1607,7 +1607,7 @@ async fn a_models_file_is_sent_to_the_node_by_the_key_that_adds_models() {
     let addr = serve(chain.node.clone()).await;
     let to = format!("http://{addr}");
     let mut said = Vec::new();
-    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| {
+    let there = upload::send(&to, None, Some(&authority()), &file, &second, 50_000, |l| {
         said.push(l.to_string())
     })
     .await
@@ -1630,7 +1630,7 @@ async fn a_models_file_is_sent_to_the_node_by_the_key_that_adds_models() {
         (chain, second)
     });
     let (chain, second) = chain.await.unwrap();
-    let there = upload::send(&to, None, &authority(), &file, &second, 50_000, |l| {
+    let there = upload::send(&to, None, Some(&authority()), &file, &second, 50_000, |l| {
         panic!("{l}")
     })
     .await
@@ -1844,7 +1844,7 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
     let e = upload::send(
         &format!("http://{addr}"),
         None,
-        &authority(),
+        Some(&authority()),
         &file,
         &wrong,
         50_000,
@@ -1861,7 +1861,7 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
     let there = upload::send(
         &format!("http://{addr}"),
         None,
-        &authority(),
+        Some(&authority()),
         &file,
         &second,
         50_000,
@@ -1880,6 +1880,308 @@ async fn sending_a_models_file_carries_on_after_a_restart_and_a_wrong_one_can_be
         chain
     });
     drop(chain.await.unwrap());
+}
+
+/// One piece sent without the key, under the sender's name `name`. The answer's status and body.
+async fn unsigned(
+    addr: SocketAddr,
+    model: &Pubkey,
+    name: &str,
+    at: u64,
+    bytes: &[u8],
+) -> (u16, serde_json::Value) {
+    let sent = reqwest::Client::new()
+        .post(format!("http://{addr}/sync/upload/{model}?at={at}"))
+        .header(upload::SHA_HEADER, hex::encode(Sha256::digest(bytes)))
+        .header(upload::SENDER_HEADER, name)
+        .body(bytes.to_vec())
+        .send()
+        .await
+        .unwrap();
+    (sent.status().as_u16(), sent.json().await.unwrap())
+}
+
+const ONE: &str = "one-sender-0123456789abcdef0123456789";
+const OTHER: &str = "another-sender-0123456789abcdef012345";
+
+#[track_caller]
+fn refused_with(got: (u16, serde_json::Value), status: u16, error: &str) {
+    assert_eq!(
+        (got.0, got.1["error"].as_str()),
+        (status, Some(error)),
+        "{}",
+        got.1
+    );
+}
+
+/// Makes what has arrived of `model`'s file look as if nothing had come for `ago`.
+fn quiet_for(data_dir: &Path, model: &Pubkey, ago: Duration) {
+    let then = std::time::SystemTime::now() - ago;
+    for file in [
+        upload::partial(data_dir, model),
+        upload::sender_path(data_dir, model),
+    ] {
+        if let Ok(f) = std::fs::File::options().write(true).open(file) {
+            f.set_modified(then).unwrap();
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_announced_models_file_is_taken_without_the_key_and_carries_on_after_a_restart() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-unsigned");
+    let (chain, options, file, second) = with_an_announced_model(&dir, &blob, true);
+    let data_dir = chain.node.data_dir().to_path_buf();
+    let addr = serve(chain.node.clone()).await;
+    let half = second.len() / 2;
+    let genesis = chain.node.chain().genesis.genesis_blockhash.clone();
+    let name = upload::sender_name(&genesis, &file.model, &second);
+
+    let first = unsigned(addr, &file.model, &name, 0, &second[..half]).await;
+    chain.node.save_snapshot().unwrap();
+    drop(chain);
+    let chain = open(
+        &NodeOptions {
+            upgrades: UpgradesConfig::default(),
+            ..options.clone()
+        },
+        None,
+    );
+    let addr = serve(chain.node.clone()).await;
+    let mut said = Vec::new();
+    let there = upload::send(
+        &format!("http://{addr}"),
+        None,
+        None,
+        &file,
+        &second,
+        50_000,
+        |l| said.push(l.to_string()),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        (first.0, first.1["have"].as_u64()),
+        (200, Some(half as u64))
+    );
+    assert_eq!(
+        said[0],
+        format!("{:.1} MB of it are there already", half as f64 / 1e6),
+        "{said:?}"
+    );
+    assert_eq!((there.status.as_str(), there.have), ("ready", file.length));
+    assert_eq!(
+        std::fs::read(models::path(&data_dir, &file.model)).unwrap(),
+        second
+    );
+    assert!(!upload::partial(&data_dir, &file.model).exists());
+    assert!(!upload::sender_path(&data_dir, &file.model).exists());
+    let chain = tokio::task::spawn_blocking(move || {
+        chain.until_live(&file.model);
+        chain
+    });
+    let chain = chain.await.unwrap();
+    // Live, it takes nothing more from anyone.
+    let live = unsigned(addr, &file.model, ONE, 0, &second[..1000]).await;
+    assert_eq!((live.0, live.1["status"].as_str()), (200, Some("live")));
+    assert!(!upload::partial(&data_dir, &file.model).exists());
+    drop(chain);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_key_nothing_is_taken_for_a_model_not_announced_nor_past_the_files_length() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-unsigned-refused");
+    let (chain, _, file, second) = with_an_announced_model(&dir, &blob, false);
+    let data_dir = chain.node.data_dir().to_path_buf();
+    let addr = serve(chain.node.clone()).await;
+    let part = upload::partial(&data_dir, &file.model);
+    let first = &second[..1000];
+
+    refused_with(
+        unsigned(addr, &Pubkey::new_unique(), ONE, 0, first).await,
+        404,
+        "none",
+    );
+    refused_with(
+        unsigned(addr, &lane_model(), ONE, 0, first).await,
+        404,
+        "none",
+    );
+    refused_with(
+        unsigned(addr, &file.model, "short", 0, first).await,
+        403,
+        "signature",
+    );
+    refused_with(
+        unsigned(addr, &file.model, &"a".repeat(129), 0, first).await,
+        403,
+        "signature",
+    );
+    refused_with(
+        unsigned(addr, &file.model, &format!("{ONE}."), 0, first).await,
+        403,
+        "signature",
+    );
+    let long = [&second[..], b"more"].concat();
+    refused_with(
+        unsigned(addr, &file.model, ONE, 0, &long).await,
+        413,
+        "size",
+    );
+    let length = file.length as usize;
+    let most = unsigned(addr, &file.model, ONE, 0, &second[..length - 1]).await;
+    let past = unsigned(
+        addr,
+        &file.model,
+        ONE,
+        file.length - 1,
+        &[second[length - 1], 0],
+    )
+    .await;
+
+    assert_eq!(most.1["have"].as_u64(), Some(file.length - 1), "{}", most.1);
+    refused_with(past, 413, "size");
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), file.length - 1);
+    // Taken back: what had arrived goes, and who sent it.
+    chain.send(&[instruction::retract(&authority().pubkey(), &file.model)]);
+    assert!(!part.exists());
+    assert!(!upload::sender_path(&data_dir, &file.model).exists());
+    refused_with(
+        unsigned(addr, &file.model, ONE, 0, first).await,
+        404,
+        "none",
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_sent_without_the_key_that_isnt_the_announced_one_is_thrown_away() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-unsigned-wrong");
+    let (chain, _, file, second) = with_an_announced_model(&dir, &blob, false);
+    let data_dir = chain.node.data_dir().to_path_buf();
+    let addr = serve(chain.node.clone()).await;
+    let mut wrong = second.clone();
+    wrong[200_000] ^= 1;
+    let half = wrong.len() / 2;
+
+    let first = unsigned(addr, &file.model, ONE, 0, &wrong[..half]).await;
+    let last = unsigned(addr, &file.model, ONE, half as u64, &wrong[half..]).await;
+
+    assert_eq!(first.0, 200, "{}", first.1);
+    refused_with(last, 400, "file");
+    assert!(!upload::partial(&data_dir, &file.model).exists());
+    assert!(!upload::sender_path(&data_dir, &file.model).exists());
+    assert!(!models::path(&data_dir, &file.model).exists());
+    // Anyone may send it again, and the right one is taken.
+    let there = upload::send(
+        &format!("http://{addr}"),
+        None,
+        None,
+        &file,
+        &second,
+        50_000,
+        |_| (),
+    )
+    .await
+    .unwrap();
+    assert_eq!(there.status, "ready");
+    drop(chain);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_sent_without_the_key_is_its_senders_until_it_stops_and_the_key_takes_it_over() {
+    let Some(blob) = stories260k() else { return };
+    let dir = temp_dir("upload-unsigned-held");
+    let (chain, _, file, second) = with_an_announced_model(&dir, &blob, false);
+    let data_dir = chain.node.data_dir().to_path_buf();
+    let addr = serve(chain.node.clone()).await;
+    let genesis = chain.node.chain().genesis.genesis_blockhash.clone();
+    let part = upload::partial(&data_dir, &file.model);
+    let sha = |b: &[u8]| hex::encode(Sha256::digest(b));
+
+    assert_eq!(
+        unsigned(addr, &file.model, ONE, 0, &second[..1000]).await.0,
+        200
+    );
+    refused_with(
+        unsigned(addr, &file.model, OTHER, 1000, &second[1000..2000]).await,
+        409,
+        "taken",
+    );
+    assert_eq!(std::fs::metadata(&part).unwrap().len(), 1000);
+    quiet_for(
+        &data_dir,
+        &file.model,
+        upload::HELD_FOR - Duration::from_secs(30),
+    );
+    refused_with(
+        unsigned(addr, &file.model, OTHER, 1000, &second[1000..2000]).await,
+        409,
+        "taken",
+    );
+    quiet_for(
+        &data_dir,
+        &file.model,
+        upload::HELD_FOR + Duration::from_secs(30),
+    );
+    let moved = unsigned(addr, &file.model, OTHER, 1000, &second[1000..2000]).await;
+    let other = unsigned(addr, &file.model, OTHER, 0, &second[..3000]).await;
+    let stopped = unsigned(addr, &file.model, ONE, 1000, &second[1000..2000]).await;
+
+    assert_eq!(
+        (moved.0, moved.1["have"].as_u64()),
+        (409, Some(0)),
+        "{}",
+        moved.1
+    );
+    assert_eq!(
+        (other.0, other.1["have"].as_u64()),
+        (200, Some(3000)),
+        "{}",
+        other.1
+    );
+    refused_with(stopped, 409, "taken");
+
+    // The key's piece starts the file again, and no one else's goes in after it.
+    let key = piece(
+        addr,
+        &genesis,
+        &file.model,
+        &authority(),
+        0,
+        &sha(&second[..500]),
+        &second[..500],
+    )
+    .await;
+    assert_eq!(
+        (key.0, key.1["have"].as_u64()),
+        (200, Some(500)),
+        "{}",
+        key.1
+    );
+    assert!(!upload::sender_path(&data_dir, &file.model).exists());
+    quiet_for(&data_dir, &file.model, upload::HELD_FOR * 10);
+    refused_with(
+        unsigned(addr, &file.model, OTHER, 500, &second[500..1000]).await,
+        409,
+        "taken",
+    );
+    let there = upload::send(
+        &format!("http://{addr}"),
+        None,
+        Some(&authority()),
+        &file,
+        &second,
+        50_000,
+        |_| (),
+    )
+    .await
+    .unwrap();
+    assert_eq!(there.status, "ready");
+    drop(chain);
 }
 
 #[test]

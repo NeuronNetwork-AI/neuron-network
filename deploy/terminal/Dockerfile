@@ -32,11 +32,12 @@ RUN cargo build --release --locked --manifest-path apps/chain/Cargo.toml -p neur
 # The models and tokenizers (pinned by sha256 in fetch.sh), SmolLM2-360M-Instruct included;
 # the scorecard's evaluation stories aren't needed here. SmolLM2 is converted to the on-chain
 # format here (it takes about 3 GB of memory, once), with a context of 2,048 positions; only
-# its tokenizer and config stay beside the converted model. Of Qwen3-4B-Instruct only the
-# tokenizer and config come along (11 MB): a model added to the chain later is read from the
-# node's own copy, and the driver needs its tokenizer to talk to it (TERMINAL_CHAT_MODELS).
+# its tokenizer and config stay beside the converted model. Of Qwen3-4B-Instruct and Qwen3-8B only
+# the tokenizer and config come along (11 MB each; Qwen3-14B and 32B use Qwen3-8B's): a model
+# added to the chain later is read from the node's own copy, and the driver needs its tokenizer
+# to talk to it (TERMINAL_CHAT_MODELS).
 COPY packages/model/scripts/fetch.sh packages/model/scripts/fetch.sh
-RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_QWEN3_4B=tokenizer NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh \
+RUN NEURON_FETCH_SCORECARD=0 NEURON_FETCH_SMOLLM2=1 NEURON_FETCH_QWEN3_4B=tokenizer NEURON_FETCH_QWEN3_8B=tokenizer NEURON_FETCH_FONTS=1 sh packages/model/scripts/fetch.sh \
  && packages/model/target/release/neuron-llm convert --hf smollm2-360m-instruct --ctx 2048 \
  && rm packages/model/weights/smollm2-360m-instruct/model.safetensors
 

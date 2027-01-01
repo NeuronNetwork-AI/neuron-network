@@ -2289,7 +2289,7 @@
         }
       },
       "post": {
-        "summary": "The next piece of a model's file, from the key that adds models. Costs 5 calls",
+        "summary": "The next piece of an announced model's file, signed by the key that adds models or sent under a sender's name. Costs 5 calls",
         "requestBody": {
           "required": true,
           "content": {
@@ -2339,6 +2339,15 @@
             "name": "x-neuron-signature",
             "required": false,
             "description": "The signature of the key that adds models, in base64"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "header",
+            "name": "x-neuron-sender",
+            "required": false,
+            "description": "Without a signature: the sender's own name, 32 to 128 letters, digits, - or _. The file is that sender's until 10 minutes after its last piece"
           }
         ],
         "responses": {
@@ -2407,7 +2416,8 @@
                       "type": "string",
                       "enum": [
                         "query",
-                        "piece"
+                        "piece",
+                        "file"
                       ],
                       "description": "What went wrong, for the page"
                     },
@@ -2538,7 +2548,8 @@
                       "type": "string",
                       "enum": [
                         "refused",
-                        "at"
+                        "at",
+                        "taken"
                       ],
                       "description": "What went wrong, for the page"
                     },
