@@ -613,23 +613,8 @@ impl<'a> Model<'a> {
         Self::assemble(parts, Rules::Chain)
     }
 
-    /// Some of a finalized model's parts, each with where it starts in the whole blob (the
-    /// part holding the header, at 0, is required). Reads outside them panic, so check
-    /// [`Model::has`] (or [`Model::has_unit`]) first.
-    pub fn parse_present(
-        mut parts: Vec<(usize, &'a [u8])>,
-        total: usize,
-    ) -> Result<Model<'a>, Error> {
-        if parts.len() > MAX_PARTS {
-            return Err(Error::BadParts);
-        }
-        parts.sort_unstable_by_key(|p| p.0);
-        for w in parts.windows(2) {
-            if w[0].0 + w[0].1.len() > w[1].0 {
-                return Err(Error::BadParts);
-            }
-        }
-        Self::from_list(parts, total, Rules::Chain)
+    pub fn parse_present(parts: Vec<(usize, &'a [u8])>, total: usize) -> Result<Model<'a>, Error> {
+        Self::parse_present_for(parts, total, Rules::Chain)
     }
 
     /// The whole blob's length (all parts).

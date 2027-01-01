@@ -614,6 +614,19 @@ impl Chain {
         Ok(slot)
     }
 
+    pub fn start_bigger_models(&mut self, data_dir: &Path, slot: Option<Slot>) -> Result<Slot> {
+        let slot = slot.unwrap_or(self.slot() + 1);
+        if slot <= self.slot() {
+            bail!("bigger models can't start at slot {slot}: the chain is at slot {} already. Set [upgrades] bigger_models_from to a later one", self.slot());
+        }
+        let genesis = self.genesis.with_bigger_models_from(data_dir, slot)?;
+        self.rollup
+            .schedule_bigger_models(slot)
+            .map_err(|e| anyhow!(e))?;
+        self.genesis = genesis;
+        Ok(slot)
+    }
+
     // ----- models added after genesis -----
 
     /// The files of the models `record`'s block adds that this chain doesn't hold yet: the

@@ -143,6 +143,49 @@ The weights of a model are gigabytes, so they can't go through transactions (64 
 
 Not part of this: new model types, which need a new neuron-node before the slot a model of that type goes live; changing a live model's prices; and removing a model, since old conversations and replay need it. Each added model puts 32 bytes in every node's memory for each 10 MiB of its weights, and only a node that runs it keeps its file.
 
+How a node handles a file, in the code ([`added.rs`](../apps/chain/sequencer/src/added.rs), [`models.rs`](../apps/chain/node/src/models.rs)):
+
+- `inspect` checks a file as a model: it parses, its length is exact and its vocabulary is well formed. It reads the file under the rules for bigger models ([below](#bigger-models)), and `Prepared` notes which rules the file needs.
+- `Prepared` is a file, checked, with the leaf of each account its weights take: what the block that adds the model puts in the state. The bytes stay in the file. `Prepared::from_hashed_blob` is for a file whose SHA-256 was worked out already. The whole file's hash comes first, because the accounts' addresses follow from it.
+- `apply` is what adding a prepared file in a block does to the model's record: the record once live and the model's terms, or why it doesn't apply.
+- `neuron-node model show`, `place`, `announce` and `upload` map the file instead of reading it into memory, so the machine that sends a 33 GB file doesn't need 33 GB of memory for it. The file is only read. If it changes while it is sent, it has another hash, and the node that gets it refuses it.
+- `Upcoming::due` gives the models the next block can add: the rollup holds their file, their slot has come, and the chain's rules at that slot take the file. It logs once when a model's slot has come without its file, and once when the file is ready but needs the rules for bigger models before they start.
+
+## Bigger models
+
+Built on 2026-12-31, and off on the live chain and on staging. It lets a chain take the files of Qwen3-8B, 14B and 32B, whose sizes are past the chain's old caps and which have an output layer of their own ([docs/model-file.md](model-file.md#who-takes-which-file)).
+
+- **Before the slot, nothing changes.** A model added through the lane is read under the chain's rules, as it always was. A file they refuse, such as one with an output layer of its own, is refused: a block that tries to add it refuses it, and the node that makes the blocks keeps the model waiting and says so in its log. Every block made before the slot replays to the same hashes, with the setting off or set to any later slot.
+- **From the slot,** an added model is read under the rules for bigger models: the sizes its header gives, within the file's sanity limits (every sum inside a layer reads at most 131,071 inputs, and the file plus one session of the whole context is at most 2^48 bytes), and an output layer of its own. An announced model that needs them goes live in the first block at or after both its own slot and this one for which the node has the file ready.
+- **The rest stays.** A model's address still comes from its file's SHA-256, its weights are still 10 MiB accounts whose hashes are in the state root, and a node keeps those hashes as before. Models placed at genesis, and the programs that run a model step by step, stay under the chain's rules.
+- **A node without the file**, which keeps only the model's outline, takes the model as the block records it, as it already did for the file's other checks: the outline has no header to check. The state root of the block that adds the model shows that the outline is the file's.
+
+The setting is in the node's config, beside the other rule changes ([apps/chain/README.md](../apps/chain/README.md#bigger-models)):
+
+```toml
+[upgrades]
+model_lane = true
+bigger_models = true
+bigger_models_from = 5000000   # a slot after the chain's newest block
+```
+
+No account in the state marks the slot, so nothing in a block's hashes changes at it. The node reads the slot from `genesis.json` each time it builds the chain from its genesis (`Genesis::rollup`, which gives the slot-0 rollup, checked against the recorded genesis blockhash and state root, with every rule change that starts at a slot scheduled), slot 0 included.
+
+It needs the model lane. A new chain made with it has it from genesis. A running chain takes it on at its next start, from `bigger_models_from` (the next block when unset), and writes that slot to `genesis.json` as `upgrades.bigger_models`, where it stays. An older neuron-node then refuses the data dir, and a node that follows the chain needs `neuron-node follow --accept-upgrades` before the slot, as with answer levels. Turn it on for staging first, with a slot a day or so ahead, then for the live chain with a slot of its own.
+
+What limits a big model, worked out for Qwen3-32B at about 33 GB:
+
+| Limit | For 33 GB |
+|---|---|
+| The longest file that can be announced: 64 GiB (`MAX_MODEL_LEN`) | fits |
+| The accounts its weights take, 10 MiB each | about 3,150 |
+| Its outline, and what every node keeps of it: 32 bytes an account | about 100 KB |
+| Pieces `neuron-node model upload` sends: at most 8 MiB each, each one signed | about 3,930 |
+| Room on the node that gets the file: the file and 2 GiB more | about 35 GB |
+| Transactions: the weights never go through one, only the 64-byte announcement | fits |
+| What a node that follows the chain downloads: `--max-download-mb`, 8,192 by default | too little: start it with more, put the file in its data dir, or leave the model out with `--models` |
+| Memory on a machine that runs the model: the node reads the whole file into memory for the engine, which needs room of its own beside it | more than 33 GB. A machine without the room says so and takes the model's answers as recorded |
+
 ## Starting the lane on a running chain
 
 Built on 2026-12-17 too. The lane's rules and the prices used to be genesis accounts, which is why it took a new chain. Now they can appear in a later block instead, set in the node's config and recorded in its genesis file, the way post-quantum keys start at a slot. Blocks before it keep their hashes. A following node takes the change on with `--accept-upgrades`, and one that hasn't stops before that block and says why. How to do both is in [apps/chain/README.md](../apps/chain/README.md#starting-the-lane-on-a-running-chain).
@@ -209,6 +252,7 @@ Chain rules, set when the lane starts:
 |---|---|---|
 | `model_lane` | turns the lane on | from genesis, or from a later slot (`model_lane_from`) |
 | `authority` | the key that may add models | none by default, and then no model can ever be added |
+| `bigger_models` | from a slot, added models are read under the rules for bigger models ([above](#bigger-models)) | off by default, with no slot (`bigger_models_from`) |
 | `read_price`, `write_price` (each model) | lamports per word read and per word written | 100 and 1,000 by default |
 | `lane_expiry_slots` | a request waiting longer than this many slots is expired and refunded | 3,000 by default: 20 minutes at a block every 400 ms |
 | `lane_max_positions` | words read plus written that one block's answers may hold. No model with a longer context than this can be added | 4,096 by default, two answers that fill a 2,048-word context. Measured in milestone 3: a block of 1,864 positions took 22.5 seconds to run again on the laptop's processor. It can't be changed once the lane has started. Room for longer contexts later costs slower worst blocks: every node runs them again |

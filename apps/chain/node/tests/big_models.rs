@@ -44,6 +44,8 @@ const ON: UpgradesConfig = UpgradesConfig {
     model_lane_from: None,
     answer_levels: false,
     answer_levels_from: None,
+    bigger_models: false,
+    bigger_models_from: None,
 };
 const OFF: UpgradesConfig = UpgradesConfig {
     post_quantum_keys: false,
@@ -53,6 +55,8 @@ const OFF: UpgradesConfig = UpgradesConfig {
     model_lane_from: None,
     answer_levels: false,
     answer_levels_from: None,
+    bigger_models: false,
+    bigger_models_from: None,
 };
 const MAX_ACCOUNT: usize = 10 * 1024 * 1024;
 const SESSION_PREFIX: usize = 32;

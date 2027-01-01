@@ -29,6 +29,31 @@ fn answer_levels_without_the_model_lane_are_refused() {
 }
 
 #[test]
+fn a_slot_for_bigger_models_without_bigger_models_is_refused() {
+    let err = refusal(&format!("{LANE}bigger_models_from = 5"));
+
+    assert!(err.contains("add bigger_models = true"), "{err}");
+}
+
+#[test]
+fn bigger_models_without_the_model_lane_are_refused() {
+    let err = refusal("[upgrades]\nbigger_models = true");
+
+    assert!(err.contains("bigger_models needs model_lane"), "{err}");
+}
+
+#[test]
+fn bigger_models_from_a_slot_are_taken() {
+    let config = load(&format!(
+        "{LANE}bigger_models = true\nbigger_models_from = 500"
+    ))
+    .unwrap();
+
+    assert!(config.upgrades.bigger_models);
+    assert_eq!(config.upgrades.bigger_models_from, Some(500));
+}
+
+#[test]
 fn a_slot_for_the_model_lane_without_the_lane_is_refused() {
     let err = refusal("[upgrades]\nmodel_lane_from = 5");
 

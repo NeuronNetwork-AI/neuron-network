@@ -1,5 +1,5 @@
 use {
-    neuron_llm_core::layout::{Model, MODEL_HEADER},
+    neuron_llm_core::layout::{Model, Rules, MODEL_HEADER},
     neuron_llm_engine::{
         pool::{self, Place, Room},
         Options,
@@ -154,9 +154,14 @@ pub fn needs(
     options: Options,
     free_memory: Option<u64>,
 ) -> Needs {
-    let model = header
-        .filter(|h| h.len() >= MODEL_HEADER)
-        .and_then(|h| Model::parse_present(vec![(0, &h[..MODEL_HEADER])], length as usize).ok());
+    let model = header.filter(|h| h.len() >= MODEL_HEADER).and_then(|h| {
+        Model::parse_present_for(
+            vec![(0, &h[..MODEL_HEADER])],
+            length as usize,
+            Rules::Bigger,
+        )
+        .ok()
+    });
     let turned = model.as_ref().map_or(0, |model| {
         let on_place = |place| pool::machine_memory(model, place);
         places.iter().map(on_place).sum()

@@ -79,6 +79,10 @@ fn every_upgrade_a_genesis_can_hold_is_taken_on_one_slot_past_the_tip() {
             answer_levels: slot,
             ..lane
         },
+        Upgrades {
+            bigger_models: slot,
+            ..lane
+        },
     ] {
         let theirs = upgraded(upgrades);
 

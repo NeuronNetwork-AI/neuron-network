@@ -13,7 +13,7 @@ use {
     },
     anyhow::{bail, Result},
     log::{info, warn},
-    neuron_llm_core::layout::Model,
+    neuron_llm_core::layout::{Model, Rules},
     neuron_llm_engine::{
         pool::{self, Place},
         Options,
@@ -334,11 +334,10 @@ fn read_for_good(address: &Pubkey, file: &Path) -> Result<&'static Model<'static
         path: file.display().to_string(),
         why: e.to_string(),
     })?;
-    let model = Model::parse_final(Box::leak(bytes.into_boxed_slice())).map_err(|e| {
-        RunError::NotAModel {
+    let model = Model::parse_final_for(Box::leak(bytes.into_boxed_slice()), Rules::Bigger)
+        .map_err(|e| RunError::NotAModel {
             model: *address,
             why: format!("{e:?}"),
-        }
-    })?;
+        })?;
     Ok(Box::leak(Box::new(model)))
 }
