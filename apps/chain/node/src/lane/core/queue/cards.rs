@@ -104,11 +104,12 @@ impl Queue {
         now: Instant,
         follow: Duration,
         lends: &dyn Fn(&Conversation) -> bool,
+        runs: &dyn Fn(&Pubkey) -> bool,
     ) -> Vec<Request> {
         let most = share(self.queued(), idle_cards);
         let waiting = self.waiting.iter_mut();
         let batch = waiting.filter_map(|(&(_, conversation), entry)| {
-            let state = entry.queued()?;
+            let state = entry.queued().filter(|state| runs(&state.model))?;
             let held = lends(state)
                 || self
                     .writers

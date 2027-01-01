@@ -71,7 +71,9 @@ test("checking lists the models the machine can check, and starts with the ones 
 
   expect(list).toBeGreaterThan(0);
   expect(start).toBeGreaterThan(list);
-  expect(text).toContain("takes the others' answers as they were recorded");
+  expect(text).toContain("the ones the chain started with");
+  expect(text).toContain("takes their answers as they were recorded");
+  expect(text).toContain("The models are given at each start");
 });
 
 test("both jobs choose from the models the machine can run for both", () => {

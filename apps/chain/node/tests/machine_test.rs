@@ -1,6 +1,5 @@
 use {
-    common::*,
-    neuron_node::write::{kept_models, list_models, Asked, Job, WriteOptions},
+    neuron_node::write::{list_models, Asked, Job, WriteOptions},
     std::process::Output,
     writing_machine::*,
 };
@@ -56,25 +55,20 @@ async fn the_machine_test_says_what_the_machine_has_and_what_it_can_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_models_a_machine_checks_are_chosen_apart_from_those_it_writes_with() {
+async fn the_models_a_machine_checks_are_given_to_follow_not_kept_by_the_test() {
     let Some(net) = Net::open().await else { return };
     let data_dir = net.options(None).data_dir;
 
-    let chosen = models(
+    let refused = models(
         &net,
         &["--job", "check", "--choose", &second_model().to_string()],
     )
     .await;
 
-    assert!(chosen.status.success(), "{chosen:?}");
-    let heading = format!("{}  ", second_model());
-    let second = said_of(&chosen, &heading);
-    assert!(second[0].ends_with(" MB  checked"), "{second:?}");
-    assert_eq!(
-        kept_models(&data_dir, Job::Check).unwrap(),
-        Some(vec![second_model()])
-    );
-    assert_eq!(kept_models(&data_dir, Job::Write).unwrap(), None);
+    assert!(!refused.status.success(), "{refused:?}");
+    let said = String::from_utf8(refused.stderr).unwrap();
+    assert!(said.contains("`follow --models A,B`"), "{said}");
+    assert!(!data_dir.join("chosen-models.json").exists());
 }
 
 #[tokio::test(flavor = "multi_thread")]

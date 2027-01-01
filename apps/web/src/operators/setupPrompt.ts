@@ -42,7 +42,7 @@ function jobFlag({ write, check }: Choice): string {
 function whatChoosingDoes({ write, check }: Choice): string {
   const writes = "A machine that writes answers downloads the models chosen and no others.";
   const checks =
-    "A machine that checks the chain runs again the answers of the models chosen, and takes the others' answers as they were recorded.";
+    "A machine that checks the chain downloads the models chosen and the ones the chain started with, and runs their answers again. For the others it keeps only a small outline and takes their answers as they were recorded.";
   if (write && check) return `${writes} ${checks}`;
   return write ? writes : checks;
 }
@@ -76,7 +76,7 @@ function checkSteps({ write }: Choice, pc: ComputerSetup): string[] {
   const sameKey = write
     ? " It uses the key the machine made for writing, so both jobs are one machine on the Operators page, and the link above covers both."
     : "";
-  const start = `Start it checking the chain, with the addresses I chose after --models, separated by commas:\n   ${pc.program} follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}${key} --models ADDRESSES\n   The first start downloads the chain's files, a few hundred megabytes, and checks each one. It then runs every new block again and sends one signed report a day. It shows up on ${SITE}/operators/ as Pending after its first report, and as a listed node within two days, with the models it checks.${sameKey}`;
+  const start = `Start it checking the chain, with the addresses I chose after --models, separated by commas:\n   ${pc.program} follow --from ${SITE} --chain-id 1 --accept-upgrades --data-dir ${pc.checkDir}${key} --models ADDRESSES\n   The first start downloads the chain's files, a few hundred megabytes, and the models chosen, and checks each one. The models are given at each start: to change them, stop it and start it with new addresses. It then runs every new block again and sends one signed report a day. It shows up on ${SITE}/operators/ as Pending after its first report, and as a listed node within two days, with the models it checks.${sameKey}`;
   if (write) return [start];
   const link = linkStep(
     pc,

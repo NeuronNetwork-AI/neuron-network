@@ -1,20 +1,24 @@
 use {
     super::{
-        choice::{self, Job},
-        live_models, machine, places, reach,
-        site_list::site_names,
-        ChainModel, WriteOptions,
+        choice, live_models, machine, places, reach, site_list::site_names, ChainModel,
+        WriteOptions,
     },
     crate::{
         follow::{Source, STATE_FILE},
         memory::{self, Needs},
         sealed::Sealed,
     },
-    anyhow::Result,
+    anyhow::{bail, Result},
     neuron_llm_core::layout::MODEL_HEADER,
     neuron_llm_engine::pool::Place,
     std::path::{Path, PathBuf},
 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Job {
+    Write,
+    Check,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Asked {
@@ -28,7 +32,6 @@ pub struct ListedModel {
     pub needs: Needs,
     pub check_needs: Needs,
     pub is_chosen: bool,
-    pub is_checked: bool,
     pub takes_private: Option<bool>,
     pub unused_file: Option<PathBuf>,
 }
@@ -56,8 +59,7 @@ impl ListedModel {
             .as_ref()
             .map_or(String::new(), |n| format!("  {n}"));
         let chosen = if self.is_chosen { "  chosen" } else { "" };
-        let checked = if self.is_checked { "  checked" } else { "" };
-        let heading = format!("{}{name}  {}{chosen}{checked}", model.model, model.size());
+        let heading = format!("{}{name}  {}{chosen}", model.model, model.size());
         let writes = verdict("writes answers", self.needs.lacks(&model.model));
         let checks = verdict(
             "checks the chain, on the processor",
@@ -129,16 +131,10 @@ fn choose(options: &WriteOptions, asked: &Asked, live: &[ChainModel]) -> Result<
     let Some(named) = &asked.choose else {
         return Ok(());
     };
-    let jobs = if asked.jobs.is_empty() {
-        &[Job::Write][..]
-    } else {
-        &asked.jobs
-    };
-    let live = choice::addresses_of(live);
-    for job in jobs {
-        choice::choose(&options.data_dir, *job, &live, named)?;
+    if asked.jobs == [Job::Check] {
+        bail!("--choose keeps the models this machine writes answers with. A machine that only checks the chain is given its models at each start, with `follow --models A,B`");
     }
-    Ok(())
+    choice::choose(&options.data_dir, live, named)
 }
 
 pub async fn list_models(options: &WriteOptions, asked: &Asked) -> Result<Listing> {
@@ -146,8 +142,7 @@ pub async fn list_models(options: &WriteOptions, asked: &Asked) -> Result<Listin
     let genesis = reach(&source, options).await?;
     let live = live_models(&source, &genesis).await?;
     choose(options, asked, &live)?;
-    let kept = choice::kept(&options.data_dir, Job::Write)?;
-    let checked = choice::kept(&options.data_dir, Job::Check)?.unwrap_or_default();
+    let kept = choice::kept(&options.data_dir)?;
     let has_choice = kept.is_some();
     let chosen = kept.unwrap_or_default();
     let is_shared = options.data_dir.join(STATE_FILE).exists();
@@ -162,8 +157,7 @@ pub async fn list_models(options: &WriteOptions, asked: &Asked) -> Result<Listin
             .as_ref()
             .and_then(|names| names.get(&address).cloned());
         let is_chosen = chosen.contains(&model.model);
-        let is_checked = checked.contains(&model.model);
-        if names.is_some() && name.is_none() && !is_chosen && !is_checked {
+        if names.is_some() && name.is_none() && !is_chosen {
             not_on_site += 1;
             continue;
         }
@@ -185,7 +179,6 @@ pub async fn list_models(options: &WriteOptions, asked: &Asked) -> Result<Listin
             needs,
             check_needs,
             is_chosen,
-            is_checked,
             takes_private: None,
             unused_file: is_unused.then_some(file),
             model,

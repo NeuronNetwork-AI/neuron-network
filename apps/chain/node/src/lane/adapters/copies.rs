@@ -83,6 +83,11 @@ impl Copies {
         self.places.len()
     }
 
+    /// Whether `model` is one of the genesis models.
+    pub fn is_genesis(&self, model: &Pubkey) -> bool {
+        self.genesis_files.contains_key(model)
+    }
+
     pub fn count(&self) -> usize {
         self.places.len() - lock(&self.dropped).len()
     }

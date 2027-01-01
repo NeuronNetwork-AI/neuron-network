@@ -42,8 +42,8 @@ pub(crate) use refused::may_pass;
 use {
     self::refused::Refused,
     crate::{
-        chain::{AnswersRun, Chain, NotReplayed},
-        config::{LaneConfig, SettlementConfig, StorageConfig},
+        chain::{AnswersRun, Chain, NotReplayed, WeightsNeeded},
+        config::{SettlementConfig, StorageConfig},
         date,
         difference::{in_words, Difference, Told},
         fault::{Fault, ToldFault},
@@ -57,10 +57,10 @@ use {
         store::{self, blocks_path, list_archives, BlockRecord},
         sync::{self, genesis_files, Info},
         util::{b64, now_unix, read_keypair, unb64},
-        write::{self, Job},
     },
     anyhow::{anyhow, bail, Context, Result},
     log::{info, warn},
+    neuron_sequencer::added::{weights_accounts, Outline},
     serde::{Deserialize, Serialize},
     sha2::{Digest, Sha256},
     solana_clock::Slot,
@@ -946,6 +946,74 @@ impl ModelFiles {
         self.fetch(&wanted, budget).await
     }
 
+    /// `file`'s file for a model this node runs, and its outline for one it doesn't.
+    pub(crate) async fn get_for(
+        &self,
+        file: &ModelFile,
+        runs: bool,
+        budget: &mut u64,
+    ) -> Result<()> {
+        match runs {
+            true => self.get(file, budget).await,
+            false => self.get_outline(file).await,
+        }
+    }
+
+    /// The outline of `file`'s model, from the followed node, for a node that doesn't run it: the
+    /// facts of its file and the hash of each piece. The state root of the block that adds the
+    /// model, or of the snapshot that has it, shows whether it is right.
+    pub(crate) async fn get_outline(&self, file: &ModelFile) -> Result<()> {
+        let _one = self.one.lock().await;
+        if models::read_outline(&self.data_dir, file).is_some() {
+            return Ok(());
+        }
+        let path = format!("/sync/model/{}/outline", file.model);
+        let bytes = self.source.ok(&path).await?.bytes().await?;
+        let outline = Outline::from_bytes(&bytes).map_err(|e| {
+            anyhow!(
+                "the outline of model {} from the followed node: {e}",
+                file.model
+            )
+        })?;
+        if outline.file.sha256 != file.sha256 || outline.file.length != file.length {
+            bail!(
+                "the outline of model {} from the followed node is of another file than the chain says",
+                file.model
+            );
+        }
+        let data_dir = self.data_dir.clone();
+        tokio::task::spawn_blocking(move || models::write_outline(&data_dir, &outline)).await?;
+        info!(
+            "got the outline of model {} ({:.1} MB, not run here): {} pieces",
+            file.model,
+            file.length as f64 / 1e6,
+            weights_accounts(file.length)
+        );
+        Ok(())
+    }
+
+    /// The pieces of weights a block's transactions read, from the followed node, handed to this
+    /// node's chain for that block.
+    async fn lend(&self, node: &Node, needed: &WeightsNeeded) -> Result<()> {
+        for (piece, _) in &needed.pieces {
+            let path = format!("/sync/model/{}/piece/{}", piece.model, piece.index);
+            let bytes = self.source.ok(&path).await?.bytes().await?;
+            node.lend_weights(&piece.account, &bytes).map_err(|e| {
+                anyhow!(
+                    "piece {} of model {} from the followed node: {e}",
+                    piece.index,
+                    piece.model
+                )
+            })?;
+            let (data_dir, piece) = (self.data_dir.clone(), *piece);
+            tokio::task::spawn_blocking(move || {
+                models::keep_piece(&data_dir, &piece.model, piece.index, &bytes)
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn forget_unfinished(&self, path: &str) {
         let unchecked = unchecked_at(&self.data_dir.join(path));
         for left in [part_of(&unchecked), unchecked] {
@@ -1009,7 +1077,13 @@ impl ModelFiles {
         loop {
             for (file, from_slot) in upcoming.missing() {
                 // One that is here already is being prepared, or is the announced file and isn't
-                // a model this node can run, which getting it again won't change.
+                // a model this node can run, which getting it again won't change. A model this
+                // node doesn't run needs only its outline, which the followed node has once it
+                // has added the model.
+                let runs = upcoming.runs(&file.model);
+                if !runs {
+                    continue;
+                }
                 let here =
                     got.contains(&file.model) && models::path(&self.data_dir, &file.model).exists();
                 if here
@@ -1179,8 +1253,11 @@ impl Follower {
                     newest.bytes as f64 / 1e6,
                     started.elapsed()
                 );
+                let chosen = options.lane.chosen()?;
+                let trusts = options.lane.share() == Share::None;
                 for file in &models {
-                    files.get(file, &mut budget).await?;
+                    let runs = !trusts && chosen.runs(&file.model);
+                    files.get_for(file, runs, &mut budget).await?;
                 }
                 given = Some(newest.slot);
             }
@@ -1225,20 +1302,12 @@ impl Follower {
                 .unwrap_or_else(|| data_dir.join(KEY_FILE)),
         )?;
 
-        let named = options.lane.checked_models.clone();
-        let checked_models = match &named {
-            Some(named) => Some(named.clone()),
-            None => write::kept_models(&data_dir, Job::Check)?,
-        };
         let node_options = NodeOptions {
             data_dir: data_dir.clone(),
             tx_history_slots: options.tx_history_slots,
             storage: Some(options.storage.clone()),
             follows: true,
-            lane: LaneConfig {
-                checked_models,
-                ..options.lane.clone()
-            },
+            lane: options.lane.clone(),
             rpc: options.rpc.clone(),
             ..NodeOptions::default()
         };
@@ -1247,11 +1316,7 @@ impl Follower {
         if let Some(slot) = given.filter(|&slot| node.chain().slot() < slot) {
             bail!("the snapshot at slot {slot} from the followed node didn't restore: its accounts don't hash to its state root");
         }
-        let lane_models = node.chain().lane_models();
-        if let Some(named) = &named {
-            write::choose_models(&data_dir, Job::Check, &lane_models, named)?;
-        }
-        node.chain().leave_out_unchecked(&lane_models);
+        node.chain().leave_out_unrun();
         // Whether the answers are run again can change from one start to the next: what this
         // data dir can say of them is kept with it.
         let expects = node.chain().expects_lane();
@@ -1367,6 +1432,7 @@ impl Follower {
         }
         let mut blocks = 0;
         let mut got: Option<Pubkey> = None;
+        let mut lent: Option<Slot> = None;
         loop {
             let lag = self.source_tip.saturating_sub(self.node.chain().slot());
             self.node.set_lag(lag);
@@ -1404,6 +1470,19 @@ impl Follower {
                 Ok(_) => {}
                 Err((_, NotRun::Disagrees(d))) => return Err(FollowError::Disagrees(d)),
                 Err((_, NotRun::CantCheck(fault))) => return Err(FollowError::CantCheck(fault)),
+                // A transaction reads weights this node has no file of: their bytes come from the
+                // followed node, checked against the hashes in this copy's own state.
+                Err((_, NotRun::NeedsWeights(needed))) => {
+                    if lent == Some(needed.slot) {
+                        return Err(FollowError::Source(anyhow!("{needed}")));
+                    }
+                    self.files
+                        .lend(&self.node, &needed)
+                        .await
+                        .with_context(|| format!("block {} can't be run without them", needed.slot))
+                        .map_err(FollowError::Source)?;
+                    lent = Some(needed.slot);
+                }
                 // Its file wasn't here in time. What it must be is in this copy's own state, so
                 // it may come from the followed node like any other.
                 Err((_, NotRun::Needs(needed))) => {
@@ -1419,10 +1498,14 @@ impl Follower {
                             NotReady::NotNow(_) => FollowError::Source(anyhow!("{needed}")),
                         });
                     }
-                    warn!("{needed}. Getting it from the followed node");
+                    let runs = self.node.runs(&model);
+                    warn!(
+                        "{needed}. Getting {} from the followed node",
+                        if runs { "it" } else { "its outline" }
+                    );
                     let fetched = self
                         .files
-                        .get(&needed.file, &mut self.files.max_bytes.clone())
+                        .get_for(&needed.file, runs, &mut self.files.max_bytes.clone())
                         .await;
                     fetched
                         .with_context(|| {
@@ -1767,6 +1850,7 @@ enum NotRun {
     Disagrees(Disagreement),
     CantCheck(Fault),
     Needs(ModelNeeded),
+    NeedsWeights(WeightsNeeded),
 }
 
 fn of_one_day(records: &[BlockRecord]) -> &[BlockRecord] {
@@ -1794,6 +1878,7 @@ fn run_blocks(
                 details: m.details,
             }),
             NotReplayed::Fault(fault) => NotRun::CantCheck(fault),
+            NotReplayed::Weights(needed) => NotRun::NeedsWeights(needed),
         })?;
         *done += 1;
     }

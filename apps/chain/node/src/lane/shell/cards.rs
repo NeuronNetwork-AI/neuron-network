@@ -136,10 +136,15 @@ impl Lane {
         let lends = |question: &Conversation| {
             operators.is_some_and(|operators| operators.lends_first(question))
         };
-        let batch =
-            state
-                .queue
-                .take_batch(state.idle_cards + 1, Instant::now(), self.follow(), &lends);
+        // A model this node doesn't run is written by operators' machines alone.
+        let runs = |model: &solana_pubkey::Pubkey| self.runner.runs(model);
+        let batch = state.queue.take_batch(
+            state.idle_cards + 1,
+            Instant::now(),
+            self.follow(),
+            &lends,
+            &runs,
+        );
         if state.queue.queued() > 0 {
             self.work.notify_one();
         }

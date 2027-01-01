@@ -78,8 +78,8 @@ use {
 };
 
 pub use self::{
-    choice::{choose as choose_models, kept as kept_models, Job, NoneChosen},
-    listing::{list_models, Asked, ListedModel, Listing},
+    choice::NoneChosen,
+    listing::{list_models, Asked, Job, ListedModel, Listing},
     on_chain::ChainModel,
 };
 
@@ -217,7 +217,7 @@ async fn answers_from_node(
             }
             reqwest::StatusCode::NOT_FOUND => {
                 return Err(
-                    "the node doesn't serve the card check's answers (an older neuron-node)".into(),
+                    "the node doesn't serve the card check's answers for it (it doesn't run the model, or it is an older neuron-node)".into(),
                 )
             }
             status => {

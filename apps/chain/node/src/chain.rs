@@ -31,7 +31,7 @@ use {
     neuron_sequencer::{
         added::ModelRecord,
         lane::{lane_root, Conversation, LaneWork, ModelTerms, Refused},
-        transactions_root, Block, Rollup, TxOutcome, MAX_RECENT_BLOCKHASHES,
+        transactions_root, Block, Rollup, TxOutcome, WeightsPiece, MAX_RECENT_BLOCKHASHES,
     },
     solana_account::ReadableAccount,
     solana_clock::Slot,
@@ -211,6 +211,8 @@ pub enum NotReplayed {
     Differs(#[from] Mismatch),
     #[error(transparent)]
     Fault(#[from] Fault),
+    #[error(transparent)]
+    Weights(#[from] WeightsNeeded),
 }
 
 impl NotReplayed {
@@ -218,8 +220,23 @@ impl NotReplayed {
         match self {
             NotReplayed::Differs(mismatch) => mismatch.into(),
             NotReplayed::Fault(fault) => fault.into(),
+            NotReplayed::Weights(needed) => needed.into(),
         }
     }
+}
+
+/// A block's transactions read pieces of an added model's weights that this node has no bytes
+/// of: it doesn't have the model's file, and nothing handed them over (`Chain::lend_weights`).
+/// The block can't be run until then, which says nothing about whether it is right.
+#[derive(Debug, Clone, thiserror::Error)]
+#[error(
+    "block {slot} has a transaction that reads {} of model {}'s weights, and {}. Its file goes at {}",
+    pieces.len(), pieces[0].0.model, pieces[0].1, path.display()
+)]
+pub struct WeightsNeeded {
+    pub slot: Slot,
+    pub pieces: Vec<(WeightsPiece, String)>,
+    pub path: PathBuf,
 }
 
 impl fmt::Display for Mismatch {
@@ -237,7 +254,9 @@ impl std::error::Error for Mismatch {}
 
 impl Chain {
     pub fn new(genesis: Genesis, data_dir: &Path) -> Result<Chain> {
-        let rollup = genesis.rollup(data_dir)?;
+        let mut rollup = genesis.rollup(data_dir)?;
+        // Added models' weights are read from their files, when a transaction reads them.
+        rollup.set_weights_source(Arc::new(models::FileWeights(data_dir.to_path_buf())));
         let header = Header {
             slot: 0,
             unix_timestamp: genesis.genesis_time,
@@ -292,6 +311,17 @@ impl Chain {
     pub fn set_answers(&mut self, answers: Answers) {
         if self.answers.is_some() {
             self.answers = Some(answers);
+        }
+    }
+
+    /// Whether this node runs `model`'s answers again, and so keeps its file: not one it takes
+    /// every answer of as recorded (`trust_answers`, or not among `--models`). It keeps only the
+    /// outline of any other.
+    pub fn runs(&self, model: &Pubkey) -> bool {
+        match &self.answers {
+            Some(Answers::Run(runner) | Answers::Pick { runner, .. }) => runner.runs(model),
+            Some(Answers::Trust) => false,
+            None => true,
         }
     }
 
@@ -484,20 +514,17 @@ impl Chain {
         }
     }
 
-    pub fn lane_models(&self) -> Vec<Pubkey> {
+    pub fn leave_out_unrun(&self) {
+        let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers else {
+            return;
+        };
         let mut models = Vec::new();
         self.rollup.scan_accounts(|key, account| {
             if let Some(terms) = ModelTerms::at(key, account.owner(), account.data()) {
                 models.push(terms.model);
             }
         });
-        models
-    }
-
-    pub fn leave_out_unchecked(&self, models: &[Pubkey]) {
-        if let Some(Answers::Run(runner) | Answers::Pick { runner, .. }) = &self.answers {
-            runner.leave_out_unchecked(models);
-        }
+        runner.leave_out_unrun(&models);
     }
 
     /// The memory this machine has free, as its runner of answers is told.
@@ -614,15 +641,21 @@ impl Chain {
             .collect()
     }
 
-    /// Read those files from the data dir and hold them, before `replay`.
+    /// Read those files from the data dir and hold them, before `replay`: the file of a model
+    /// this node runs, the outline of any other.
     pub fn hold_models(&mut self, record: &BlockRecord) -> Result<(), ModelNeeded> {
         for file in self.models_needed(record) {
-            let prepared = models::prepare(&self.data_dir, &file).map_err(|why| ModelNeeded {
-                slot: record.slot,
-                file,
-                path: models::path(&self.data_dir, &file.model),
-                why,
-            })?;
+            let runs = self.runs(&file.model);
+            let prepared =
+                models::ready(&self.data_dir, &file, runs).map_err(|why| ModelNeeded {
+                    slot: record.slot,
+                    file,
+                    path: match runs {
+                        true => models::path(&self.data_dir, &file.model),
+                        false => models::outline_path(&self.data_dir, &file.model),
+                    },
+                    why,
+                })?;
             self.rollup.provide_model(prepared);
         }
         Ok(())
@@ -859,6 +892,33 @@ impl Chain {
         self.rejected.len()
     }
 
+    /// The bytes of a piece of an added model's weights for the next block, from a node that has
+    /// its file, for a block `replay` says needs them. They must be the ones the chain's leaf says.
+    pub fn lend_weights(&mut self, account: &Pubkey, bytes: &[u8]) -> Result<(), String> {
+        self.rollup.lend_weights(account, bytes)
+    }
+
+    /// `txs`, without any that reads pieces of an added model's weights this node can't read
+    /// (it doesn't have the file): a block of it couldn't be run. For the node that makes blocks.
+    pub fn readable(&mut self, txs: Vec<Transaction>) -> Vec<Transaction> {
+        if self.rollup.gather_weights(&txs).is_ok() {
+            return txs;
+        }
+        let rollup = &mut self.rollup;
+        txs.into_iter()
+            .filter(|tx| match rollup.gather_weights(std::slice::from_ref(tx)) {
+                Ok(()) => true,
+                Err(missing) => {
+                    warn!(
+                        "transaction {} is left out: it reads model {}'s weights, and {}",
+                        tx.signatures[0], missing[0].0.model, missing[0].1
+                    );
+                    false
+                }
+            })
+            .collect()
+    }
+
     /// Execute the next block and index it. Returns the block and its log record.
     pub fn produce(&mut self, txs: Vec<Transaction>, unix_timestamp: i64) -> (Block, BlockRecord) {
         let (block, record, _) = self.produce_with_lane(txs, unix_timestamp, LaneWork::default());
@@ -1045,7 +1105,21 @@ impl Chain {
     /// with the snapshot's accounts and state on top, checked against its state root. Its
     /// history starts at the snapshot's slot; `index_history` brings back recent blocks.
     pub fn restore(genesis: Genesis, data_dir: &Path, snapshot: Snapshot) -> Result<Chain> {
+        Chain::restore_with(genesis, data_dir, snapshot, None)
+    }
+
+    /// `restore`, with recorded answers handled as `answers` says (`None`: the default). That
+    /// also says which models' files it needs: the outline does for one it doesn't run.
+    pub fn restore_with(
+        genesis: Genesis,
+        data_dir: &Path,
+        snapshot: Snapshot,
+        answers: Option<Answers>,
+    ) -> Result<Chain> {
         let mut chain = Chain::new(genesis, data_dir)?;
+        if let Some(a) = answers {
+            chain.set_answers(a);
+        }
         if snapshot.genesis_blockhash != chain.genesis_hash() {
             bail!(
                 "the snapshot belongs to the chain with genesis {}, not {}",
@@ -1068,12 +1142,20 @@ impl Chain {
             ..
         } = snapshot;
         for file in &models {
-            let prepared = models::prepare(data_dir, file).map_err(|why| NoModelFile(format!(
-                "the chain has the model {} since before slot {}, and {why}. Its file (sha256 {}) goes at {}",
+            let runs = chain.runs(&file.model);
+            let prepared = models::ready(data_dir, file, runs).map_err(|why| NoModelFile(format!(
+                "the chain has the model {} since before slot {}, and {why}. Its file (sha256 {}) goes at {}{}",
                 file.model,
                 meta.slot,
                 hex::encode(file.sha256),
-                models::path(data_dir, &file.model).display()
+                models::path(data_dir, &file.model).display(),
+                match runs {
+                    true => String::new(),
+                    false => format!(
+                        ", or its outline at {}",
+                        models::outline_path(data_dir, &file.model).display()
+                    ),
+                }
             )))?;
             chain.rollup.provide_model(prepared);
         }
@@ -1218,6 +1300,14 @@ impl Chain {
             let said = format!("recorded slot {} follows slot {}", record.slot, self.slot());
             return Err(one(Told::Order, said).into());
         }
+        // The bytes of the weights the transactions read, from the files here or handed over.
+        self.rollup
+            .gather_weights(&txs)
+            .map_err(|pieces| WeightsNeeded {
+                slot: record.slot,
+                path: models::path(&self.data_dir, &pieces[0].0.model),
+                pieces,
+            })?;
         // Each answer is run again before the block, from its conversation as it waits: the
         // block's transactions can't change what it asks (see `crate::lane`).
         let mut ran = AnswersRun::default();
@@ -1556,17 +1646,15 @@ pub fn restore_data_dir_checking(
 ) -> Result<Replayed> {
     for (slot, path) in crate::snapshot::list(data_dir)?.into_iter().rev() {
         let started = std::time::Instant::now();
-        let restored = Snapshot::read(&path)
-            .and_then(|s| Chain::restore(load_genesis(data_dir)?, data_dir, s));
+        let restored = Snapshot::read(&path).and_then(|s| {
+            Chain::restore_with(load_genesis(data_dir)?, data_dir, s, answers.clone())
+        });
         match restored {
             Ok(mut chain) => {
                 info!(
                     "restored the snapshot at slot {slot} in {:.1?}",
                     started.elapsed()
                 );
-                if let Some(a) = answers {
-                    chain.set_answers(a);
-                }
                 chain.hold_again(crate::snapshot::read_held(data_dir, slot))?;
                 return replay_after(
                     chain,
@@ -1608,10 +1696,7 @@ pub fn replay_data_dir_from_checking(
     answers: Option<Answers>,
     on_block: impl FnMut(&Block),
 ) -> Result<Replayed> {
-    let mut chain = Chain::restore(load_genesis(data_dir)?, data_dir, snapshot)?;
-    if let Some(a) = answers {
-        chain.set_answers(a);
-    }
+    let chain = Chain::restore_with(load_genesis(data_dir)?, data_dir, snapshot, answers)?;
     replay_after(chain, data_dir, None, None, false, on_block)
 }
 
