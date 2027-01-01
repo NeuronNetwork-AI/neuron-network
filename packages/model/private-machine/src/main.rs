@@ -1,4 +1,4 @@
-use neuron_llm_core::layout::Model;
+use neuron_llm_core::layout::{Model, Rules};
 use neuron_llm_engine::{pool, Engine, Options};
 use neuron_private_machine::{serve, Answering, Chat, Check, Machine, Pace, Shown};
 use sha2::{Digest, Sha256};
@@ -95,7 +95,8 @@ fn check(shown: &Path, answering: &Answering, model: &str) -> Result<ExitCode, B
 
 fn run(settings: &Settings) -> Result<ExitCode, Box<dyn Error>> {
     let blob = fs::read(&settings.model)?;
-    let model = Model::parse(&blob).map_err(|error| format!("not a model: {error:?}"))?;
+    let model = Model::parse_for(&blob, Rules::Machine)
+        .map_err(|error| format!("not a model: {error:?}"))?;
     let folder = settings.chat.as_deref();
     let chat = folder.map(|folder| read_chat(folder, &model)).transpose()?;
     let answering = Answering::new(open_engine(&model, &settings.place)?, chat);

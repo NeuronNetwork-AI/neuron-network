@@ -14,8 +14,10 @@ use alloc::vec::Vec;
 
 mod output;
 mod rules;
+mod sizes;
 pub use output::OWN_CLASSIFIER;
 pub use rules::Rules;
+pub use sizes::MAX_INPUTS;
 
 pub const MODEL_MAGIC: [u8; 4] = *b"NLM1";
 pub const SESSION_MAGIC: [u8; 4] = *b"NSS1";

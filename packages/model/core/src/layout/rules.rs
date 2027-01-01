@@ -17,7 +17,11 @@ impl Rules {
 
 impl Config {
     pub fn validate_for(&self, rules: Rules) -> Result<(), Error> {
-        if self.features & !rules.features() == 0 && self.shape_fits() {
+        let shape = match rules {
+            Rules::Chain => self.shape_fits(),
+            Rules::Machine => self.sizes_fit(),
+        };
+        if self.features & !rules.features() == 0 && shape {
             Ok(())
         } else {
             Err(Error::BadConfig)

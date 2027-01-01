@@ -7,13 +7,37 @@ A converted model is one file, `NLM1`: a 64-byte header, then every layer, the f
 Two sets of rules read the header ([`layout/rules.rs`](../packages/model/core/src/layout/rules.rs)).
 
 - **The chain's rules** (`Rules::Chain`) are what every program and node on a chain accepts. `Config::read`, `Config::validate` and every `Model::parse` without `_for` use them, and they never change for a running chain: a file they refused, they refuse forever, and one they took, they take the same way. So every block replays the same. They allow only the features the chain knows (the query and key norm).
-- **The machine's rules** (`Rules::Machine`) are what the model lane's engine and the host tools take: everything the chain takes, and the features only the engine runs (a classifier of its own). `Config::read_for`, `Config::validate_for` and `Model::parse_for` take the rules.
+- **The machine's rules** (`Rules::Machine`) are what the model lane's engine, the private machine and the host tools take: everything the chain takes, the features only the engine runs (a classifier of its own), and any size the file's own numbers can hold ([Sizes](#sizes)). `Config::read_for`, `Config::validate_for` and `Model::parse_for` take the rules.
 
 `neuron-llm convert` writes any file the machine's rules take, and says when the chain's programs don't take it. `client-info`, which prepares a model for a chain, reads it under the chain's rules.
 
 ## The header
 
 Sizes are checked before anything else reads them, so no offset worked out from them can overflow. A header written before a field existed has 0 there, which reads as what those files were.
+
+## Sizes
+
+The chain's rules cap each size: a model at most 4,096 wide, 16,384 in its feed-forward, 64 layers, 128 heads, queries 8,192 wide, a context of 4,096, a vocabulary of 262,144 in at most 64 blocks. Qwen3-14B and Qwen3-32B are 5,120 wide, so they pass none of them.
+
+The machine's rules have no caps of that kind ([`layout/sizes.rs`](../packages/model/core/src/layout/sizes.rs)). They take a header when:
+
+- its parts agree: every count above 0, heads that share out among the key heads, a head even and at most 128 wide (attention keeps a head on the stack), the start and end tokens inside the vocabulary, blocks of columns a multiple of 8;
+- every product reads at most `MAX_INPUTS` (131,071) inputs: the width, the queries' width and the feed-forward's. A term is at most 128 · 128 = 2^14, so 131,071 of them stay inside an int32 sum, which is what makes every kernel's sum the same in any order;
+- the file and a session of the whole context, worked out with checked sums, come to at most 2^48 bytes. Then no offset `Layout::new`, `SessionLayout::new` or a read works out can overflow.
+
+Whether a machine or a card has room for a model is the engine's to say when it loads it, not the file's.
+
+### How close a wider model comes to the integers' limits
+
+Two limits don't grow with the rules: the residual between layers is a Q16 int32, so a value is at most 32,768, and RMSNorm adds the squares of its inputs into an int64 that stops at its largest value instead of wrapping. Every kernel stops there the same way, so the bytes still agree, but a model that reached it would lose quality. `cargo run --release -p neuron-llm-engine --example headroom -- FILE.nllm [positions]` runs the Step path from the start token, the model writing its own words, and reports both after every layer.
+
+| Model | Width | Sum of squares, below where it stops | Largest value |
+|---|---|---|---|
+| Qwen3-8B | 4,096 | 336× | 2,288 |
+| Qwen3-14B | 5,120 | 12× | 13,085 |
+| Qwen3-32B | 5,120 | 7× | 17,186 |
+
+The sums are measured on 12 to 16 positions, after each layer: the input of the next layer's first norm and of the final norm. Nothing saturated. One huge value in a few channels makes up nearly all of a sum, so a wider model doesn't bring it much closer. The residual is the nearer limit: Qwen3-32B's largest value is about half of what it holds.
 
 ## The regions
 

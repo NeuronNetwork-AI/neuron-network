@@ -1,6 +1,6 @@
 //! One long reply through the engine, for profiling:
 //! `cargo run --release -p neuron-llm-engine --example decode -- FILE.nllm [tokens] [sessions]`.
-use neuron_llm_core::layout::{Model, Sampling, Session, SessionLayout, SessionShape};
+use neuron_llm_core::layout::{Model, Rules, Sampling, Session, SessionLayout, SessionShape};
 use neuron_llm_engine::{Engine, Options};
 use std::time::Instant;
 
@@ -9,7 +9,7 @@ fn main() {
     let blob = std::fs::read(&a[0]).unwrap();
     let new: usize = a.get(1).map_or(400, |s| s.parse().unwrap());
     let sessions: usize = a.get(2).map_or(1, |s| s.parse().unwrap());
-    let model = Model::parse(&blob).unwrap();
+    let model = Model::parse_for(&blob, Rules::Machine).unwrap();
     let c = model.cfg;
     let engine = Engine::new(&model, Options::default()).unwrap();
     let max_seq = (new + 32).min(c.seq_len);
