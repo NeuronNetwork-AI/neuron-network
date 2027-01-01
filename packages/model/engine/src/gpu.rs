@@ -32,6 +32,7 @@ const PRELUDE: &str = include_str!("gpu/prelude.wgsl");
 #[cfg(feature = "cuda")]
 mod cuda;
 mod path;
+mod reach;
 pub use path::Gpu;
 
 /// A graphics card on this machine. Its index in [`cards`] is what [`crate::Engine::new_card`]
@@ -661,11 +662,6 @@ pub fn shares(n_layers: usize, extra: usize, k: usize) -> Vec<Range<usize>> {
 fn dims(c: &Config) -> Result<Dims, String> {
     let (dim, hs, hid) = (c.dim, c.head_size(), c.hidden);
     let (qd, kvd) = (c.q_dim(), c.kv_dim());
-    if hs % 4 != 0 || hs > MAX_HEAD {
-        return Err(format!(
-            "a head of {hs} values: the GPU engine takes multiples of 4 up to {MAX_HEAD}"
-        ));
-    }
     let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), qd.div_ceil(4), hid.div_ceil(4));
     let nq = qd + 2 * kvd;
     Ok(Dims {
@@ -789,6 +785,18 @@ impl Wgpu {
         }))
         .map_err(|e| format!("GPU device: {e}"))?;
         let name = adapter.get_info().name;
+        let limits = device.limits();
+        reach::covers(
+            &c,
+            max_rows,
+            reach::Reach {
+                largest_buffer: limits
+                    .max_buffer_size
+                    .min(limits.max_storage_buffer_binding_size),
+                most_groups: limits.max_compute_workgroups_per_dimension as u64,
+            },
+        )
+        .map_err(|why| format!("{name}: {why}"))?;
 
         let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), qd.div_ceil(4), hid.div_ceil(4));
         let nq = qd + 2 * kvd;

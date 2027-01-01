@@ -1,6 +1,3 @@
-// After the q, k and v product, for one row (a workgroup): each q head and each kv head on a
-// thread of its own, back to Q16 (rescale), normed per head when QKN (Qwen's q_norm and
-// k_norm), then turned by the position (RoPE): the engine's code after its qkv gemm.
 override NH: u32;
 override NKV: u32;
 override HS: u32;
@@ -32,56 +29,58 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     let a = amax[r];
     let pos = rows[r].pos;
     let half = HS / 2u;
-    if (li < NH) {
-        let o = r * QD + li * HS;
-        var ss = 0li;
-        for (var d = 0u; d < HS; d++) {
-            let v = rescale(acc[r * AS + li * HS + d], mw[MO + li * HS + d], a);
-            q[o + d] = v;
-            ss = sat_add(ss, i64(v) * i64(v));
-        }
-        if (QKN) {
-            let den = head_rms(ss);
+    for (var head = li; head < NH + NKV; head += 64u) {
+        if (head < NH) {
+            let o = r * QD + head * HS;
+            var ss = 0li;
             for (var d = 0u; d < HS; d++) {
-                q[o + d] = sat32(div0(i64(q[o + d]) * i64(mw[QN + d]), den));
+                let v = rescale(acc[r * AS + head * HS + d], mw[MO + head * HS + d], a);
+                q[o + d] = v;
+                ss = sat_add(ss, i64(v) * i64(v));
             }
-        }
-        for (var d = 0u; d < HS; d += 2u) {
-            let at = (pos * half + d / 2u) * 2u;
-            let cs = i64(rope[at]);
-            let sn = i64(rope[at + 1u]);
-            let q0 = i64(q[o + d]);
-            let q1 = i64(q[o + d + 1u]);
-            q[o + d] = sat32((q0 * cs - q1 * sn) >> 30u);
-            q[o + d + 1u] = sat32((q0 * sn + q1 * cs) >> 30u);
-        }
-    } else if (li < NH + NKV) {
-        let h = li - NH;
-        let ko = r * 2u * KVD + h * HS;
-        let vo = ko + KVD;
-        var ss = 0li;
-        for (var d = 0u; d < HS; d++) {
-            let jk = QD + h * HS + d;
-            let jv = QD + KVD + h * HS + d;
-            let v = rescale(acc[r * AS + jk], mw[MO + jk], a);
-            kv[ko + d] = v;
-            ss = sat_add(ss, i64(v) * i64(v));
-            kv[vo + d] = rescale(acc[r * AS + jv], mw[MO + jv], a);
-        }
-        if (QKN) {
-            let den = head_rms(ss);
+            if (QKN) {
+                let den = head_rms(ss);
+                for (var d = 0u; d < HS; d++) {
+                    q[o + d] = sat32(div0(i64(q[o + d]) * i64(mw[QN + d]), den));
+                }
+            }
+            for (var d = 0u; d < HS; d += 2u) {
+                let at = (pos * half + d / 2u) * 2u;
+                let cs = i64(rope[at]);
+                let sn = i64(rope[at + 1u]);
+                let q0 = i64(q[o + d]);
+                let q1 = i64(q[o + d + 1u]);
+                q[o + d] = sat32((q0 * cs - q1 * sn) >> 30u);
+                q[o + d + 1u] = sat32((q0 * sn + q1 * cs) >> 30u);
+            }
+        } else {
+            let h = head - NH;
+            let ko = r * 2u * KVD + h * HS;
+            let vo = ko + KVD;
+            var ss = 0li;
             for (var d = 0u; d < HS; d++) {
-                kv[ko + d] = sat32(div0(i64(kv[ko + d]) * i64(mw[KN + d]), den));
+                let jk = QD + h * HS + d;
+                let jv = QD + KVD + h * HS + d;
+                let v = rescale(acc[r * AS + jk], mw[MO + jk], a);
+                kv[ko + d] = v;
+                ss = sat_add(ss, i64(v) * i64(v));
+                kv[vo + d] = rescale(acc[r * AS + jv], mw[MO + jv], a);
             }
-        }
-        for (var d = 0u; d < HS; d += 2u) {
-            let at = (pos * half + d / 2u) * 2u;
-            let cs = i64(rope[at]);
-            let sn = i64(rope[at + 1u]);
-            let k0 = i64(kv[ko + d]);
-            let k1 = i64(kv[ko + d + 1u]);
-            kv[ko + d] = sat32((k0 * cs - k1 * sn) >> 30u);
-            kv[ko + d + 1u] = sat32((k0 * sn + k1 * cs) >> 30u);
+            if (QKN) {
+                let den = head_rms(ss);
+                for (var d = 0u; d < HS; d++) {
+                    kv[ko + d] = sat32(div0(i64(kv[ko + d]) * i64(mw[KN + d]), den));
+                }
+            }
+            for (var d = 0u; d < HS; d += 2u) {
+                let at = (pos * half + d / 2u) * 2u;
+                let cs = i64(rope[at]);
+                let sn = i64(rope[at + 1u]);
+                let k0 = i64(kv[ko + d]);
+                let k1 = i64(kv[ko + d + 1u]);
+                kv[ko + d] = sat32((k0 * cs - k1 * sn) >> 30u);
+                kv[ko + d + 1u] = sat32((k0 * sn + k1 * cs) >> 30u);
+            }
         }
     }
 }

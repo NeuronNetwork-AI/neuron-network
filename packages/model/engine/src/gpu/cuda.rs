@@ -1,5 +1,5 @@
 use super::{
-    classifier_weights, dims, i32s, layer_weights, p4, pieces, split, weight_bytes_of, Card,
+    classifier_weights, dims, i32s, layer_weights, p4, pieces, reach, split, weight_bytes_of, Card,
     CardMemory, Dims, Pace, GC, MAX_SEQ, PIECE_SECS, TRS,
 };
 use cudarc::{
@@ -35,6 +35,11 @@ const SOURCE: [&str; 10] = [
 const LOWEST_ARCH: (i32, i32) = (6, 1);
 
 const MOST_CACHE_BYTES: usize = u32::MAX as usize;
+
+const REACH: reach::Reach = reach::Reach {
+    largest_buffer: u64::MAX,
+    most_groups: 65535,
+};
 
 fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
@@ -386,6 +391,7 @@ impl Cuda {
             return Err(format!("{}: {why}", found.name));
         }
         let name = found.name;
+        reach::covers(&c, max_rows, REACH).map_err(|why| format!("{name}: {why}"))?;
         let ctx = context(ordinal)?;
         let ptx = ptx_for(arch_of(ordinal)?)?;
         let k = Kernels::load(&ctx, ptx).map_err(|e| format!("the kernels on {name}: {e}"))?;
