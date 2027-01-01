@@ -314,9 +314,10 @@ pub fn place(data_dir: &Path, from: &Path) -> Result<(ModelFile, Inspected, Path
     Ok((file, seen, dest))
 }
 
-/// A model file, checked: what an announcement says of it, and its bytes.
-pub fn read(from: &Path) -> Result<(ModelFile, Inspected, Vec<u8>)> {
-    let blob = std::fs::read(from).with_context(|| format!("reading {}", from.display()))?;
+pub fn read(from: &Path) -> Result<(ModelFile, Inspected, memmap2::Mmap)> {
+    let reading = || format!("reading {}", from.display());
+    let opened = std::fs::File::open(from).with_context(reading)?;
+    let blob = unsafe { memmap2::Mmap::map(&opened) }.with_context(reading)?;
     let seen = inspect(&blob).map_err(|e| anyhow::anyhow!("{}: {e}", from.display()))?;
     Ok((
         ModelFile {
@@ -361,8 +362,8 @@ struct Entry {
     file: ModelFile,
     from_slot: Slot,
     status: Status,
-    /// Its slot has come without its file, and the log said so.
     late: bool,
+    ahead_of_rules: bool,
 }
 
 /// An announced model, as `getLaneModels` shows it.
@@ -450,6 +451,7 @@ impl Upcoming {
                             from_slot: r.from_slot,
                             status: Status::Waiting(None),
                             late: false,
+                            ahead_of_rules: false,
                         },
                     );
                     self.changed.notify_all();
@@ -482,14 +484,17 @@ impl Upcoming {
             .collect()
     }
 
-    /// The models the block at `slot` can add: the rollup holds them and their slot has come.
-    pub fn due(&self, slot: Slot) -> Vec<Pubkey> {
+    pub fn due(&self, slot: Slot, takes: impl Fn(&Pubkey) -> bool) -> Vec<Pubkey> {
         let mut inner = self.inner();
         let mut due = Vec::new();
         for (model, e) in inner.models.iter_mut().filter(|(_, e)| e.from_slot <= slot) {
-            if matches!(e.status, Status::Held) {
+            let held = matches!(e.status, Status::Held);
+            if held && takes(model) {
                 due.push(*model);
-            } else if !e.late {
+            } else if held && !e.ahead_of_rules {
+                e.ahead_of_rules = true;
+                warn!("model {model} is ready and its slot has come, but its file needs the rules for bigger models, which this chain doesn't have yet: it goes live in the first block that does ([upgrades] bigger_models)");
+            } else if !held && !e.late {
                 e.late = true;
                 warn!("model {model} was announced for slot {} and isn't ready here: it goes live once its file is at {} and prepared", e.from_slot, path(&self.data_dir, model).display());
             }

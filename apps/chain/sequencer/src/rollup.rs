@@ -15,6 +15,7 @@ use {
     },
     agave_feature_set::FeatureSet,
     agave_reserved_account_keys::ReservedAccountKeys,
+    neuron_llm_core::layout::Rules as ModelRules,
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount, WritableAccount},
     solana_clock::{Clock, Epoch, Slot, UnixTimestamp},
@@ -463,6 +464,7 @@ pub struct Rollup {
     /// The slot the lane's levels account is made at (`schedule_answer_levels`): from it an Open
     /// may name a level, and until then it can't.
     answer_levels_from: Option<Slot>,
+    bigger_models_from: Option<Slot>,
     /// Models whose files this node has ready, for a block that adds them (`provide_model`).
     ready: HashMap<Pubkey, Prepared>,
     /// Each model added since genesis, with the accounts of its weights and their leaves: what
@@ -676,6 +678,7 @@ impl Rollup {
             timings: BlockTimings::default(),
             lane_start: Vec::new(),
             answer_levels_from: None,
+            bigger_models_from: None,
             ready: HashMap::new(),
             added: BTreeMap::new(),
             weights: BTreeMap::new(),
@@ -803,6 +806,37 @@ impl Rollup {
     /// Whether the block at `slot` takes a level in Open.
     pub fn answer_levels_active_at(&self, slot: Slot) -> bool {
         self.answer_levels_from.is_some_and(|from| slot >= from)
+    }
+
+    pub fn schedule_bigger_models(&mut self, slot: Slot) -> Result<(), String> {
+        if let Some(from) = self.bigger_models_from {
+            return Err(format!("bigger models already start at slot {from}"));
+        }
+        if self.slot > 0 && slot <= self.slot {
+            return Err(format!(
+                "bigger models can only start after the tip (slot {}), not at slot {slot}",
+                self.slot
+            ));
+        }
+        self.bigger_models_from = Some(slot);
+        Ok(())
+    }
+
+    pub fn bigger_models_active_at(&self, slot: Slot) -> bool {
+        self.bigger_models_from.is_some_and(|from| slot >= from)
+    }
+
+    pub fn model_rules_at(&self, slot: Slot) -> ModelRules {
+        match self.bigger_models_active_at(slot) {
+            true => ModelRules::Bigger,
+            false => ModelRules::Chain,
+        }
+    }
+
+    pub fn can_add_at(&self, model: &Pubkey, slot: Slot) -> bool {
+        self.ready
+            .get(model)
+            .is_none_or(|prepared| prepared.fits(self.model_rules_at(slot)))
     }
 
     /// Whether the block at `slot` has the model lane.
@@ -993,13 +1027,18 @@ impl Rollup {
         keys.iter().map(|k| self.lamports_at(accounts, k)).collect()
     }
 
-    /// Add `model` in the block at `self.slot`.
     fn add_model(&mut self, model: &Pubkey, rules: &lane::Rules) -> Result<(), String> {
         let prepared = self
             .ready
             .get(model)
             .ok_or("this node doesn't hold its file")?;
-        let (record, terms) = added::apply(prepared, self.accounts.get(model), rules, self.slot)?;
+        let (record, terms) = added::apply(
+            prepared,
+            self.accounts.get(model),
+            rules,
+            self.model_rules_at(self.slot),
+            self.slot,
+        )?;
         let prepared = self.ready.remove(model).expect("just read");
         self.accounts.store(*model, record);
         let (key, account) = lane::terms_account(&terms);

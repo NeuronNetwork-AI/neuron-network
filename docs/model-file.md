@@ -4,10 +4,15 @@ A converted model is one file, `NLM1`: a 64-byte header, then every layer, the f
 
 ## Who takes which file
 
-Two sets of rules read the header ([`layout/rules.rs`](../packages/model/core/src/layout/rules.rs)).
+Three sets of rules read the header ([`layout/rules.rs`](../packages/model/core/src/layout/rules.rs)).
 
-- **The chain's rules** (`Rules::Chain`) are what every program and node on a chain accepts. `Config::read`, `Config::validate` and every `Model::parse` without `_for` use them, and they never change for a running chain: a file they refused, they refuse forever, and one they took, they take the same way. So every block replays the same. They allow only the features the chain knows (the query and key norm).
+- **The chain's rules** (`Rules::Chain`) are what every program and node on a chain accepts. `Config::read`, `Config::validate` and every `Model::parse` without `_for` use them, and they never change for a running chain: a file they refused, they refuse forever, and one they took, they take the same way. So every block replays the same. They allow only the features the chain knows (the query and key norm). The programs that run a model step by step, and the models placed at genesis, stay under them on every chain.
+- **The rules for bigger models** (`Rules::Bigger`) are what a chain takes for a model added through the model lane from the slot its `[upgrades] bigger_models` names ([docs/model-lane.md](model-lane.md#bigger-models)). Before that slot a chain takes added models under the chain's rules, exactly as it always did. They are the sizes from the file's own header ([Sizes](#sizes)) and the classifier of its own (`OWN_CLASSIFIER`), which Qwen3-8B, 14B and 32B need. They are what the machine's rules were on the day they came in, and they are part of what a block means from that slot on. So they never change either: a later change to the machine's rules is not one to these, and a new feature on a chain needs a set of rules and a slot of its own.
 - **The machine's rules** (`Rules::Machine`) are what the model lane's engine, the private machine and the host tools take: everything the chain takes, the features only the engine runs (a classifier of its own), and any size the file's own numbers can hold ([Sizes](#sizes)). `Config::read_for`, `Config::validate_for` and `Model::parse_for` take the rules.
+
+Every file the chain's rules take, the rules for bigger models take too. So a node reads a model that is already on its chain, whichever slot it came in at, under the rules for bigger models: to load it for the engine, to work out the memory and cards it needs, and to check an answer again (`neuron-node check-answer`).
+
+`Model::parse_present` and `Model::parse_present_for` read some of a finalized model's parts, each with where it starts in the whole file. The part holding the header, at 0, has to be there. Reads outside the parts given panic, so check `Model::has` (or `Model::has_unit`) first.
 
 `neuron-llm convert` writes any file the machine's rules take, and says when the chain's programs don't take it. `client-info`, which prepares a model for a chain, reads it under the chain's rules.
 
@@ -19,7 +24,7 @@ Sizes are checked before anything else reads them, so no offset worked out from 
 
 The chain's rules cap each size: a model at most 4,096 wide, 16,384 in its feed-forward, 64 layers, 128 heads, queries 8,192 wide, a context of 4,096, a vocabulary of 262,144 in at most 64 blocks. Qwen3-14B and Qwen3-32B are 5,120 wide, so they pass none of them.
 
-The machine's rules have no caps of that kind ([`layout/sizes.rs`](../packages/model/core/src/layout/sizes.rs)). They take a header when:
+The machine's rules, and the rules for bigger models, have no caps of that kind ([`layout/sizes.rs`](../packages/model/core/src/layout/sizes.rs)). They take a header when:
 
 - its parts agree: every count above 0, heads that share out among the key heads, a head even and at most 128 wide (attention keeps a head on the stack), the start and end tokens inside the vocabulary, blocks of columns a multiple of 8;
 - every product reads at most `MAX_INPUTS` (131,071) inputs: the width, the queries' width and the feed-forward's. A term is at most 128 · 128 = 2^14, so 131,071 of them stay inside an int32 sum, which is what makes every kernel's sum the same in any order;
@@ -57,7 +62,7 @@ The classifier turns the last layer's output into a score for every token. In mo
 
 - It sits right after the embedding, in blocks of the same columns, so block `b` of the classifier is block `b` of the embedding moved by `cls - emb.w` bytes. `Layout::cls_block(b)` gives it, and gives the embedding's block for a model without one.
 - The first layer of a position reads the embedding (its token's column). The classifier's units read the classifier. Everything else in the file is where it always was, moved along by the classifier's bytes.
-- The chain's rules refuse it, so no program on a running chain meets one. The Step path reads it like the engine does, which is how `--check` holds the engine to the Step path on such a model.
+- The chain's rules refuse it, so no program on a running chain meets one. The rules for bigger models take it, for a model added through the lane from their slot, which only the lane's engine runs. The Step path reads it like the engine does, which is how `--check` holds the engine to the Step path on such a model.
 
 When the classifier takes several units, only the last one picks a token, so only it reads the vocabulary (the repetition penalty leaves out tokens that are only punctuation).
 

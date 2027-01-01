@@ -194,6 +194,8 @@ pub const LANE: UpgradesConfig = UpgradesConfig {
     model_lane_from: None,
     answer_levels: false,
     answer_levels_from: None,
+    bigger_models: false,
+    bigger_models_from: None,
 };
 pub const READ_PRICE: u64 = 100;
 pub const WRITE_PRICE: u64 = 1_000;

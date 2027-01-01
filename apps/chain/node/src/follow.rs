@@ -266,6 +266,7 @@ impl RuleChange {
             ("wide models", mine.wide_models, theirs.wide_models),
             ("the model lane", mine.model_lane, theirs.model_lane),
             ("answer levels", mine.answer_levels, theirs.answer_levels),
+            ("bigger models", mine.bigger_models, theirs.bigger_models),
         ]
         .into_iter()
         .filter(|(_, mine, theirs)| mine != theirs)
@@ -1923,6 +1924,7 @@ mod tests {
             wide_models: Some(5),
             model_lane: Some(5),
             answer_levels: Some(5),
+            bigger_models: Some(5),
         };
         let serde_json::Value::Object(fields) = serde_json::to_value(every).unwrap() else {
             panic!("upgrades are an object")

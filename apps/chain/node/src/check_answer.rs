@@ -23,7 +23,7 @@ use {
         settlement::{Posted, RollupState, Settlement},
     },
     anyhow::{anyhow, Context},
-    neuron_llm_core::layout::{Model, DONE_EOS, DONE_FULL},
+    neuron_llm_core::layout::{Model, Rules, DONE_EOS, DONE_FULL},
     neuron_llm_engine::{reread_by_layer, EngineError, Next, Options, Wrong},
     neuron_sequencer::lane::{Answer, Conversation},
     serde_json::json,
@@ -443,7 +443,7 @@ struct Compared {
 }
 
 fn compare(question: &Conversation, answer: &Answer, blob: &[u8]) -> Result<Compared> {
-    let model = Model::parse_final(blob)
+    let model = Model::parse_final_for(blob, Rules::Bigger)
         .map_err(|e| anyhow!("the file isn't a model this neuron-node can run: {e:?}"))?;
     let from = question.tokens.len();
     let text = answer_text(question, answer)

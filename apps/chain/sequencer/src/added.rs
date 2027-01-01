@@ -59,7 +59,7 @@ use {
         rollup::rent_exempt_minimum,
         state_root::account_hash_of,
     },
-    neuron_llm_core::layout::Model,
+    neuron_llm_core::layout::{Config, Model, Rules as ModelRules},
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount, WritableAccount},
     solana_instruction_error::InstructionError,
@@ -183,14 +183,19 @@ pub struct Inspected {
     pub context: u32,
 }
 
-/// Checks `blob` (a converted model, `NLM1`) as a model placed at genesis is: it parses, its
-/// length is exact and its vocabulary is well formed.
 pub fn inspect(blob: &[u8]) -> Result<Inspected, String> {
-    inspect_hashed(blob, Sha256::digest(blob).into())
+    inspect_hashed(blob, Sha256::digest(blob).into()).map(|(file, _)| file)
 }
 
-fn inspect_hashed(blob: &[u8], sha256: [u8; 32]) -> Result<Inspected, String> {
-    let m = Model::parse_final(blob)
+fn rules_it_needs(cfg: &Config) -> ModelRules {
+    match cfg.validate_for(ModelRules::Chain) {
+        Ok(()) => ModelRules::Chain,
+        Err(_) => ModelRules::Bigger,
+    }
+}
+
+fn inspect_hashed(blob: &[u8], sha256: [u8; 32]) -> Result<(Inspected, ModelRules), String> {
+    let m = Model::parse_final_for(blob, ModelRules::Bigger)
         .map_err(|e| format!("not a model this neuron-node can run: {e:?}"))?;
     if m.total_len() != blob.len() || m.len() != blob.len() {
         return Err(format!(
@@ -201,13 +206,14 @@ fn inspect_hashed(blob: &[u8], sha256: [u8; 32]) -> Result<Inspected, String> {
     }
     m.check_vocab(0, m.cfg.vocab + 1)
         .map_err(|e| format!("vocabulary: {e:?}"))?;
-    Ok(Inspected {
+    let file = Inspected {
         sha256,
         length: blob.len() as u64,
         vocab: m.cfg.vocab as u32,
         bos: m.cfg.bos,
         context: m.cfg.seq_len as u32,
-    })
+    };
+    Ok((file, rules_it_needs(&m.cfg)))
 }
 
 /// How many accounts a file of `length` bytes takes.
@@ -307,12 +313,10 @@ impl Outline {
     }
 }
 
-/// A model's file, checked, and the leaf of each account its weights take: what a block that adds
-/// the model puts in the state. The bytes stay in the file ([`WeightsSource`]).
 pub struct Prepared {
     model: Pubkey,
     file: Inspected,
-    /// Each account with its leaf in the state root.
+    needs: Option<ModelRules>,
     weights: Vec<(Pubkey, [u8; 32])>,
 }
 
@@ -335,10 +339,8 @@ impl Prepared {
         Prepared::from_hashed_blob(blob, sha256)
     }
 
-    /// `from_blob`, for a file whose SHA-256 was worked out already (it is the longest part).
     pub fn from_hashed_blob(blob: &[u8], sha256: [u8; 32]) -> Result<Prepared, String> {
-        // The accounts' addresses follow from the whole file's hash, so that comes first.
-        let file = inspect_hashed(blob, sha256)?;
+        let (file, needs) = inspect_hashed(blob, sha256)?;
         let model = model_address(&file.sha256);
         let chunks: Vec<(u32, &[u8])> = blob
             .chunks(WEIGHTS_ACCOUNT)
@@ -364,6 +366,7 @@ impl Prepared {
         Ok(Prepared {
             model,
             file,
+            needs: Some(needs),
             weights,
         })
     }
@@ -382,6 +385,7 @@ impl Prepared {
         Prepared {
             model,
             file: outline.file,
+            needs: None,
             weights,
         }
     }
@@ -408,6 +412,13 @@ impl Prepared {
         self.weights.len()
     }
 
+    pub fn fits(&self, rules: ModelRules) -> bool {
+        !matches!(
+            (self.needs, rules),
+            (Some(ModelRules::Bigger), ModelRules::Chain)
+        )
+    }
+
     pub(crate) fn into_weights(self) -> Vec<(Pubkey, [u8; 32])> {
         self.weights
     }
@@ -421,12 +432,11 @@ pub trait WeightsSource: Send + Sync {
     fn read(&self, model: &Pubkey, offset: u64, len: usize) -> Result<Vec<u8>, String>;
 }
 
-/// What adding `prepared` in the block at `slot` does to the model's `record` account: the record
-/// once live, and the model's terms. `Err`: why it doesn't apply.
 pub(crate) fn apply(
     prepared: &Prepared,
     record: Option<AccountSharedData>,
     rules: &Rules,
+    models: ModelRules,
     slot: u64,
 ) -> Result<(AccountSharedData, ModelTerms), String> {
     let mut account = record.ok_or("it isn't announced")?;
@@ -442,6 +452,11 @@ pub(crate) fn apply(
         return Err(format!(
             "the file is {} bytes, and {} were announced",
             file.length, r.length
+        ));
+    }
+    if !prepared.fits(models) {
+        return Err(format!(
+            "its file needs the rules for bigger models, which this chain doesn't have at slot {slot}"
         ));
     }
     if file.context as u64 > rules.max_positions {

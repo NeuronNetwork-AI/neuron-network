@@ -42,6 +42,8 @@ const ON: UpgradesConfig = UpgradesConfig {
     model_lane_from: None,
     answer_levels: false,
     answer_levels_from: None,
+    bigger_models: false,
+    bigger_models_from: None,
 };
 const OFF: UpgradesConfig = UpgradesConfig {
     post_quantum_keys: false,
@@ -51,6 +53,8 @@ const OFF: UpgradesConfig = UpgradesConfig {
     model_lane_from: None,
     answer_levels: false,
     answer_levels_from: None,
+    bigger_models: false,
+    bigger_models_from: None,
 };
 const NATIVE_LOADER: &str = "NativeLoader1111111111111111111111111111111";
 
