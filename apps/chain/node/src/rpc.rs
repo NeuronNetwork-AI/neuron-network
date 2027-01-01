@@ -583,12 +583,30 @@ fn encode_keyed_accounts(
     values.collect::<Result<_, _>>().map(Value::Array)
 }
 
+/// The account at `pubkey`, a piece of an added model's weights among them: that one is read from
+/// the model's file, which a node that doesn't run the model may not have.
+fn account_at(chain: &Chain, pubkey: &Pubkey) -> Result<Option<AccountSharedData>, RpcError> {
+    match chain.rollup.get_account(pubkey) {
+        Some(account) => Ok(Some(account)),
+        None => chain
+            .rollup
+            .read_weights(pubkey)
+            .transpose()
+            .map_err(|why| {
+                RpcError::new(
+                    INTERNAL_ERROR,
+                    format!("{pubkey} is a piece of a model's weights, and {why}"),
+                )
+            }),
+    }
+}
+
 fn get_account_info(node: &Node, p: Params) -> RpcResult {
     let pubkey = p.pubkey_at(0)?;
     let enc = AccountEncoding::from_config(p.config(1))?;
     let (account, context) = {
         let chain = node.chain();
-        (chain.rollup.get_account(&pubkey), context(&chain))
+        (account_at(&chain, &pubkey)?, context(&chain))
     };
     let value = match account {
         Some(a) => encode_account(&a, &enc)?,
@@ -611,10 +629,10 @@ fn get_multiple_accounts(node: &Node, p: Params) -> RpcResult {
         .collect::<Result<Vec<_>, _>>()?;
     let (accounts, context) = {
         let chain = node.chain();
-        let accounts: Vec<_> = pubkeys
+        let accounts = pubkeys
             .iter()
-            .map(|pubkey| chain.rollup.get_account(pubkey))
-            .collect();
+            .map(|pubkey| account_at(&chain, pubkey))
+            .collect::<Result<Vec<_>, _>>()?;
         (accounts, context(&chain))
     };
     Ok(in_context(context, encode_accounts(node, &accounts, &enc)?))
@@ -762,7 +780,7 @@ fn get_account_proof(node: &Node, p: Params) -> RpcResult {
             };
             return Err(RpcError::new(BLOCK_NOT_AVAILABLE, message));
         };
-        (snapshot, chain.rollup.get_account(&pubkey))
+        (snapshot, account_at(&chain, &pubkey)?)
     };
     let Some(proof) = snapshot.prove(&pubkey) else {
         return Err(RpcError::invalid_params(format!(

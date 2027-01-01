@@ -566,7 +566,17 @@ impl Node {
             }
         };
         let upcoming = match chain.expects_lane() {
-            true => Some(Upcoming::start(&data_dir, &chain.rollup)?),
+            true => {
+                let runs: models::Runs = match (&runner, options.follows && share == Share::None) {
+                    (_, true) => Arc::new(|_: &Pubkey| false),
+                    (Some(runner), false) => {
+                        let runner = runner.clone();
+                        Arc::new(move |model: &Pubkey| runner.runs(model))
+                    }
+                    (None, false) => Arc::new(|_: &Pubkey| true),
+                };
+                Some(Upcoming::start(&data_dir, &chain.rollup, runs)?)
+            }
             false => None,
         };
         let tip = Tip {
@@ -873,6 +883,7 @@ impl Node {
         };
 
         let mut chain = self.chain.write().unwrap();
+        let txs = chain.readable(txs);
         let Some(lane) = &self.lane else {
             let (block, record) = chain.produce(txs, unix_timestamp);
             self.commit(chain, &block, &record);
@@ -931,28 +942,42 @@ impl Node {
         Ok(block)
     }
 
-    /// Before `apply`: hold the files of the models `record`'s block adds. They are read and
-    /// hashed here if that wasn't done while they were announced. An error says which file isn't
-    /// in the data dir.
+    /// Before `apply`: hold the files of the models `record`'s block adds, or the outlines of
+    /// those this node doesn't run. A file is read and hashed here if that wasn't done while the
+    /// model was announced. An error says which file or outline isn't in the data dir.
     pub fn hold_models(&self, record: &BlockRecord) -> Result<(), ModelNeeded> {
         if record.added.is_empty() {
             return Ok(());
         }
         let needed = self.chain().models_needed(record);
         for file in needed {
+            let runs = self.runs(&file.model);
             let prepared = match &self.upcoming {
                 Some(upcoming) => upcoming.get(&file),
-                None => models::prepare(self.data_dir(), &file),
+                None => models::ready(self.data_dir(), &file, runs),
             };
             let prepared = prepared.map_err(|why| ModelNeeded {
                 slot: record.slot,
                 file,
-                path: models::path(self.data_dir(), &file.model),
+                path: match runs {
+                    true => models::path(self.data_dir(), &file.model),
+                    false => models::outline_path(self.data_dir(), &file.model),
+                },
                 why,
             })?;
             self.chain.write().unwrap().rollup.provide_model(prepared);
         }
         Ok(())
+    }
+
+    /// Whether this node runs `model`'s answers again, and so keeps its file (`Chain::runs`).
+    pub fn runs(&self, model: &Pubkey) -> bool {
+        self.chain().runs(model)
+    }
+
+    /// The bytes of a piece of an added model's weights, for a block `apply` says needs them.
+    pub fn lend_weights(&self, account: &Pubkey, bytes: &[u8]) -> Result<(), String> {
+        self.chain.write().unwrap().lend_weights(account, bytes)
     }
 
     /// After a block: the models it added, and those its transactions announced or took back.
@@ -962,7 +987,7 @@ impl Node {
         };
         for model in &block.lane.added {
             info!(
-                "model {model} is live from slot {}: every byte of it is in the chain's state",
+                "model {model} is live from slot {}: the hash of every piece of it is in the chain's state",
                 block.slot
             );
         }

@@ -237,12 +237,12 @@ The [Roadmap](https://neuronnetwork.dev/docs/roadmap/) gives the order.
 | The site's pages, in a small fake browser | `tests/site/` | 308 | `npm run site:test` | Yes |
 | The site's pages in React | `apps/web/` | 658 | `npm run web:test` | Yes |
 | Solana programs, unit tests | `programs/` | 72 | `cargo test` | Yes |
-| The rollup's sequencer | `apps/chain/sequencer/` | 189 (7 only run when asked for) | `npm run chain:test` | Yes |
-| The rollup's node | `apps/chain/node/` | 812 (1 only run when asked for) | `npm run chain:test` | Yes |
+| The rollup's sequencer | `apps/chain/sequencer/` | 190 (7 only run when asked for) | `npm run chain:test` | Yes |
+| The rollup's node | `apps/chain/node/` | 817 (1 only run when asked for) | `npm run chain:test` | Yes |
 | The model's math | `packages/model/core/` | 131 | `npm run model:test` | Yes |
 | The model lane's engine | `packages/model/engine/` | 73 | `npm run model:test` | Yes |
 | The machine that answers private questions | `packages/model/private-machine/` | 43 | `npm run model:test` | Yes |
-| The API server | `apps/api/`, `packages/` | 1984 | `npm run api:test` | Yes |
+| The API server | `apps/api/`, `packages/` | 1985 | `npm run api:test` | Yes |
 | Publishing a release | `scripts/release/` | 10 | `npm run release:test` | Yes |
 | The story replay | `packages/model/scripts/` | 23 | `npm run model:replay:test` | Yes |
 | The wallet check-up | `apps/checkup/` | 87 (1 only run when asked for) | `npm run checkup:test` | Yes |

@@ -8,13 +8,14 @@
 //!    the transaction. Whoever runs a node gets the file any way they like before that slot, and
 //!    checks it against the hash.
 //! 2. **The block that adds it.** From that slot on, the node that makes the blocks puts the model
-//!    in one ([`crate::lane::LaneWork::added`]) once it holds the file itself. That block stores
-//!    every byte of the weights in the chain's state, so its state root commits to all of them, and
+//!    in one ([`crate::lane::LaneWork::added`]) once it holds the file itself. That block puts the
+//!    weights in the chain's state as accounts, so its state root commits to all of them, and
 //!    gives the model its terms on the lane. From the next block, conversations can be opened with
 //!    it.
 //!
-//! The block only names the model. A node running it again needs the file, and one without it waits
-//! and gets it ([`crate::Rollup::holds_model`]) rather than calling the block wrong. Preparing a
+//! The block only names the model. A node running it again needs the file, or the model's
+//! [`Outline`], and one without either waits and gets it ([`crate::Rollup::holds_model`]) rather
+//! than calling the block wrong. Preparing a
 //! file ([`Prepared::from_blob`]: its hash, its layout, its accounts and their leaves in the state
 //! root) is minutes of work for a big one, so it is done beforehand; adding it is then quick.
 //!
@@ -46,13 +47,17 @@
 //! rest). Their owner is the model's own address, which is no program, and a transaction that names
 //! one as writable is refused, so nothing about them ever changes. Each holds a single lamport, as
 //! a builtin's account does.
+//!
+//! Since they never change, a node keeps only each one's leaf in the state root ([`Outline`]) and
+//! reads the bytes from the file when a transaction reads the account ([`WeightsSource`]). The
+//! state root is the one it always was.
 
 use {
     crate::{
         lane::{self, rd_u32, rd_u64, wr_u32, wr_u64, LaneError, ModelTerms, Rules, PROGRAM_ID},
         models::MAX_ACCOUNT,
         rollup::rent_exempt_minimum,
-        state_root::account_hash,
+        state_root::account_hash_of,
     },
     neuron_llm_core::layout::Model,
     sha2::{Digest, Sha256},
@@ -181,6 +186,10 @@ pub struct Inspected {
 /// Checks `blob` (a converted model, `NLM1`) as a model placed at genesis is: it parses, its
 /// length is exact and its vocabulary is well formed.
 pub fn inspect(blob: &[u8]) -> Result<Inspected, String> {
+    inspect_hashed(blob, Sha256::digest(blob).into())
+}
+
+fn inspect_hashed(blob: &[u8], sha256: [u8; 32]) -> Result<Inspected, String> {
     let m = Model::parse_final(blob)
         .map_err(|e| format!("not a model this neuron-node can run: {e:?}"))?;
     if m.total_len() != blob.len() || m.len() != blob.len() {
@@ -193,7 +202,7 @@ pub fn inspect(blob: &[u8]) -> Result<Inspected, String> {
     m.check_vocab(0, m.cfg.vocab + 1)
         .map_err(|e| format!("vocabulary: {e:?}"))?;
     Ok(Inspected {
-        sha256: Sha256::digest(blob).into(),
+        sha256,
         length: blob.len() as u64,
         vocab: m.cfg.vocab as u32,
         bos: m.cfg.bos,
@@ -201,12 +210,110 @@ pub fn inspect(blob: &[u8]) -> Result<Inspected, String> {
     })
 }
 
-/// A model's file, checked and cut into the accounts a block stores when it adds the model.
+/// How many accounts a file of `length` bytes takes.
+pub fn weights_accounts(length: u64) -> u32 {
+    length.div_ceil(WEIGHTS_ACCOUNT as u64) as u32
+}
+
+/// Where the `index`th account's bytes are in a file of `length` bytes: the offset and how many.
+pub fn weights_range(length: u64, index: u32) -> (u64, usize) {
+    let offset = index as u64 * WEIGHTS_ACCOUNT as u64;
+    let len = length.saturating_sub(offset).min(WEIGHTS_ACCOUNT as u64);
+    (offset, len as usize)
+}
+
+/// The leaf in the state root of the `index`th account of `model`'s weights, holding `bytes`.
+pub fn weights_leaf(model: &Pubkey, index: u32, bytes: &[u8]) -> [u8; 32] {
+    account_hash_of(&weights_address(model, index), 1, model, false, &[bytes])
+}
+
+/// The account a model's weights take at `index`, holding `bytes`.
+pub fn weights_account(model: &Pubkey, bytes: &[u8]) -> AccountSharedData {
+    let mut account = AccountSharedData::empty(1, model);
+    account.set_data_from_slice(bytes);
+    account
+}
+
+/// What the chain's state holds of a model besides its bytes: what its file says of itself, and
+/// the leaf each account of its weights has in the state root. A node works the state root out
+/// from this, without the file. It is 32 bytes for each 10 MiB of the file.
+///
+/// BYTE LAYOUT IS AN INTERFACE (`/sync/model/<address>/leaves`, and beside a model's file):
+/// magic `NLMO`, version 1 (u32), sha256 (32), length (u64), vocab, bos, context and the number
+/// of leaves (u32 each), then the leaves, little-endian throughout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outline {
+    pub file: Inspected,
+    pub leaves: Vec<[u8; 32]>,
+}
+
+const OUTLINE_MAGIC: [u8; 4] = *b"NLMO";
+const OUTLINE_VERSION: u32 = 1;
+const OUTLINE_HEADER: usize = 64;
+
+impl Outline {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(OUTLINE_HEADER + 32 * self.leaves.len());
+        b.extend_from_slice(&OUTLINE_MAGIC);
+        b.extend_from_slice(&OUTLINE_VERSION.to_le_bytes());
+        b.extend_from_slice(&self.file.sha256);
+        b.extend_from_slice(&self.file.length.to_le_bytes());
+        for v in [
+            self.file.vocab,
+            self.file.bos,
+            self.file.context,
+            self.leaves.len() as u32,
+        ] {
+            b.extend_from_slice(&v.to_le_bytes());
+        }
+        for leaf in &self.leaves {
+            b.extend_from_slice(leaf);
+        }
+        b
+    }
+
+    /// An outline in its bytes, whose number of leaves fits its length. Whether the leaves are the
+    /// file's is for the state root to say.
+    pub fn from_bytes(b: &[u8]) -> Result<Outline, String> {
+        if b.len() < OUTLINE_HEADER || b[0..4] != OUTLINE_MAGIC || rd_u32(b, 4) != OUTLINE_VERSION {
+            return Err("not a model's outline".into());
+        }
+        let file = Inspected {
+            sha256: b[8..40].try_into().unwrap(),
+            length: rd_u64(b, 40),
+            vocab: rd_u32(b, 48),
+            bos: rd_u32(b, 52),
+            context: rd_u32(b, 56),
+        };
+        let count = rd_u32(b, 60);
+        if file.length == 0 || file.length > MAX_MODEL_LEN || count != weights_accounts(file.length)
+        {
+            return Err(format!(
+                "an outline of {count} leaves for a file of {} bytes",
+                file.length
+            ));
+        }
+        if b.len() != OUTLINE_HEADER + 32 * count as usize {
+            return Err(format!(
+                "an outline of {} bytes, for {count} leaves",
+                b.len()
+            ));
+        }
+        let leaves = b[OUTLINE_HEADER..]
+            .chunks(32)
+            .map(|leaf| leaf.try_into().unwrap())
+            .collect();
+        Ok(Outline { file, leaves })
+    }
+}
+
+/// A model's file, checked, and the leaf of each account its weights take: what a block that adds
+/// the model puts in the state. The bytes stay in the file ([`WeightsSource`]).
 pub struct Prepared {
     model: Pubkey,
     file: Inspected,
     /// Each account with its leaf in the state root.
-    weights: Vec<(Pubkey, AccountSharedData, [u8; 32])>,
+    weights: Vec<(Pubkey, [u8; 32])>,
 }
 
 impl std::fmt::Debug for Prepared {
@@ -222,10 +329,16 @@ impl std::fmt::Debug for Prepared {
 }
 
 impl Prepared {
-    /// Checks `blob` ([`inspect`]), then cuts it into accounts and hashes each, on several threads.
+    /// Checks `blob` ([`inspect`]), then hashes each account of it, on several threads.
     pub fn from_blob(blob: &[u8]) -> Result<Prepared, String> {
+        let sha256: [u8; 32] = Sha256::digest(blob).into();
+        Prepared::from_hashed_blob(blob, sha256)
+    }
+
+    /// `from_blob`, for a file whose SHA-256 was worked out already (it is the longest part).
+    pub fn from_hashed_blob(blob: &[u8], sha256: [u8; 32]) -> Result<Prepared, String> {
         // The accounts' addresses follow from the whole file's hash, so that comes first.
-        let file = inspect(blob)?;
+        let file = inspect_hashed(blob, sha256)?;
         let model = model_address(&file.sha256);
         let chunks: Vec<(u32, &[u8])> = blob
             .chunks(WEIGHTS_ACCOUNT)
@@ -233,11 +346,7 @@ impl Prepared {
             .map(|(i, c)| (i as u32, c))
             .collect();
         let place = |&(i, bytes): &(u32, &[u8])| {
-            let key = weights_address(&model, i);
-            let mut account = AccountSharedData::empty(1, &model);
-            account.set_data_from_slice(bytes);
-            let leaf = account_hash(&key, &account);
-            (key, account, leaf)
+            (weights_address(&model, i), weights_leaf(&model, i, bytes))
         };
         let threads = std::thread::available_parallelism()
             .map_or(1, |n| n.get())
@@ -259,6 +368,31 @@ impl Prepared {
         })
     }
 
+    /// A model from its outline, for a node without its file. Nothing here shows that the leaves
+    /// are the file's: the state root of the block that adds the model, or of the snapshot that
+    /// holds it, does.
+    pub fn from_outline(outline: &Outline) -> Prepared {
+        let model = model_address(&outline.file.sha256);
+        let weights = outline
+            .leaves
+            .iter()
+            .enumerate()
+            .map(|(i, leaf)| (weights_address(&model, i as u32), *leaf))
+            .collect();
+        Prepared {
+            model,
+            file: outline.file,
+            weights,
+        }
+    }
+
+    pub fn outline(&self) -> Outline {
+        Outline {
+            file: self.file,
+            leaves: self.weights.iter().map(|(_, leaf)| *leaf).collect(),
+        }
+    }
+
     pub fn model(&self) -> Pubkey {
         self.model
     }
@@ -274,9 +408,17 @@ impl Prepared {
         self.weights.len()
     }
 
-    pub(crate) fn into_weights(self) -> Vec<(Pubkey, AccountSharedData, [u8; 32])> {
+    pub(crate) fn into_weights(self) -> Vec<(Pubkey, [u8; 32])> {
         self.weights
     }
+}
+
+/// Where a node reads the bytes of the models added to its chain: their files, on its disk. The
+/// chain's state holds each account's leaf, and the bytes only when a transaction reads them
+/// (`Rollup::set_weights_source`).
+pub trait WeightsSource: Send + Sync {
+    /// `len` bytes of `model`'s file from `offset`. `Err`: why they can't be read here.
+    fn read(&self, model: &Pubkey, offset: u64, len: usize) -> Result<Vec<u8>, String>;
 }
 
 /// What adding `prepared` in the block at `slot` does to the model's `record` account: the record

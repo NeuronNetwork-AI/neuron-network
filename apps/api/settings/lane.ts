@@ -19,6 +19,7 @@ export type LaneSettings = {
   from: number | null;
   maxPositions: number | null;
   oldest: string | null;
+  models: string[] | null;
   outside: (LetIn & { writeHere: boolean; gateKey: string | null; site: string | null }) | null;
 };
 
@@ -76,6 +77,20 @@ function oldestTaken(options: Options): string | null {
   return text;
 }
 
+function modelsRun(options: Options): string[] | null {
+  const text = options.variable("LANE_MODELS");
+  if (text === undefined) return null;
+  if (text.trim() === "none") return [];
+  const listed = text.split(",").map((address) => address.trim()).filter(Boolean);
+  return listed.map((address) => {
+    try {
+      return new PublicKey(address).toBase58();
+    } catch {
+      throw new Error(`LANE_MODELS is the addresses of the models added since genesis that the node runs, with commas between them, and ${address} isn't one`);
+    }
+  });
+}
+
 function writesHere(options: Options, letIn: LetIn | null): boolean {
   const writeHere = options.variable("LANE_WRITE_HERE") !== "0";
   if (!writeHere && !letIn) throw new Error("LANE_WRITE_HERE=0 leaves every answer to operators' machines, and neither LANE_OPERATORS nor LANE_INVITE_KEY lets any in");
@@ -89,7 +104,8 @@ export function laneAndLending(options: Options, site: string): { lane: LaneSett
   const maxPositions = longestAnswers(options);
   const writeHere = writesHere(options, letIn);
   const oldest = oldestTaken(options);
+  const models = modelsRun(options);
   if (!options.isOn("lane", "MODEL_LANE")) return { lane: null, lending };
   const outside = letIn && { ...letIn, writeHere, gateKey: lending ? lending.key.publicKey.toBase58() : null, site: lending ? site : null };
-  return { lane: { gpu: options.variable("LANE_GPU") === "1", authority: addressIn(options, "LANE_AUTHORITY"), from, maxPositions, oldest, outside }, lending };
+  return { lane: { gpu: options.variable("LANE_GPU") === "1", authority: addressIn(options, "LANE_AUTHORITY"), from, maxPositions, oldest, models, outside }, lending };
 }

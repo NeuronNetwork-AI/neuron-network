@@ -13,7 +13,8 @@ use {
     },
     neuron_sequencer::{
         added::{
-            model_address, weights_address, Announcement, ModelRecord, Prepared, WEIGHTS_ACCOUNT,
+            model_address, weights_address, Announcement, ModelRecord, Outline, Prepared,
+            WeightsSource, WEIGHTS_ACCOUNT,
         },
         lane::{
             self, instruction, Answer, Conversation, LaneError, LaneWork, ModelTerms, Named,
@@ -23,14 +24,17 @@ use {
     },
     sha2::{Digest, Sha256},
     solana_account::{AccountSharedData, ReadableAccount},
-    solana_instruction::Instruction,
+    solana_instruction::{AccountMeta, Instruction},
     solana_instruction_error::InstructionError,
     solana_keypair::Keypair,
     solana_pubkey::Pubkey,
     solana_signer::Signer,
     solana_system_interface::instruction::transfer,
     solana_transaction_error::TransactionError,
-    std::collections::HashMap,
+    std::{
+        collections::{BTreeMap, HashMap},
+        sync::Arc,
+    },
 };
 
 const START: u64 = 5;
@@ -231,6 +235,34 @@ fn accounts_of(r: &Rollup) -> HashMap<Pubkey, AccountSharedData> {
         out.insert(*k, a.clone());
     });
     out
+}
+
+/// Every account in the state, the added models' weights with their bytes among them: what the
+/// state root was a hash of when every node kept every byte.
+fn every_account(r: &Rollup) -> BTreeMap<Pubkey, AccountSharedData> {
+    let mut all = BTreeMap::from_iter(accounts_of(r));
+    for weights in r.added_models().values() {
+        for (key, _) in weights {
+            all.insert(*key, r.read_weights(key).unwrap().expect("readable"));
+        }
+    }
+    all
+}
+
+/// A model's file in memory, where a rollup reads its weights from.
+struct File(Vec<u8>);
+
+impl WeightsSource for File {
+    fn read(&self, _: &Pubkey, offset: u64, len: usize) -> Result<Vec<u8>, String> {
+        self.0
+            .get(offset as usize..offset as usize + len)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| "past the end of the file".to_string())
+    }
+}
+
+fn reads(r: &mut Rollup, blob: &[u8]) {
+    r.set_weights_source(Arc::new(File(blob.to_vec())));
 }
 
 // ----- the lane starts on a chain made without it -----
@@ -752,10 +784,12 @@ fn a_block_adds_an_announced_model_and_it_can_be_asked() {
     );
     r.provide_model(prepared);
     let supply = |r: &Rollup| {
+        let weights: usize = r.added_models().values().map(Vec::len).sum();
         accounts_of(r)
             .values()
             .map(|a| a.lamports() as u128)
             .sum::<u128>()
+            + weights as u128
     };
     let before = supply(&r);
     // Naming it twice adds it once.
@@ -776,10 +810,20 @@ fn a_block_adds_an_announced_model_and_it_can_be_asked() {
         "the terms' rent and a lamport for each of the weights' accounts"
     );
 
-    // The weights are the file, in order, owned by the model's address, which is no program.
+    // The weights are the file, in order, owned by the model's address, which is no program. The
+    // rollup keeps their leaves, not their bytes: those are read from the file when asked for, and
+    // a rollup with nowhere to read them from says so.
+    let weights = weights_address(&model, 0);
+    assert!(r.get_account(&weights).is_none());
+    let e = r.read_weights(&weights).unwrap().unwrap_err();
+    assert!(e.contains("nowhere to read"), "{e}");
+    reads(&mut r, &blob);
     let mut stored = Vec::new();
     for i in 0..2 {
-        let a = r.get_account(&weights_address(&model, i)).unwrap();
+        let a = r
+            .read_weights(&weights_address(&model, i))
+            .unwrap()
+            .unwrap();
         assert_eq!(
             (*a.owner(), a.lamports(), a.executable()),
             (model, 1, false)
@@ -790,7 +834,8 @@ fn a_block_adds_an_announced_model_and_it_can_be_asked() {
         Sha256::digest(&stored).as_slice(),
         record(&r, &model).sha256
     );
-    assert!(r.get_account(&weights_address(&model, 2)).is_none());
+    assert!(r.read_weights(&weights_address(&model, 2)).is_none());
+    assert_eq!(r.balance(&weights), 1);
     assert_eq!(
         (
             record(&r, &model).live,
@@ -799,11 +844,10 @@ fn a_block_adds_an_announced_model_and_it_can_be_asked() {
         ),
         (true, from, 2)
     );
-    // The leaves prepared beforehand are the ones a hash of the state gives.
-    let full = std::collections::BTreeMap::from_iter(accounts_of(&r));
+    // The leaves prepared beforehand are the ones a hash of every account, bytes and all, gives.
     assert_eq!(
         b.state_root,
-        neuron_sequencer::state_root::state_root(&full)
+        neuron_sequencer::state_root::state_root(&every_account(&r))
     );
 
     // It is a model on the lane like any other.
@@ -926,7 +970,7 @@ fn only_what_was_announced_is_added() {
         b.lane.is_empty() && refused[0].reason.contains("isn't announced"),
         "{refused:?}"
     );
-    assert!(r.get_account(&weights_address(&model, 0)).is_none());
+    assert!(r.weights_piece(&weights_address(&model, 0)).is_none());
 
     // A context longer than a block's answers may hold could never be answered.
     let mut tight = plain();
@@ -964,9 +1008,10 @@ fn a_live_model_cannot_be_changed() {
     r.produce_block(vec![]);
     let (b, _) = with_lane(&mut r, add(model));
     assert_eq!(b.lane.added, vec![model]);
+    reads(&mut r, &blob);
     let weights = weights_address(&model, 0);
     let before = (
-        r.get_account(&weights),
+        r.read_weights(&weights).unwrap().unwrap(),
         r.get_account(&model).unwrap().data().to_vec(),
         r.get_account(&lane::model_terms_address(&model)),
     );
@@ -995,7 +1040,8 @@ fn a_live_model_cannot_be_changed() {
     }
     assert_eq!(r.get_account(&model).unwrap().data(), before.1);
     assert_eq!(r.get_account(&lane::model_terms_address(&model)), before.2);
-    assert_eq!(r.get_account(&weights), before.0);
+    assert_eq!(r.read_weights(&weights).unwrap().unwrap(), before.0);
+    assert_eq!(r.balance(&weights), 1);
 }
 
 /// The same chain again from its blocks, and from a saved state that names the model instead of
@@ -1112,6 +1158,95 @@ fn replay_and_snapshots_carry_the_model() {
         .restore(r.meta(), changed, &[], &[])
         .unwrap_err()
         .contains("has the model lane program"));
+}
+
+/// A node that doesn't run a model needs only its outline, the facts of its file and the leaves of
+/// its weights, to keep the same chain: the block that adds it has the same hashes, and a
+/// transaction that reads its weights runs once their bytes are handed over and match their leaf.
+/// An outline that lies gives another state root, so the block that adds the model shows it.
+#[test]
+fn a_node_without_the_file_keeps_the_chain_from_the_outline() {
+    let blob = model_file(128, 90_000, 23);
+    let prepared = Prepared::from_blob(&blob).unwrap();
+    let outline = Outline::from_bytes(&prepared.outline().to_bytes()).unwrap();
+    assert_eq!(outline, prepared.outline());
+    assert_eq!(outline.leaves.len(), 2);
+    let bytes = prepared.outline().to_bytes();
+    assert!(Outline::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    let mut long = bytes.clone();
+    long.extend_from_slice(&[0; 32]);
+    assert!(Outline::from_bytes(&long).is_err());
+
+    let (mut holder, mut other, mut liar) = (with_the_lane(), with_the_lane(), with_the_lane());
+    let model = announced(&mut holder, &blob);
+    announced(&mut other, &blob);
+    announced(&mut liar, &blob);
+    reads(&mut holder, &blob);
+    holder.provide_model(prepared);
+    other.provide_model(Prepared::from_outline(&outline));
+    let mut wrong = outline.clone();
+    wrong.leaves[1][0] ^= 1;
+    liar.provide_model(Prepared::from_outline(&wrong));
+    while holder.slot() + 1 < record(&holder, &model).from_slot {
+        for r in [&mut holder, &mut other, &mut liar] {
+            r.produce_block(vec![]);
+        }
+    }
+    let t = holder.unix_timestamp() + 1;
+    let (a, _) = holder.produce_block_with_lane(vec![], t, add(model));
+    let (b, _) = other.produce_block_with_lane(vec![], t, add(model));
+    let (c, _) = liar.produce_block_with_lane(vec![], t, add(model));
+    assert_eq!(a.lane.added, vec![model]);
+    assert_eq!((a.blockhash, a.state_root), (b.blockhash, b.state_root));
+    assert_ne!(
+        a.state_root, c.state_root,
+        "the outline's lie shows in the state root"
+    );
+    assert_eq!(other.added_models(), holder.added_models());
+
+    // A transaction that reads the weights: the holder reads them from the file, the other node
+    // can't until they are handed over, and only the right bytes are taken.
+    let alice = keypair(1);
+    let weights = weights_address(&model, 1);
+    let mut pay = transfer(&alice.pubkey(), &keypair(2).pubkey(), 5);
+    pay.accounts.push(AccountMeta::new_readonly(weights, false));
+    let t = tx(&holder, &alice, &[pay], &[]);
+    let sim = other.simulate(&t, true).outcome;
+    assert!(sim.status.is_err(), "{sim:?}");
+    assert_eq!(holder.simulate(&t, true).outcome.status, Ok(()));
+    assert_eq!(other.weights_named(&[t.clone()]).len(), 1);
+    let missing = other.gather_weights(&[t.clone()]).unwrap_err();
+    assert_eq!(missing[0].0.account, weights);
+    assert!(missing[0].1.contains("nowhere to read"), "{missing:?}");
+    let piece = holder.weights_piece(&weights).unwrap();
+    let right = blob[piece.offset as usize..][..piece.len].to_vec();
+    let mut changed = right.clone();
+    changed[7] ^= 1;
+    assert!(other.lend_weights(&weights, &changed).is_err());
+    assert!(other.lend_weights(&weights, &right[1..]).is_err());
+    assert!(other.lend_weights(&keypair(2).pubkey(), &right).is_err());
+    other.lend_weights(&weights, &right).unwrap();
+    assert!(other.weights_named(&[t.clone()]).is_empty());
+    holder.gather_weights(&[t.clone()]).unwrap();
+    let (x, y) = (
+        holder.produce_block(vec![t.clone()]),
+        other.produce_block(vec![t]),
+    );
+    assert_ok(&x, 0);
+    assert_eq!(x.blockhash, y.blockhash);
+    // What was handed over was for that block.
+    assert!(other.read_weights(&weights).unwrap().is_err());
+    // A file that doesn't match is caught when it is read.
+    let mut bad = blob.clone();
+    bad[piece.offset as usize + 3] ^= 1;
+    reads(&mut other, &bad);
+    let e = other.read_weights(&weights).unwrap().unwrap_err();
+    assert!(e.contains("aren't the ones the chain holds"), "{e}");
+    reads(&mut other, &blob);
+    assert_eq!(
+        other.read_weights(&weights).unwrap().unwrap(),
+        holder.read_weights(&weights).unwrap().unwrap()
+    );
 }
 
 #[test]

@@ -70,7 +70,7 @@ impl Lane {
             follow: operators.follow(),
             pct: operators.share_pct(key),
             time_for: &|question| operators.time_for(question),
-            keeps: &|question| operators.keeps(question),
+            keeps: &|question| self.runner.runs(&question.model) && operators.keeps(question),
         };
         let out = state.queue.hand_out(key, call, &sharing);
         if out.gave_back {
@@ -100,8 +100,10 @@ impl Lane {
         self.reclaim(&mut state, Instant::now());
         let levels_from = self.levels_from();
         let now = Instant::now();
-        let offer = now + self.runner.check_wait();
+        let wait = self.runner.check_wait();
+        let offer = now + wait;
         let has_checker = operators.has_checker(Some(key));
+        let runner = self.runner.clone();
         let mut offered = false;
         let State {
             queue,
@@ -109,16 +111,27 @@ impl Lane {
             idle_cards,
             ..
         } = &mut *state;
-        let taken = queue.take_answer_by(key, answer, &mut |question| match effective_level(
-            question,
-            levels_from,
-        ) {
-            Some(1) if has_checker => {
-                offered = true;
-                Next::Offer(offer)
+        let taken = queue.take_answer_by(key, answer, &mut |question| {
+            let level = effective_level(question, levels_from);
+            // No card of this node's reads the answers of a model it doesn't run: another
+            // machine does, however long that takes, and a level 0 answer is used as it came.
+            if !runner.runs(&question.model) {
+                return match level {
+                    Some(0) => Next::Ready,
+                    _ => {
+                        offered = true;
+                        Next::OfferToOthers(offer, wait)
+                    }
+                };
             }
-            Some(0) if !look.picks(*idle_cards > 0) => Next::Ready,
-            _ => Next::Read,
+            match level {
+                Some(1) if has_checker => {
+                    offered = true;
+                    Next::Offer(offer)
+                }
+                Some(0) if !look.picks(*idle_cards > 0) => Next::Ready,
+                _ => Next::Read,
+            }
         });
         match taken {
             Ok(()) => {
@@ -186,6 +199,13 @@ impl Lane {
                     self.wake_all();
                     "taken"
                 }
+                Some(Checked::WrittenAgain) => {
+                    warn!(
+                        "lane: operator {key} says the answer to the {conversation} request at slot {request_slot} isn't the model's, which this node doesn't run: another machine writes it again, and neither is counted wrong"
+                    );
+                    self.wake_all();
+                    "taken"
+                }
             });
         }
         answers
@@ -196,6 +216,11 @@ impl Lane {
         for (request, lapsed) in &lapsed {
             state.checks.lapsed += 1;
             match lapsed.checker {
+                Some(key) if lapsed.again => warn!(
+                    "lane: operator {key} didn't read the answer to the {} request at slot {} again in time: it is offered to another machine, as this node doesn't run its model",
+                    request.0, request.1
+                ),
+                None if lapsed.again => {}
                 Some(key) => warn!(
                     "lane: operator {key} didn't read the answer to the {} request at slot {} again in time: this node's own card does",
                     request.0, request.1

@@ -60,6 +60,14 @@ test("the node is told the site links are signed on only when it is given one", 
   assert.ok(!("site" in (await configFor({ operators: { keys: [], site: null } })).lane.outside));
 });
 
+test("the node is told which added models it runs only when it is given a list", async () => {
+  const models = ["9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin"];
+
+  assert.deepEqual((await configFor({ models })).lane.models, models);
+  assert.deepEqual((await configFor({ models: [] })).lane.models, []);
+  assert.ok(!("models" in (await configFor({ gpu: true, models: null })).lane));
+});
+
 test("the node is told the oldest version that gets work only when there is one", async () => {
   const oldest = "0.2.0 from 2027-01-15";
 
