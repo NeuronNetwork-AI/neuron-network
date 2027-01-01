@@ -14,3 +14,4 @@ in API GET /feed/operators/list added the required property `writers/anyOf[subsc
 in API GET /feed/operators/list added the required property `writers/anyOf[subschema #1]/items/software` to the response with the `200` status
 in API POST /feed/operators/mine added the required property `machines/items/old` to the response with the `200` status
 in API POST /feed/operators/mine added the required property `machines/items/software` to the response with the `200` status
+in API GET /feed/models added the required property `models/items/chat` to the response with the `200` status

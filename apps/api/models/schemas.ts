@@ -4,12 +4,13 @@ import { refusal, ServerFailed } from "../contract/index.ts";
 const Address = z.string().meta({ description: "An account on the chain, in base58" });
 
 const OfferedModel = z.strictObject({
-  id: z.string(),
-  name: z.string(),
-  line: z.string().meta({ description: "What the model is, in one line" }),
+  id: z.string().meta({ description: "Its name in the Terminal, or its address when the Terminal doesn't offer it" }),
+  name: z.string().meta({ description: "Its name on the team's list, or one made from its address" }),
+  line: z.string().meta({ description: "What the model is, in one line, or nothing when the team's list doesn't say" }),
   address: Address,
+  chat: z.boolean().meta({ description: "Whether the Terminal offers it" }),
   hosts: z.number().nullable().meta({ description: "How many machines asked for its work lately, or null when they couldn't be counted" }),
-  bytes: z.number().nullable().meta({ description: "The size of its file, or null when the node doesn't have it" }),
+  bytes: z.number().nullable().meta({ description: "The size of its file as the chain says it, or null when that isn't known" }),
 });
 
 export const ModelList = z
@@ -17,7 +18,7 @@ export const ModelList = z
     window: z.number().nullable().meta({ description: "Within how many seconds a machine asked for work to be counted" }),
     models: z.array(OfferedModel),
   })
-  .meta({ title: "The models live on the chain" });
+  .meta({ title: "Every model live on the chain" });
 
 export type ModelList = z.infer<typeof ModelList>;
 

@@ -15,7 +15,8 @@ const MID = { id: "mid", name: "Mid", line: "In the middle.", at: "B" };
 const BIG = { id: "big", name: "Big", line: "The largest.", at: "C" };
 
 type Said = { result: unknown } | { error: unknown } | ((res: http.ServerResponse) => unknown);
-const live = (...addresses: string[]): Said => ({ result: { value: { live: addresses.map((model) => ({ model })) } } });
+const live = (...addresses: string[]): Said => ({ result: { value: { live: addresses.map((model) => ({ model, length: null })) } } });
+const liveSized = (sizes: Record<string, number | null>): Said => ({ result: { value: { live: Object.entries(sizes).map(([model, length]) => ({ model, length })) } } });
 const hosts = (value: Record<string, number>): Said => ({ result: { withinSecs: 300, value } });
 const NO_COUNTS = { error: { message: "unknown method" } };
 
@@ -64,28 +65,47 @@ function clockRunsOut(t: TestContext) {
   return { waited, whenAsked: () => latest?.abort(new DOMException("too late", "TimeoutError")) };
 }
 
-test("each live model comes with its name, its line, its address, its machines and the size of the node's file", async (t) => {
+test("each live model comes with its name, its line, its address, its machines and the size of its file", async (t) => {
   const { list } = await opened(t, { getLaneModels: live("A", "C"), getLaneHosts: hosts({ A: 2 }), files: { "A.nllm": "12345" } });
   assert.deepEqual(await list(), {
     window: 300,
     models: [
-      { id: "tiny", name: "Tiny", line: "The smallest.", address: "A", hosts: 2, bytes: 5 },
-      { id: "big", name: "Big", line: "The largest.", address: "C", hosts: 0, bytes: null },
+      { id: "tiny", name: "Tiny", line: "The smallest.", address: "A", chat: true, hosts: 2, bytes: 5 },
+      { id: "big", name: "Big", line: "The largest.", address: "C", chat: true, hosts: 0, bytes: null },
     ],
   });
+});
+
+test("a model's size is the one the chain says, whatever file the server has", async (t) => {
+  const { list } = await opened(t, { getLaneModels: liveSized({ A: 7_000_000_000, B: null }), files: { "A.nllm": "12345", "B.nllm": "123" } });
+  assert.deepEqual((await list()).models.map((m) => [m.id, m.bytes]), [["tiny", 7_000_000_000], ["mid", 3]]);
 });
 
 for (const lane of [true, false]) {
   test(`a server that was given no list of models, ${lane ? "with" : "without"} the lane, answers as the written contract says`, async (t) => {
     const offered = readerModels({ file: undefined, model: "stories260K", name: "stories260K" }).map((e) => ({ ...e, at: "A" }));
-    const { list } = await opened(t, { offered, lane, getLaneHosts: NO_COUNTS });
-    assert.deepEqual(ListAnswers[200].parse(JSON.parse(JSON.stringify(await list()))), { window: null, models: [{ id: "stories260K", name: "stories260K", line: "", address: "A", hosts: null, bytes: null }] });
+    const { list } = await opened(t, { offered, lane, getLaneModels: live("A"), getLaneHosts: NO_COUNTS });
+    assert.deepEqual(ListAnswers[200].parse(JSON.parse(JSON.stringify(await list()))), { window: null, models: [{ id: "stories260K", name: "stories260K", line: "", address: "A", chat: true, hosts: null, bytes: null }] });
   });
 }
 
-test("a model that is live and not on the list isn't shown, and neither is its count", async (t) => {
-  const { list } = await opened(t, { getLaneModels: live("Z", "B"), getLaneHosts: hosts({ Z: 9 }) });
-  assert.deepEqual((await list()).models.map((m) => [m.id, m.hosts]), [["mid", 0]]);
+test("a model that is live and not on the list is shown after those on it, under a name made from its address, with its machines and size", async (t) => {
+  const address = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const { list } = await opened(t, { getLaneModels: liveSized({ [address]: 4096, B: null }), getLaneHosts: hosts({ [address]: 9 }) });
+  assert.deepEqual((await list()).models, [
+    { id: "mid", name: "Mid", line: "In the middle.", address: "B", chat: true, hosts: 0, bytes: null },
+    { id: address, name: "Model 9xQe…VFin", line: "", address, chat: false, hosts: 9, bytes: 4096 },
+  ]);
+});
+
+test("a model on the list that isn't live isn't shown", async (t) => {
+  const { list } = await opened(t, { getLaneModels: live("B") });
+  assert.deepEqual((await list()).models.map((m) => m.id), ["mid"]);
+});
+
+test("a model no machine hosts is listed with none, not left out", async (t) => {
+  const { list } = await opened(t, { offered: [], getLaneModels: live("Q"), getLaneHosts: hosts({}) });
+  assert.deepEqual((await list()).models.map((m) => [m.name, m.hosts]), [["Model Q…Q", 0]]);
 });
 
 test("with no model live the list is empty", async (t) => {

@@ -10,6 +10,8 @@ The page readers see is [apps/site/models](../../site/models). How to add a mode
 - The key pays for its notices itself: a fee of 5,000 lamports and 0.0018 SOL of rent each. The story's payer gives it 1 SOL when it holds under 0.1, once at each start.
 - The numbers of a notice are those of the lane program, in `apps/chain/sequencer/src/lane.rs`, and the size of a piece is `MAX_PIECE` in `apps/chain/node/src/upload.rs`. Change them together.
 - A piece of a file is up to 8 MB and is passed on while it arrives, so none is held in memory. That is why the upload leaves the body unread, unlike other routes.
+- The list has every model live on the chain, the team's list or not. `TERMINAL_CHAT_MODELS` only gives a model a nicer name and line, and the Terminal offers only the models on it (`chat`). Any other is named from its address, with no line.
+- A model's size is the length the chain has for it. Only a model placed at genesis, which has none there, is measured from the server's copy of its file.
 - A model nobody hosts has 0 machines. `null` means that the node couldn't count them.
 - An upload's address must name the model without percent codes. [Operators](../operators/README.md) answers every other address under `/sync/`.
 

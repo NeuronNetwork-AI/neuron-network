@@ -38,6 +38,18 @@ test("a model's id can't add anything to the terminal link", async () => {
   assert.equal(page.$(".btn--primary").href, "../terminal/?model=a%26x%3D1%22%23y");
 });
 
+test("a model the Terminal doesn't offer has no link to it, and still says how many machines host it", async () => {
+  const page = await listing([model({ id: "9xQe", name: "Model 9xQe…VFin", line: "", chat: false, hosts: 0 }), model({ chat: true })]);
+
+  assert.deepEqual(
+    page.$$(".mod").map((card) => [card.querySelector(".mod__name").textContent, card.querySelector(".mod__hosts").textContent, card.querySelectorAll(".btn--primary").length]),
+    [
+      ["Model 9xQe…VFin", "No machine hosts it now", 0],
+      ["SmolLM2", "1 machine hosts it now", 1],
+    ],
+  );
+});
+
 test("the counting window is written in minutes", async () => {
   const page = await listing([model()], 600);
 

@@ -13,9 +13,11 @@ export function ModelCard({ model }: ModelCardProps) {
       <p className="mod__line">{model.line}</p>
       <p className={`mod__hosts is-${hosting.kind}`}>{hosting.text}</p>
       <div className="mod__actions">
-        <a className="btn btn--primary" href={`/terminal/?model=${encodeURIComponent(model.id)}`}>
-          Try it in the Terminal
-        </a>
+        {model.chat !== false && (
+          <a className="btn btn--primary" href={`/terminal/?model=${encodeURIComponent(model.id)}`}>
+            Try it in the Terminal
+          </a>
+        )}
         <a className="btn btn--secondary" href="/docs/ask-a-model.html">
           Use it in an app
         </a>
