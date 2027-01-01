@@ -1,3 +1,5 @@
+#![allow(dead_code)]
+
 use neuron_llm_core::host::{
     convert::convert,
     llama2c::{Checkpoint, Shape},
@@ -16,7 +18,7 @@ impl TextTokenizer for OneBytePerToken {
     }
 }
 
-fn noise(seed: &mut u64, n: usize, around: f32, spread: f32) -> Vec<f32> {
+pub fn noise(seed: &mut u64, n: usize, around: f32, spread: f32) -> Vec<f32> {
     (0..n)
         .map(|_| {
             *seed = seed
@@ -29,6 +31,10 @@ fn noise(seed: &mut u64, n: usize, around: f32, spread: f32) -> Vec<f32> {
 }
 
 pub fn made_up_model(shape: Shape, has_head_norms: bool) -> Vec<u8> {
+    convert(&made_up_checkpoint(shape, has_head_norms), &OneBytePerToken)
+}
+
+pub fn made_up_checkpoint(shape: Shape, has_head_norms: bool) -> Checkpoint {
     let mut seed = 0x0C0D_A000 ^ shape.dim as u64;
     let (l, dim, hid) = (shape.n_layers, shape.dim, shape.hidden);
     let (qd, kvd, hs) = (shape.q_dim(), shape.kv_dim(), shape.head_size());
@@ -52,7 +58,7 @@ pub fn made_up_model(shape: Shape, has_head_norms: bool) -> Vec<u8> {
     } else {
         (vec![], vec![])
     };
-    let checkpoint = Checkpoint {
+    Checkpoint {
         shape,
         wcls: embedding.clone(),
         token_embedding: embedding,
@@ -72,6 +78,5 @@ pub fn made_up_model(shape: Shape, has_head_norms: bool) -> Vec<u8> {
         q_norm,
         k_norm,
         eps: 1e-6,
-    };
-    convert(&checkpoint, &OneBytePerToken)
+    }
 }

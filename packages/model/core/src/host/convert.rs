@@ -7,7 +7,10 @@
 use super::{llama2c::Checkpoint, tokenizer::TextTokenizer};
 use crate::{
     fixed::{wr_i32, wr_u32, Q8_SQ},
-    layout::{regions, Config, Layout, Mat, Model, MAX_PARTS, MODEL_HEADER, QK_NORM},
+    layout::{
+        regions, Config, Layout, Mat, Model, Rules, MAX_PARTS, MODEL_HEADER, OWN_CLASSIFIER,
+        QK_NORM,
+    },
 };
 use std::vec::Vec;
 
@@ -98,16 +101,19 @@ pub fn config_of(ck: &Checkpoint) -> Config {
         seq_len: s.seq_len,
         attn_mult: (4294967296.0 / (Q8_SQ as f64 * hs.sqrt())).round() as i32,
         bos: ck.bos,
-        // 0 means "the start token ends a text too" (llama2.c's models, SmolLM2's base).
         eos: if ck.eos == ck.bos { 0 } else { ck.eos },
         emb_block_cols,
-        // 0 when the heads split the width (every model before Qwen3), so those blobs don't change.
         head_dim: if s.head_size() * s.n_heads == s.dim {
             0
         } else {
             s.head_size() as u32
         },
-        features: if ck.q_norm.is_empty() { 0 } else { QK_NORM },
+        features: if ck.q_norm.is_empty() { 0 } else { QK_NORM }
+            | if ck.wcls == ck.token_embedding {
+                0
+            } else {
+                OWN_CLASSIFIER
+            },
         eps_q32: if (ck.eps - 1e-5).abs() < 1e-12 {
             0
         } else {
@@ -121,8 +127,6 @@ pub fn convert(ck: &Checkpoint, tok: &dyn TextTokenizer) -> Vec<u8> {
     convert_with(ck, tok, None)
 }
 
-/// [`convert`] with the classifier in blocks of `emb_block_cols` columns (`Some(0)`: one
-/// block), instead of the automatic choice ([`emb_block_cols`]).
 pub fn convert_with(
     ck: &Checkpoint,
     tok: &dyn TextTokenizer,
@@ -132,12 +136,8 @@ pub fn convert_with(
     if let Some(cols) = emb_block_cols {
         cfg.emb_block_cols = cols;
     }
-    cfg.validate()
-        .expect("checkpoint shape fits the on-chain format");
-    assert!(
-        ck.wcls == ck.token_embedding,
-        "only checkpoints whose classifier shares the token embedding are supported"
-    );
+    cfg.validate_for(Rules::Machine)
+        .expect("checkpoint shape fits the model file");
     let lay = Layout::new(&cfg);
     let pieces: Vec<Vec<u8>> = (0..cfg.vocab as u32)
         .map(|t| tok.decoded_piece(t))
@@ -154,7 +154,6 @@ pub fn convert_with(
         cfg.q_dim(),
         cfg.head_size(),
     );
-    // w1, w3: (hidden, dim) row-major → append zero rows; w2: (dim, hidden) → zero-pad each row.
     let pad_rows = |w: &[f32]| {
         let mut v = w.to_vec();
         v.resize(hp * d, 0.0);
@@ -214,19 +213,15 @@ pub fn convert_with(
     for i in 0..d {
         wr_i32(&mut blob[lay.rms_final..], i, q16(ck.rms_final[i]));
     }
-    // The classifier (the token embedding), one block of columns (tokens) at a time.
     for b in 0..lay.n_emb {
-        let m = lay.emb_block(b);
-        let first = b * lay.emb_cols;
-        put_mat(
-            &mut blob,
-            0,
-            m,
-            &ck.token_embedding[first * d..(first + m.n) * d],
-        );
+        let (m, first) = (lay.emb_block(b), b * lay.emb_cols);
+        let columns = first * d..(first + m.n) * d;
+        put_mat(&mut blob, 0, m, &ck.token_embedding[columns.clone()]);
+        if cfg.own_classifier() {
+            put_mat(&mut blob, 0, lay.cls_block(b), &ck.wcls[columns]);
+        }
     }
 
-    // RoPE (cos, sin) per position and frequency, as run.c computes the angle.
     let hs = cfg.head_size();
     for pos in 0..cfg.seq_len {
         for f in 0..hs / 2 {
@@ -334,9 +329,6 @@ pub fn part_lens_by_region(blob: &[u8], cap: usize) -> Result<Vec<usize>, std::s
     part_lens_by_unit(blob, cap, cap)
 }
 
-/// [`part_lens_by_region`] where a part that holds a single unit may be up to `big_cap` bytes
-/// (at least `cap`): units are grouped exactly as with `cap` alone, and one that's bigger than
-/// `cap` is always a part of its own.
 pub fn part_lens_by_unit(
     blob: &[u8],
     cap: usize,
@@ -347,15 +339,11 @@ pub fn part_lens_by_unit(
     let mut units: Vec<(usize, usize)> = std::vec![(0, MODEL_HEADER)];
     units.extend((0..c.n_layers).map(|l| (lay.layer_base(l), lay.layer_stride)));
     units.push((lay.rms_final, c.dim * 4));
-    units.extend((0..lay.n_emb).map(|b| {
-        let e = lay.emb_block(b);
-        (e.w, e.s + e.n * 4 - e.w)
-    }));
+    units.extend(lay.all_blocks().map(|e| (e.w, e.s + e.n * 4 - e.w)));
     units.push((lay.rope, c.seq_len * (c.head_size() / 2) * 8));
     units.push((lay.vocab_off, (c.vocab + 1) * 4));
     units.push((lay.vocab_bytes, total.saturating_sub(lay.vocab_bytes)));
     units.sort_unstable();
-    // Each unit runs to the next one's start (alignment padding included).
     let spans: Vec<(usize, usize, bool)> = units
         .iter()
         .enumerate()
@@ -366,7 +354,6 @@ pub fn part_lens_by_unit(
     }
     let mut lens = std::vec![spans[0].1];
     let (mut cur_start, mut cur_big) = (spans[1].0, spans[1].2);
-    // A part of one unit may be up to `big_cap`; units only ever join up to `cap`.
     let fits = |at: usize, cur_start: usize, end: usize| {
         end - cur_start
             <= if at == cur_start {
@@ -383,7 +370,6 @@ pub fn part_lens_by_unit(
         ));
     }
     for &(at, end, big) in &spans[2..] {
-        // A small unit joins a part of small units, or a big unit right after it.
         if !cur_big && end - cur_start <= cap {
             cur_big = big;
         } else {

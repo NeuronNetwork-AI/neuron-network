@@ -12,7 +12,7 @@
 use super::{float_ref::FloatModel, llama2c::Checkpoint};
 use crate::{
     forward::{logits, step, Scratch},
-    layout::{Model, Sampling, Session, SessionLayout},
+    layout::{Model, Rules, Sampling, Session, SessionLayout},
     matmul::MatMul,
 };
 use std::{collections::BTreeSet, string::String, vec::Vec};
@@ -27,7 +27,7 @@ fn neg_log2_prob(logits: impl Iterator<Item = f64> + Clone, target: f64) -> f64 
 /// Bits to predict `tokens[1..]` from `tokens[0..i]`, on the integer path. `tokens` starts
 /// with BOS and must fit the model's context.
 pub fn int_bits<M: MatMul>(blob: &[u8], tokens: &[u32], mm: &mut M) -> f64 {
-    let model = Model::parse(blob).expect("valid model blob");
+    let model = Model::parse_for(blob, Rules::Machine).expect("valid model blob");
     let cfg = model.cfg;
     let n = tokens.len();
     assert!(
