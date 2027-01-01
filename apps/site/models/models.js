@@ -1,6 +1,7 @@
 // Models: the language models the network runs, and how many lending machines host each. The
-// terminal (apps/api/server.ts, apps/api/models/model-list.ts) lists the models of the team's list that are
-// live on the chain, with the node's count of machines that asked for work for each lately. On
+// terminal (apps/api/server.ts, apps/api/models/model-list.ts) lists every model live on the chain,
+// named as the team's list names it when it does, with the node's count of machines that asked for
+// work for each lately. Only a model the Terminal offers (`chat`) has a link to it there. On
 // neuronnetwork.dev it's proxied at /feed/models, on your own computer it's
 // `npm run api -- --keep-chain` with readers' terminals open (127.0.0.1:4174).
 (() => {
@@ -29,7 +30,8 @@
     const actions = Object.assign(document.createElement("div"), { className: "mod__actions" });
     const chat = Object.assign(document.createElement("a"), { className: "btn btn--primary", href: `../terminal/?model=${encodeURIComponent(m.id)}`, textContent: "Try it in the Terminal" });
     const use = Object.assign(document.createElement("a"), { className: "btn btn--secondary", href: "../docs/ask-a-model.html", textContent: "Use it in an app" });
-    actions.append(chat, use);
+    if (m.chat !== false) actions.append(chat);
+    actions.append(use);
     li.append(name, line, who, actions);
     return li;
   }
