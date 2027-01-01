@@ -41,6 +41,10 @@ pub(crate) fn covers(c: &Config, max_rows: usize, reach: Reach) -> Result<(), St
     }
 }
 
+pub(crate) fn most_cache_bytes(binding: u64) -> usize {
+    binding.min(u32::MAX as u64) as usize
+}
+
 fn largest_weight_words(c: &Config) -> u64 {
     let (dim, hid, qd, kvd) = (c.dim, c.hidden, c.q_dim(), c.kv_dim());
     let (kw_dim, kw_qd, kw_hid) = (dim.div_ceil(4), qd.div_ceil(4), hid.div_ceil(4));
@@ -104,5 +108,11 @@ mod tests {
     fn more_rows_than_the_card_starts_workgroups_for_are_refused() {
         let why = covers(&shape(256, 4, 4, 0), 70_000, ROOMY).unwrap_err();
         assert!(why.contains("rows in a round"), "{why}");
+    }
+
+    #[test]
+    fn caches_stop_where_their_offsets_do() {
+        assert_eq!(most_cache_bytes(1 << 40), u32::MAX as usize);
+        assert_eq!(most_cache_bytes(1 << 30), 1 << 30);
     }
 }

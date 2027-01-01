@@ -1205,8 +1205,6 @@ impl Wgpu {
         Ok(())
     }
 
-    /// Room on the card for caches of these layouts with nothing in them, and for the logits of
-    /// `picks` rows at a time.
     pub fn begin_empty(&self, lays: &[SessionLayout], picks: usize) -> Result<(), String> {
         let mut at = Vec::with_capacity(lays.len());
         let mut off = 0usize;
@@ -1221,7 +1219,7 @@ impl Wgpu {
             at.push((off, len));
             off += len.next_multiple_of(256);
         }
-        let limit = self.device.limits().max_storage_buffer_binding_size as usize;
+        let limit = reach::most_cache_bytes(self.device.limits().max_storage_buffer_binding_size);
         if off > limit {
             return Err(format!(
                 "{off} bytes of caches: the card binds at most {limit}"
