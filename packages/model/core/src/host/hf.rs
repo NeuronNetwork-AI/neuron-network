@@ -1,18 +1,5 @@
-//! Hugging Face checkpoints (`config.json` and `model.safetensors`, or the files
-//! `model.safetensors.index.json` lists): Llama-architecture models such as SmolLM2, and Qwen3,
-//! loaded into the same [`Checkpoint`] as llama2.c files.
-//!
-//! Hugging Face's attention rotates the two halves of each head (`rotate_half`); llama2.c, and
-//! this crate, rotate interleaved pairs. So the query and key rows of each head are reordered
-//! the way llama2.c's `export.py` does: row `2i` takes row `i`, row `2i + 1` takes row
-//! `i + head_size/2`. The model computes the same function.
-//!
-//! Qwen3 is a Llama with three more things, which the core knows: heads of a width of their
-//! own (`head_dim`, 128 whatever the model's width), an RMSNorm over each head's query and key
-//! before RoPE, with gains of its own, and an epsilon of 1e-6. The query and key norms' gains
-//! are reordered like the rows they scale.
-
 use super::llama2c::{Checkpoint, Shape};
+use super::write::LayerWeights;
 use serde_json::Value;
 use std::{
     collections::HashMap,
@@ -24,10 +11,8 @@ use std::{
     vec::Vec,
 };
 
-/// A loaded Hugging Face model: the checkpoint, and what its config says beyond it.
 pub struct HfModel {
     pub ck: Checkpoint,
-    /// The longest context the model was trained for.
     pub max_positions: usize,
     pub eos: u32,
 }
@@ -39,11 +24,8 @@ fn num(cfg: &Value, key: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("config.json: no {key}"))
 }
 
-/// The weight files: `model.safetensors`, or the shards its index lists. A tensor is read from
-/// its file when it's asked for, so a model of several gigabytes is never held twice.
 struct Weights {
     files: Vec<(PathBuf, File, Value, u64)>,
-    /// Which file holds each tensor.
     holder: HashMap<String, usize>,
 }
 
@@ -100,8 +82,17 @@ impl Weights {
         self.holder.contains_key(name)
     }
 
-    /// Tensor `name` as f32, checked to have the shape `want`.
     fn tensor(&mut self, name: &str, want: &[usize]) -> Result<Vec<f32>, String> {
+        self.rows(name, want, 0, want[0])
+    }
+
+    fn rows(
+        &mut self,
+        name: &str,
+        want: &[usize],
+        first: usize,
+        n: usize,
+    ) -> Result<Vec<f32>, String> {
         let &i = self
             .holder
             .get(name)
@@ -117,174 +108,168 @@ impl Weights {
         if shape != want {
             return Err(format!("{name}: shape {shape:?}, expected {want:?}"));
         }
-        let off = t["data_offsets"].as_array().ok_or("bad offsets")?;
-        let (a, b) = (off[0].as_u64().unwrap_or(0), off[1].as_u64().unwrap_or(0));
-        let mut raw = std::vec![0u8; b.saturating_sub(a) as usize];
-        f.seek(SeekFrom::Start(*start + a))
-            .and_then(|_| f.read_exact(&mut raw))
-            .map_err(|e| format!("{}: {name}: {e}", path.display()))?;
-        let count: usize = want.iter().product();
-        let v: Vec<f32> = match t["dtype"].as_str() {
-            // bfloat16 is the top half of a float32.
-            Some("BF16") => raw
-                .chunks_exact(2)
-                .map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16))
-                .collect(),
-            Some("F32") => raw
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect(),
+        let size = match t["dtype"].as_str() {
+            Some("BF16") => 2u64,
+            Some("F32") => 4,
             other => return Err(format!("{name}: dtype {other:?} isn't supported")),
         };
-        if v.len() != count {
-            return Err(format!("{name}: {} values, expected {count}", v.len()));
+        let off = t["data_offsets"].as_array().ok_or("bad offsets")?;
+        let (a, b) = (off[0].as_u64().unwrap_or(0), off[1].as_u64().unwrap_or(0));
+        let count: usize = want.iter().product();
+        if b.saturating_sub(a) != count as u64 * size {
+            return Err(format!(
+                "{name}: {} values, expected {count}",
+                b.saturating_sub(a) / size
+            ));
         }
-        Ok(v)
+        let row: usize = want[1..].iter().product();
+        let from = a + (first * row) as u64 * size;
+        let mut raw = std::vec![0u8; n * row * size as usize];
+        f.seek(SeekFrom::Start(*start + from))
+            .and_then(|_| f.read_exact(&mut raw))
+            .map_err(|e| format!("{}: {name}: {e}", path.display()))?;
+        Ok(if size == 2 {
+            raw.chunks_exact(2)
+                .map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16))
+                .collect()
+        } else {
+            raw.chunks_exact(4)
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        })
     }
 }
 
-pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
-    let cfg: Value = serde_json::from_slice(
-        &std::fs::read(dir.join("config.json")).map_err(|e| format!("config.json: {e}"))?,
-    )
-    .map_err(|e| format!("config.json: {e}"))?;
-    let qwen3 = match cfg.get("model_type").and_then(Value::as_str) {
-        Some("llama") => false,
-        Some("qwen3") => true,
-        _ => return Err("only Llama-architecture models and Qwen3 are supported".into()),
-    };
-    if cfg
-        .get("attention_bias")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || cfg
-            .get("mlp_bias")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    {
-        return Err("models with bias terms aren't supported".into());
-    }
-    if !cfg.get("rope_scaling").map_or(true, Value::is_null) {
-        return Err("RoPE scaling isn't supported".into());
-    }
-    if cfg
-        .get("use_sliding_window")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        return Err("sliding-window attention isn't supported".into());
-    }
-    if cfg.get("hidden_act").and_then(Value::as_str) != Some("silu") {
-        return Err("only SiLU (SwiGLU) feed-forwards are supported".into());
-    }
-    let (dim, hidden, n_layers, n_heads) = (
-        num(&cfg, "hidden_size")?,
-        num(&cfg, "intermediate_size")?,
-        num(&cfg, "num_hidden_layers")?,
-        num(&cfg, "num_attention_heads")?,
-    );
-    let n_kv_heads = num(&cfg, "num_key_value_heads").unwrap_or(n_heads);
-    let vocab = num(&cfg, "vocab_size")?;
-    let max_positions = num(&cfg, "max_position_embeddings")?;
-    let head_dim = match cfg.get("head_dim").and_then(Value::as_u64) {
-        Some(hd) if hd as usize != dim / n_heads || dim % n_heads != 0 => {
-            if !qwen3 {
-                return Err(format!(
-                    "head_dim {hd} isn't hidden_size / num_attention_heads"
-                ));
-            }
-            hd as usize
-        }
-        _ => 0,
-    };
-    let eps = cfg
-        .get("rms_norm_eps")
-        .and_then(Value::as_f64)
-        .unwrap_or(1e-5);
-    let shape = Shape {
-        dim,
-        hidden,
-        n_layers,
-        n_heads,
-        n_kv_heads,
-        vocab,
-        seq_len: context.min(max_positions),
-        head_dim,
-    };
-    let (hs, kv, q) = (shape.head_size(), shape.kv_dim(), shape.q_dim());
+pub struct Hf {
+    cfg: Value,
+    w: Weights,
+    qwen3: bool,
+    pub shape: Shape,
+    pub max_positions: usize,
+    pub bos: u32,
+    pub eos: u32,
+    pub rope_theta: f64,
+    pub eps: f64,
+}
 
-    let mut w = Weights::open(dir)?;
-    let interleave = |w: Vec<f32>, heads: usize, row: usize| -> Vec<f32> {
-        let mut out = std::vec![0.0f32; w.len()];
-        for h in 0..heads {
-            for i in 0..hs / 2 {
-                for (j, src) in [i, i + hs / 2].into_iter().enumerate() {
-                    let (to, from) = ((h * hs + 2 * i + j) * row, (h * hs + src) * row);
-                    out[to..to + row].copy_from_slice(&w[from..from + row]);
-                }
-            }
+const EMBEDDING: &str = "model.embed_tokens.weight";
+const CLASSIFIER: &str = "lm_head.weight";
+const COMPARED_ROWS: usize = 4096;
+
+impl Hf {
+    pub fn open(dir: &Path, context: usize) -> Result<Hf, String> {
+        let cfg: Value = serde_json::from_slice(
+            &std::fs::read(dir.join("config.json")).map_err(|e| format!("config.json: {e}"))?,
+        )
+        .map_err(|e| format!("config.json: {e}"))?;
+        let qwen3 = match cfg.get("model_type").and_then(Value::as_str) {
+            Some("llama") => false,
+            Some("qwen3") => true,
+            _ => return Err("only Llama-architecture models and Qwen3 are supported".into()),
+        };
+        let flag = |key: &str| cfg.get(key).and_then(Value::as_bool).unwrap_or(false);
+        if flag("attention_bias") || flag("mlp_bias") {
+            return Err("models with bias terms aren't supported".into());
         }
-        out
-    };
-    let layer = |l: usize, part: &str| format!("model.layers.{l}.{part}");
-    let (mut rms_att, mut wq, mut wk, mut wv, mut wo, mut rms_ffn, mut w1, mut w2, mut w3) = (
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-    );
-    let (mut q_norm, mut k_norm) = (Vec::new(), Vec::new());
-    for l in 0..n_layers {
-        rms_att.extend(w.tensor(&layer(l, "input_layernorm.weight"), &[dim])?);
-        wq.extend(interleave(
-            w.tensor(&layer(l, "self_attn.q_proj.weight"), &[q, dim])?,
+        if !cfg.get("rope_scaling").map_or(true, Value::is_null) {
+            return Err("RoPE scaling isn't supported".into());
+        }
+        if flag("use_sliding_window") {
+            return Err("sliding-window attention isn't supported".into());
+        }
+        if cfg.get("hidden_act").and_then(Value::as_str) != Some("silu") {
+            return Err("only SiLU (SwiGLU) feed-forwards are supported".into());
+        }
+        let (dim, hidden, n_layers, n_heads) = (
+            num(&cfg, "hidden_size")?,
+            num(&cfg, "intermediate_size")?,
+            num(&cfg, "num_hidden_layers")?,
+            num(&cfg, "num_attention_heads")?,
+        );
+        let n_kv_heads = num(&cfg, "num_key_value_heads").unwrap_or(n_heads);
+        let vocab = num(&cfg, "vocab_size")?;
+        let max_positions = num(&cfg, "max_position_embeddings")?;
+        let head_dim = match cfg.get("head_dim").and_then(Value::as_u64) {
+            Some(hd) if hd as usize != dim / n_heads || dim % n_heads != 0 => {
+                if !qwen3 {
+                    return Err(format!(
+                        "head_dim {hd} isn't hidden_size / num_attention_heads"
+                    ));
+                }
+                hd as usize
+            }
+            _ => 0,
+        };
+        let eps = cfg
+            .get("rms_norm_eps")
+            .and_then(Value::as_f64)
+            .unwrap_or(1e-5);
+        let shape = Shape {
+            dim,
+            hidden,
+            n_layers,
             n_heads,
-            dim,
-        ));
-        wk.extend(interleave(
-            w.tensor(&layer(l, "self_attn.k_proj.weight"), &[kv, dim])?,
             n_kv_heads,
+            vocab,
+            seq_len: context.min(max_positions),
+            head_dim,
+        };
+        let w = Weights::open(dir)?;
+        let bos = num(&cfg, "bos_token_id").unwrap_or(0) as u32;
+        let eos = num(&cfg, "eos_token_id").unwrap_or(bos as usize) as u32;
+        let rope_theta = cfg
+            .get("rope_theta")
+            .and_then(Value::as_f64)
+            .unwrap_or(10000.0);
+        Ok(Hf {
+            cfg,
+            w,
+            qwen3,
+            shape,
+            max_positions,
+            bos,
+            eos,
+            rope_theta,
+            eps,
+        })
+    }
+
+    pub fn qk_norm(&self) -> bool {
+        self.qwen3
+    }
+
+    pub fn layer(&mut self, l: usize) -> Result<LayerWeights, String> {
+        let s = self.shape;
+        let (dim, hidden, hs, kv, q) = (s.dim, s.hidden, s.head_size(), s.kv_dim(), s.q_dim());
+        let name = |part: &str| format!("model.layers.{l}.{part}");
+        let w = &mut self.w;
+        let rms_att = w.tensor(&name("input_layernorm.weight"), &[dim])?;
+        let wq = interleave(
+            w.tensor(&name("self_attn.q_proj.weight"), &[q, dim])?,
+            s.n_heads,
             dim,
-        ));
-        wv.extend(w.tensor(&layer(l, "self_attn.v_proj.weight"), &[kv, dim])?);
-        wo.extend(w.tensor(&layer(l, "self_attn.o_proj.weight"), &[dim, q])?);
-        rms_ffn.extend(w.tensor(&layer(l, "post_attention_layernorm.weight"), &[dim])?);
-        w1.extend(w.tensor(&layer(l, "mlp.gate_proj.weight"), &[hidden, dim])?);
-        w2.extend(w.tensor(&layer(l, "mlp.down_proj.weight"), &[dim, hidden])?);
-        w3.extend(w.tensor(&layer(l, "mlp.up_proj.weight"), &[hidden, dim])?);
-        if qwen3 {
-            q_norm.extend(interleave(
-                w.tensor(&layer(l, "self_attn.q_norm.weight"), &[hs])?,
-                1,
-                1,
-            ));
-            k_norm.extend(interleave(
-                w.tensor(&layer(l, "self_attn.k_norm.weight"), &[hs])?,
-                1,
-                1,
-            ));
-        } else if w.has(&layer(l, "self_attn.q_norm.weight")) {
+            hs,
+        );
+        let wk = interleave(
+            w.tensor(&name("self_attn.k_proj.weight"), &[kv, dim])?,
+            s.n_kv_heads,
+            dim,
+            hs,
+        );
+        let wv = w.tensor(&name("self_attn.v_proj.weight"), &[kv, dim])?;
+        let wo = w.tensor(&name("self_attn.o_proj.weight"), &[dim, q])?;
+        let rms_ffn = w.tensor(&name("post_attention_layernorm.weight"), &[dim])?;
+        let w1 = w.tensor(&name("mlp.gate_proj.weight"), &[hidden, dim])?;
+        let w2 = w.tensor(&name("mlp.down_proj.weight"), &[dim, hidden])?;
+        let w3 = w.tensor(&name("mlp.up_proj.weight"), &[hidden, dim])?;
+        let (mut q_norm, mut k_norm) = (Vec::new(), Vec::new());
+        if self.qwen3 {
+            q_norm = interleave(w.tensor(&name("self_attn.q_norm.weight"), &[hs])?, 1, 1, hs);
+            k_norm = interleave(w.tensor(&name("self_attn.k_norm.weight"), &[hs])?, 1, 1, hs);
+        } else if w.has(&name("self_attn.q_norm.weight")) {
             return Err("a Llama model with query and key norms isn't supported".into());
         }
-    }
-    let token_embedding = w.tensor("model.embed_tokens.weight", &[vocab, dim])?;
-    let wcls = classifier_of(&cfg, &mut w, &token_embedding, &[vocab, dim])?;
-    let rms_final = w.tensor("model.norm.weight", &[dim])?;
-    let bos = num(&cfg, "bos_token_id").unwrap_or(0) as u32;
-    let eos = num(&cfg, "eos_token_id").unwrap_or(bos as usize) as u32;
-    let rope_theta = cfg
-        .get("rope_theta")
-        .and_then(Value::as_f64)
-        .unwrap_or(10000.0);
-    Ok(HfModel {
-        ck: Checkpoint {
-            shape,
-            token_embedding,
+        Ok(LayerWeights {
             rms_att,
             wq,
             wk,
@@ -294,46 +279,121 @@ pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
             w1,
             w2,
             w3,
-            rms_final,
-            wcls,
-            rope_theta,
-            bos,
-            eos,
             q_norm,
             k_norm,
-            eps,
-        },
-        max_positions,
-        eos,
+        })
+    }
+
+    pub fn rms_final(&mut self) -> Result<Vec<f32>, String> {
+        self.w.tensor("model.norm.weight", &[self.shape.dim])
+    }
+
+    pub fn embedding(&mut self, first: usize, n: usize) -> Result<Vec<f32>, String> {
+        let want = [self.shape.vocab, self.shape.dim];
+        self.w.rows(EMBEDDING, &want, first, n)
+    }
+
+    pub fn classifier(&mut self, first: usize, n: usize) -> Result<Vec<f32>, String> {
+        let want = [self.shape.vocab, self.shape.dim];
+        self.w.rows(CLASSIFIER, &want, first, n)
+    }
+
+    pub fn own_classifier(&mut self) -> Result<bool, String> {
+        let stored = self.w.has(CLASSIFIER);
+        let tied = self
+            .cfg
+            .get("tie_word_embeddings")
+            .and_then(Value::as_bool)
+            .unwrap_or(!stored);
+        if !stored {
+            return match tied {
+                true => Ok(false),
+                false => Err("tie_word_embeddings is false, but there is no lm_head.weight".into()),
+            };
+        }
+        let vocab = self.shape.vocab;
+        let mut first = 0;
+        while first < vocab {
+            let n = COMPARED_ROWS.min(vocab - first);
+            let head = self.classifier(first, n)?;
+            if head != self.embedding(first, n)? {
+                return match tied {
+                    true => Err(
+                        "tie_word_embeddings, but lm_head.weight isn't the token embedding".into(),
+                    ),
+                    false => Ok(true),
+                };
+            }
+            first += n;
+        }
+        Ok(false)
+    }
+}
+
+fn interleave(w: Vec<f32>, heads: usize, row: usize, hs: usize) -> Vec<f32> {
+    let mut out = std::vec![0.0f32; w.len()];
+    for h in 0..heads {
+        for i in 0..hs / 2 {
+            for (j, src) in [i, i + hs / 2].into_iter().enumerate() {
+                let (to, from) = ((h * hs + 2 * i + j) * row, (h * hs + src) * row);
+                out[to..to + row].copy_from_slice(&w[from..from + row]);
+            }
+        }
+    }
+    out
+}
+
+pub fn load(dir: &Path, context: usize) -> Result<HfModel, String> {
+    let mut hf = Hf::open(dir, context)?;
+    let shape = hf.shape;
+    let mut ck = Checkpoint {
+        shape,
+        token_embedding: Vec::new(),
+        rms_att: Vec::new(),
+        wq: Vec::new(),
+        wk: Vec::new(),
+        wv: Vec::new(),
+        wo: Vec::new(),
+        rms_ffn: Vec::new(),
+        w1: Vec::new(),
+        w2: Vec::new(),
+        w3: Vec::new(),
+        rms_final: Vec::new(),
+        wcls: Vec::new(),
+        rope_theta: hf.rope_theta,
+        bos: hf.bos,
+        eos: hf.eos,
+        q_norm: Vec::new(),
+        k_norm: Vec::new(),
+        eps: hf.eps,
+    };
+    for l in 0..shape.n_layers {
+        let w = hf.layer(l)?;
+        ck.rms_att.extend(w.rms_att);
+        ck.wq.extend(w.wq);
+        ck.wk.extend(w.wk);
+        ck.wv.extend(w.wv);
+        ck.wo.extend(w.wo);
+        ck.rms_ffn.extend(w.rms_ffn);
+        ck.w1.extend(w.w1);
+        ck.w2.extend(w.w2);
+        ck.w3.extend(w.w3);
+        ck.q_norm.extend(w.q_norm);
+        ck.k_norm.extend(w.k_norm);
+    }
+    ck.token_embedding = hf.embedding(0, shape.vocab)?;
+    ck.wcls = match hf.own_classifier()? {
+        true => hf.classifier(0, shape.vocab)?,
+        false => ck.token_embedding.clone(),
+    };
+    ck.rms_final = hf.rms_final()?;
+    Ok(HfModel {
+        ck,
+        max_positions: hf.max_positions,
+        eos: hf.eos,
     })
 }
 
-fn classifier_of(
-    cfg: &Value,
-    w: &mut Weights,
-    token_embedding: &[f32],
-    shape: &[usize],
-) -> Result<Vec<f32>, String> {
-    let stored = w.has("lm_head.weight");
-    let tied = cfg
-        .get("tie_word_embeddings")
-        .and_then(Value::as_bool)
-        .unwrap_or(!stored);
-    if !stored {
-        return match tied {
-            true => Ok(token_embedding.to_vec()),
-            false => Err("tie_word_embeddings is false, but there is no lm_head.weight".into()),
-        };
-    }
-    let head = w.tensor("lm_head.weight", shape)?;
-    if tied && head != token_embedding {
-        return Err("tie_word_embeddings, but lm_head.weight isn't the token embedding".into());
-    }
-    Ok(head)
-}
-
-/// The weight files, in order: `model.safetensors`, or the shards its index lists (the
-/// scorecard records each one's SHA-256 as the checkpoint it scored).
 pub fn weight_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(Weights::open(dir)?
         .files

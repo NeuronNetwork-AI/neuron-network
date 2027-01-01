@@ -28,7 +28,10 @@
 //! in a file, so that everyone converts the model with the same ones: measured again on
 //! another machine, a borderline exponent could round the other way and give other bytes.
 
-use super::{float_ref::FloatModel, llama2c::Checkpoint};
+use super::{
+    float_ref::FloatModel,
+    llama2c::{Checkpoint, Shape},
+};
 use std::{string::String, vec::Vec};
 
 const MAGIC: &[u8; 4] = b"NBAL";
@@ -90,6 +93,24 @@ fn scale_columns(w: &mut [f32], n_in: usize, factor: &[f32]) {
         for (v, f) in row.iter_mut().zip(factor) {
             *v *= f;
         }
+    }
+}
+
+pub struct LayerInputs<'a> {
+    pub rms_att: &'a mut [f32],
+    pub rms_ffn: &'a mut [f32],
+    pub attention: [&'a mut [f32]; 3],
+    pub feed_forward: [&'a mut [f32]; 2],
+}
+
+fn scale_site(exps: &[i8], gains: &mut [f32], readers: &mut [&mut [f32]]) {
+    let pow2 = |e: i8| 2.0f32.powi(e as i32);
+    let up: Vec<f32> = exps.iter().map(|&e| pow2(e)).collect();
+    for (g, &e) in gains.iter_mut().zip(exps) {
+        *g *= pow2(-e);
+    }
+    for w in readers {
+        scale_columns(w, exps.len(), &up);
     }
 }
 
@@ -197,12 +218,8 @@ impl Balance {
         out
     }
 
-    /// Rescales `ck` in place: every gain of a layer's two norms divided by its dimension's
-    /// power of two, and that dimension's column of the matrices that read the norm (query,
-    /// key and value; the two feed-forward inputs) multiplied by it. Both are exact in float.
-    pub fn apply(&self, ck: &mut Checkpoint) -> Result<(), String> {
-        let s = ck.shape;
-        let (n, d, h, kv, q) = (s.n_layers, s.dim, s.hidden, s.kv_dim(), s.q_dim());
+    pub fn fits(&self, shape: Shape) -> Result<(), String> {
+        let (n, d) = (shape.n_layers, shape.dim);
         if (self.n_layers, self.dim) != (n, d) {
             return Err(std::format!(
                 "the balance is for {} layers of {}, the model has {n} of {d}",
@@ -210,30 +227,36 @@ impl Balance {
                 self.dim
             ));
         }
-        let pow2 = |e: i8| 2.0f32.powi(e as i32);
-        for l in 0..n {
-            for site in 0..2 {
-                let e = &self.exps[(l * 2 + site) * d..(l * 2 + site + 1) * d];
-                let up: Vec<f32> = e.iter().map(|&e| pow2(e)).collect();
-                let gains = if site == 0 {
-                    &mut ck.rms_att
-                } else {
-                    &mut ck.rms_ffn
-                };
-                for (g, &e) in gains[l * d..(l + 1) * d].iter_mut().zip(e) {
-                    *g *= pow2(-e);
-                }
-                if site == 0 {
-                    scale_columns(&mut ck.wq[l * d * q..(l + 1) * d * q], d, &up);
-                    scale_columns(&mut ck.wk[l * d * kv..(l + 1) * d * kv], d, &up);
-                    scale_columns(&mut ck.wv[l * d * kv..(l + 1) * d * kv], d, &up);
-                } else {
-                    scale_columns(&mut ck.w1[l * d * h..(l + 1) * d * h], d, &up);
-                    scale_columns(&mut ck.w3[l * d * h..(l + 1) * d * h], d, &up);
-                }
-            }
+        Ok(())
+    }
+
+    pub fn apply(&self, ck: &mut Checkpoint) -> Result<(), String> {
+        let s = ck.shape;
+        self.fits(s)?;
+        let (d, h, kv, q) = (s.dim, s.hidden, s.kv_dim(), s.q_dim());
+        for l in 0..s.n_layers {
+            let part = |n: usize| l * n..(l + 1) * n;
+            self.apply_layer(
+                l,
+                LayerInputs {
+                    rms_att: &mut ck.rms_att[part(d)],
+                    rms_ffn: &mut ck.rms_ffn[part(d)],
+                    attention: [
+                        &mut ck.wq[part(d * q)],
+                        &mut ck.wk[part(d * kv)],
+                        &mut ck.wv[part(d * kv)],
+                    ],
+                    feed_forward: [&mut ck.w1[part(d * h)], &mut ck.w3[part(d * h)]],
+                },
+            );
         }
         Ok(())
+    }
+
+    pub fn apply_layer(&self, l: usize, mut w: LayerInputs) {
+        let site = |s: usize| &self.exps[(l * 2 + s) * self.dim..(l * 2 + s + 1) * self.dim];
+        scale_site(site(0), w.rms_att, &mut w.attention);
+        scale_site(site(1), w.rms_ffn, &mut w.feed_forward);
     }
 
     /// How many dimensions (of `n_layers · 2 · dim`) are scaled at all.

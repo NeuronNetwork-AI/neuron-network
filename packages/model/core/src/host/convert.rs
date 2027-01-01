@@ -1,46 +1,13 @@
-//! llama2.c checkpoint + tokenizer → the `NLM1` blob that gets uploaded on chain.
-//!
-//! Each matrix is transposed to `in × out` and quantized per output column:
-//! `q[t][j] = round(w[j][t] / amax_j · 127)`, `m[j] = round(amax_j / 127² · 2³²)`,
-//! `s[j] = Σ_t q[t][j]`. Norm weights become Q16, RoPE tables Q30.
-
-use super::{llama2c::Checkpoint, tokenizer::TextTokenizer};
+use super::{
+    llama2c::{Checkpoint, Shape},
+    tokenizer::TextTokenizer,
+    write::{model_len, write_model, FromCheckpoint},
+};
 use crate::{
-    fixed::{wr_i32, wr_u32, Q8_SQ},
-    layout::{
-        regions, Config, Layout, Mat, Model, Rules, MAX_PARTS, MODEL_HEADER, OWN_CLASSIFIER,
-        QK_NORM,
-    },
+    fixed::Q8_SQ,
+    layout::{regions, Config, Model, Rules, MAX_PARTS, MODEL_HEADER, OWN_CLASSIFIER, QK_NORM},
 };
 use std::vec::Vec;
-
-fn q16(v: f32) -> i32 {
-    (v as f64 * 65536.0).round() as i32
-}
-
-/// Writes W (out × in, row-major f32) as a quantized `in × out` matrix at `base`.
-fn put_mat(blob: &mut [u8], base: usize, m: Mat, w: &[f32]) {
-    let (k, n) = (m.k, m.n); // k = in, n = out
-    assert_eq!(w.len(), k * n);
-    for j in 0..n {
-        let row = &w[j * k..(j + 1) * k];
-        let amax = row.iter().fold(0.0f32, |a, &v| a.max(v.abs()));
-        let mut sum: i32 = 0;
-        for (t, &v) in row.iter().enumerate() {
-            let q = if amax == 0.0 {
-                0
-            } else {
-                (v / amax * 127.0).round().clamp(-127.0, 127.0) as i8
-            };
-            blob[base + m.w + t * n + j] = q as u8;
-            sum += q as i32;
-        }
-        let mult = (amax as f64 / Q8_SQ as f64 * 4294967296.0).round();
-        assert!(mult < i32::MAX as f64, "column scale too large");
-        wr_i32(&mut blob[base + m.m..], j, mult as i32);
-        wr_i32(&mut blob[base + m.s..], j, sum);
-    }
-}
 
 /// The feed-forward width rounded up to a multiple of 8, so the packed kernel never falls
 /// back to its one-column-at-a-time tail. The extra units have zero weights in and out
@@ -87,8 +54,28 @@ pub fn emb_blocks_per_unit(dim: usize, vocab: usize, block_cols: u32) -> u32 {
     }
 }
 
+pub struct Described {
+    pub shape: Shape,
+    pub bos: u32,
+    pub eos: u32,
+    pub qk_norm: bool,
+    pub own_classifier: bool,
+    pub eps: f64,
+}
+
 pub fn config_of(ck: &Checkpoint) -> Config {
-    let s = ck.shape;
+    config_for(&Described {
+        shape: ck.shape,
+        bos: ck.bos,
+        eos: ck.eos,
+        qk_norm: !ck.q_norm.is_empty(),
+        own_classifier: ck.wcls != ck.token_embedding,
+        eps: ck.eps,
+    })
+}
+
+pub fn config_for(m: &Described) -> Config {
+    let s = m.shape;
     let hs = s.head_size() as f64;
     let emb_block_cols = emb_block_cols(s.dim, s.vocab);
     Config {
@@ -100,27 +87,29 @@ pub fn config_of(ck: &Checkpoint) -> Config {
         vocab: s.vocab,
         seq_len: s.seq_len,
         attn_mult: (4294967296.0 / (Q8_SQ as f64 * hs.sqrt())).round() as i32,
-        bos: ck.bos,
-        eos: if ck.eos == ck.bos { 0 } else { ck.eos },
+        bos: m.bos,
+        eos: if m.eos == m.bos { 0 } else { m.eos },
         emb_block_cols,
         head_dim: if s.head_size() * s.n_heads == s.dim {
             0
         } else {
             s.head_size() as u32
         },
-        features: if ck.q_norm.is_empty() { 0 } else { QK_NORM }
-            | if ck.wcls == ck.token_embedding {
-                0
-            } else {
-                OWN_CLASSIFIER
-            },
-        eps_q32: if (ck.eps - 1e-5).abs() < 1e-12 {
+        features: if m.qk_norm { QK_NORM } else { 0 }
+            | if m.own_classifier { OWN_CLASSIFIER } else { 0 },
+        eps_q32: if (m.eps - 1e-5).abs() < 1e-12 {
             0
         } else {
-            (ck.eps * 4294967296.0).round() as u32
+            (m.eps * 4294967296.0).round() as u32
         },
         emb_blocks_per_unit: emb_blocks_per_unit(s.dim, s.vocab, emb_block_cols),
     }
+}
+
+pub fn pieces_of(cfg: &Config, tok: &dyn TextTokenizer) -> Vec<Vec<u8>> {
+    (0..cfg.vocab as u32)
+        .map(|t| tok.decoded_piece(t))
+        .collect()
 }
 
 pub fn convert(ck: &Checkpoint, tok: &dyn TextTokenizer) -> Vec<u8> {
@@ -138,116 +127,17 @@ pub fn convert_with(
     }
     cfg.validate_for(Rules::Machine)
         .expect("checkpoint shape fits the model file");
-    let lay = Layout::new(&cfg);
-    let pieces: Vec<Vec<u8>> = (0..cfg.vocab as u32)
-        .map(|t| tok.decoded_piece(t))
-        .collect();
-    let text_len: usize = pieces.iter().map(|p| p.len()).sum();
-    let mut blob = std::vec![0u8; lay.vocab_bytes + text_len];
-    cfg.write(&mut blob[..MODEL_HEADER]);
-
-    let (d, h, hp, kv, q, hs) = (
-        cfg.dim,
+    let pieces = pieces_of(&cfg, tok);
+    let mut blob = std::vec![0u8; model_len(&cfg, &pieces)];
+    write_model(
+        &cfg,
         ck.shape.hidden,
-        cfg.hidden,
-        cfg.kv_dim(),
-        cfg.q_dim(),
-        cfg.head_size(),
-    );
-    let pad_rows = |w: &[f32]| {
-        let mut v = w.to_vec();
-        v.resize(hp * d, 0.0);
-        v
-    };
-    let pad_cols = |w: &[f32]| {
-        let mut v = std::vec![0.0f32; d * hp];
-        for r in 0..d {
-            v[r * hp..r * hp + h].copy_from_slice(&w[r * h..(r + 1) * h]);
-        }
-        v
-    };
-    let ll = lay.layer;
-    for l in 0..cfg.n_layers {
-        let base = lay.layer_base(l);
-        for i in 0..d {
-            wr_i32(
-                &mut blob[base + ll.rms_att..],
-                i,
-                q16(ck.rms_att[l * d + i]),
-            );
-            wr_i32(
-                &mut blob[base + ll.rms_ffn..],
-                i,
-                q16(ck.rms_ffn[l * d + i]),
-            );
-        }
-        put_mat(&mut blob, base, ll.wq, &ck.wq[l * d * q..(l + 1) * d * q]);
-        put_mat(&mut blob, base, ll.wk, &ck.wk[l * d * kv..(l + 1) * d * kv]);
-        put_mat(&mut blob, base, ll.wv, &ck.wv[l * d * kv..(l + 1) * d * kv]);
-        put_mat(&mut blob, base, ll.wo, &ck.wo[l * d * q..(l + 1) * d * q]);
-        if cfg.qk_norm() {
-            for i in 0..hs {
-                wr_i32(&mut blob[base + ll.q_norm..], i, q16(ck.q_norm[l * hs + i]));
-                wr_i32(&mut blob[base + ll.k_norm..], i, q16(ck.k_norm[l * hs + i]));
-            }
-        }
-        put_mat(
-            &mut blob,
-            base,
-            ll.w1,
-            &pad_rows(&ck.w1[l * d * h..(l + 1) * d * h]),
-        );
-        put_mat(
-            &mut blob,
-            base,
-            ll.w3,
-            &pad_rows(&ck.w3[l * d * h..(l + 1) * d * h]),
-        );
-        put_mat(
-            &mut blob,
-            base,
-            ll.w2,
-            &pad_cols(&ck.w2[l * h * d..(l + 1) * h * d]),
-        );
-    }
-    for i in 0..d {
-        wr_i32(&mut blob[lay.rms_final..], i, q16(ck.rms_final[i]));
-    }
-    for b in 0..lay.n_emb {
-        let (m, first) = (lay.emb_block(b), b * lay.emb_cols);
-        let columns = first * d..(first + m.n) * d;
-        put_mat(&mut blob, 0, m, &ck.token_embedding[columns.clone()]);
-        if cfg.own_classifier() {
-            put_mat(&mut blob, 0, lay.cls_block(b), &ck.wcls[columns]);
-        }
-    }
-
-    let hs = cfg.head_size();
-    for pos in 0..cfg.seq_len {
-        for f in 0..hs / 2 {
-            let freq = 1.0f64 / ck.rope_theta.powf((2 * f) as f64 / hs as f64);
-            let val = pos as f64 * freq;
-            let i = (pos * (hs / 2) + f) * 2;
-            wr_i32(
-                &mut blob[lay.rope..],
-                i,
-                (val.cos() * 1073741824.0).round() as i32,
-            );
-            wr_i32(
-                &mut blob[lay.rope..],
-                i + 1,
-                (val.sin() * 1073741824.0).round() as i32,
-            );
-        }
-    }
-
-    let mut off = 0usize;
-    for (t, p) in pieces.iter().enumerate() {
-        wr_u32(&mut blob, lay.vocab_off + t * 4, off as u32);
-        blob[lay.vocab_bytes + off..lay.vocab_bytes + off + p.len()].copy_from_slice(p);
-        off += p.len();
-    }
-    wr_u32(&mut blob, lay.vocab_off + cfg.vocab * 4, off as u32);
+        ck.rope_theta,
+        &mut FromCheckpoint(ck),
+        &pieces,
+        &mut blob,
+    )
+    .expect("the checkpoint holds every weight its shape names");
     blob
 }
 

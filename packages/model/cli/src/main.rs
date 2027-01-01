@@ -66,6 +66,7 @@ use std::{
 
 mod judge;
 mod replay;
+mod streamed;
 
 fn weights(name: &str) -> PathBuf {
     let llm = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
@@ -1201,11 +1202,44 @@ fn encode_lines(a: &Args) {
     }
 }
 
+fn balance_of(a: &Args, stem: &str) -> Option<(Balance, String)> {
+    let path = balance_file(stem);
+    if a.0.iter().any(|x| x == "--no-balance") || !path.exists() {
+        return None;
+    }
+    let bytes = read(&path);
+    let b = Balance::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    eprintln!(
+        "balanced with packages/model/balance/{stem}.nbal ({} of {} inputs rescaled)",
+        b.changed(),
+        b.exps.len()
+    );
+    Some((b, sha256_hex(&bytes)))
+}
+
+fn convert_streamed(a: &Args, dir: &str) {
+    let stem = dir.trim_end_matches('/');
+    let out = a
+        .get("--out")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| weights(&format!("{stem}.nllm")));
+    let balance = balance_of(a, stem);
+    streamed::convert(
+        &weights(dir),
+        a.num("--ctx", 2048),
+        balance.as_ref().map(|(b, _)| b),
+        &out,
+    )
+    .unwrap_or_else(|e| panic!("{dir}: {e}"));
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let cmd = argv.first().cloned().unwrap_or_default();
     let a = Args(argv);
-    // These read the converted blob or the tokenizer alone, never the checkpoint.
+    if let ("convert", Some(dir)) = (cmd.as_str(), a.get("--hf")) {
+        return convert_streamed(&a, dir);
+    }
     match cmd.as_str() {
         "chat-info" => return chat_info(&a),
         "encode" => return encode_lines(&a),
@@ -1258,20 +1292,16 @@ fn main() {
     // A balanced model is the same model in float and a better one after rounding.
     let mut ck = ck;
     let balance_path = balance_file(&stem);
-    let mut balance_sha256 = None;
-    if cmd != "balance" && !a.0.iter().any(|x| x == "--no-balance") && balance_path.exists() {
-        let bytes = read(&balance_path);
-        let b =
-            Balance::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e}", balance_path.display()));
+    let balance = if cmd == "balance" {
+        None
+    } else {
+        balance_of(&a, &stem)
+    };
+    if let Some((b, _)) = &balance {
         b.apply(&mut ck)
             .unwrap_or_else(|e| panic!("{}: {e}", balance_path.display()));
-        eprintln!(
-            "balanced with packages/model/balance/{stem}.nbal ({} of {} inputs rescaled)",
-            b.changed(),
-            b.exps.len()
-        );
-        balance_sha256 = Some(sha256_hex(&bytes));
     }
+    let balance_sha256 = balance.map(|(_, sha)| sha);
     let ck = ck;
     let tok_dyn = tok.as_dyn();
     let prompt_text = a.get("--prompt").unwrap_or("");
